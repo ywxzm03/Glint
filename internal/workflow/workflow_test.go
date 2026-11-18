@@ -89,7 +89,9 @@ func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 	coordinator := New(Config{
 		Options: func() QueryOptions {
 			return QueryOptions{
-				OCRService:        &domain.ServiceInstance{ID: "vision", ProviderID: "vision", Enabled: true},
+				OCRService: &domain.ServiceInstance{
+					ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Enabled: true,
+				},
 				OCRLanguage:       "auto",
 				OCRAutoCopy:       true,
 				KeepOCRParagraphs: false,
@@ -125,7 +127,9 @@ func TestScreenshotTranslateStopsWhenTranslationIsUnavailable(t *testing.T) {
 	coordinator := New(Config{
 		Options: func() QueryOptions {
 			return QueryOptions{
-				OCRService: &domain.ServiceInstance{ID: "vision", ProviderID: "vision", Enabled: true},
+				OCRService: &domain.ServiceInstance{
+					ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Enabled: true,
+				},
 			}
 		},
 		Capture: capture,
@@ -186,7 +190,9 @@ func TestSupersededTaskCannotUpdateCurrentTask(t *testing.T) {
 				Services: []domain.ServiceInstance{
 					{ID: "one", ProviderID: "fake", Name: "One", Enabled: true},
 				},
-				OCRService:    &domain.ServiceInstance{ID: "vision", ProviderID: "vision", Enabled: true},
+				OCRService: &domain.ServiceInstance{
+					ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Enabled: true,
+				},
 				DefaultTarget: "zh-Hans",
 			}
 		},

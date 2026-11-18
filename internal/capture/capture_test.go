@@ -76,7 +76,7 @@ func TestPipelineRejectsBlankOCR(t *testing.T) {
 
 	_, err := pipeline.Run(
 		context.Background(),
-		domain.ServiceInstance{ProviderID: "vision", Enabled: true},
+		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
 		"auto",
 		nil,
 	)
