@@ -1,7 +1,9 @@
 package ocr
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"image"
@@ -97,6 +99,49 @@ func TestVolcengineOCRRejectsOversizeBeforeRequest(t *testing.T) {
 	}
 	if called {
 		t.Fatal("server was called for an oversized image")
+	}
+}
+
+func TestVolcengineOCRUpscalesSmallScreenshots(t *testing.T) {
+	imageData := testPNG(t, 200, 100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form, err := url.ParseQuery(string(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded := form.Get("image_base64")
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(decoded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if config.Width < 256 || config.Height < 256 {
+			t.Fatalf("uploaded image = %dx%d", config.Width, config.Height)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":10000,"data":{"ocr_infos":[{"text":"Hello","rect":[],"prob":0.99}]},"status":10000}`))
+	}))
+	defer server.Close()
+
+	adapter := NewVolcengineOCRAdapter(server.Client())
+	result, err := adapter.Recognize(
+		context.Background(),
+		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 200, Height: 100}, Language: "auto"},
+		serviceWithOptions(t, map[string]any{"endpoint": server.URL}),
+		map[string]string{"access_key": "AK", "secret_key": "SK"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Text != "Hello" {
+		t.Fatalf("result = %+v", result)
 	}
 }
 

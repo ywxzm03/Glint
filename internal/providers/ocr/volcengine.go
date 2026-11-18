@@ -10,7 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -21,6 +25,13 @@ import (
 	"glint/internal/domain"
 	"glint/internal/providers"
 	"glint/internal/providers/httpclient"
+
+	xdraw "golang.org/x/image/draw"
+)
+
+const (
+	volcengineMinImageEdge = 256
+	volcengineMaxImageEdge = 2048
 )
 
 type Error = providers.Error
@@ -52,16 +63,9 @@ func (a *VolcengineOCRAdapter) Recognize(
 	service domain.ServiceInstance,
 	credentials map[string]string,
 ) (domain.OCRResult, error) {
-	if req.Image.Width < 256 || req.Image.Height < 256 ||
-		req.Image.Width > 2048 || req.Image.Height > 2048 {
-		return domain.OCRResult{}, providers.NewError("image_too_large", "火山 OCR 要求图片边长在 256 到 2048 像素之间", false)
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(req.Image.PNG))
+	preparedImage, err := prepareVolcengineImage(req.Image)
 	if err != nil {
-		return domain.OCRResult{}, providers.NewError("invalid_image", "截图数据损坏", false)
-	}
-	if config.Width != req.Image.Width || config.Height != req.Image.Height {
-		return domain.OCRResult{}, providers.NewError("invalid_image", "截图尺寸与实际像素不一致", false)
+		return domain.OCRResult{}, err
 	}
 
 	endpoint, ok, err := httpclient.Option[string](service, "endpoint")
@@ -79,7 +83,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 		mode = "text_block"
 	}
 	form := url.Values{
-		"image_base64":      {base64.StdEncoding.EncodeToString(req.Image.PNG)},
+		"image_base64":      {base64.StdEncoding.EncodeToString(preparedImage.PNG)},
 		"mode":              {mode},
 		"filter_thresh":     {"20"},
 		"approximate_pixel": {"0"},
@@ -128,7 +132,59 @@ func (a *VolcengineOCRAdapter) Recognize(
 		}
 		return domain.OCRResult{}, providers.NewError(code, "火山 OCR 识别失败", false)
 	}
-	return decoded.Data.result(req.Image.Width, req.Image.Height), nil
+	return decoded.Data.result(preparedImage.Width, preparedImage.Height), nil
+}
+
+func prepareVolcengineImage(source domain.Image) (domain.Image, error) {
+	if source.Width <= 0 || source.Height <= 0 {
+		return domain.Image{}, providers.NewError("invalid_image", "截图尺寸无效", false)
+	}
+	if source.Width > volcengineMaxImageEdge || source.Height > volcengineMaxImageEdge {
+		return domain.Image{}, providers.NewError("image_too_large", "火山 OCR 要求图片边长不超过 2048 像素", false)
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(source.PNG))
+	if err != nil {
+		return domain.Image{}, providers.NewError("invalid_image", "截图数据损坏", false)
+	}
+	if config.Width != source.Width || config.Height != source.Height {
+		return domain.Image{}, providers.NewError("invalid_image", "截图尺寸与实际像素不一致", false)
+	}
+	if source.Width >= volcengineMinImageEdge && source.Height >= volcengineMinImageEdge {
+		return source, nil
+	}
+
+	decoded, err := png.Decode(bytes.NewReader(source.PNG))
+	if err != nil {
+		return domain.Image{}, providers.NewError("invalid_image", "截图数据损坏", false)
+	}
+	scaleW := float64(volcengineMinImageEdge) / float64(source.Width)
+	scaleH := float64(volcengineMinImageEdge) / float64(source.Height)
+	maxScaleW := float64(volcengineMaxImageEdge) / float64(source.Width)
+	maxScaleH := float64(volcengineMaxImageEdge) / float64(source.Height)
+	scale := math.Min(math.Max(scaleW, scaleH), math.Min(maxScaleW, maxScaleH))
+	targetWidth := max(1, int(math.Round(float64(source.Width)*scale)))
+	targetHeight := max(1, int(math.Round(float64(source.Height)*scale)))
+	canvasWidth := max(volcengineMinImageEdge, targetWidth)
+	canvasHeight := max(volcengineMinImageEdge, targetHeight)
+	canvas := image.NewNRGBA(image.Rect(0, 0, canvasWidth, canvasHeight))
+	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
+	targetRect := image.Rect(
+		(canvasWidth-targetWidth)/2,
+		(canvasHeight-targetHeight)/2,
+		(canvasWidth-targetWidth)/2+targetWidth,
+		(canvasHeight-targetHeight)/2+targetHeight,
+	)
+	xdraw.CatmullRom.Scale(canvas, targetRect, decoded, decoded.Bounds(), draw.Over, nil)
+
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, canvas); err != nil {
+		return domain.Image{}, fmt.Errorf("encode normalized Volcengine image: %w", err)
+	}
+	return domain.Image{
+		PNG:    encoded.Bytes(),
+		Width:  canvasWidth,
+		Height: canvasHeight,
+	}, nil
 }
 
 type volcengineResponse struct {
