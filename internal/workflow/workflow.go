@@ -338,7 +338,7 @@ func (c *Coordinator) runTranslation(
 		c.onDelta(t, service.ID, delta)
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if t.ctx.Err() != nil {
 			c.serviceDone(t, service, domain.ServiceResult{
 				ServiceID: service.ID, ServiceName: service.Name, State: "canceled",
 			})

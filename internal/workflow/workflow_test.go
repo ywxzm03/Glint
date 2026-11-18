@@ -181,6 +181,72 @@ func TestSupersededTaskCannotUpdateCurrentTask(t *testing.T) {
 	}
 }
 
+func TestTranslationTimeoutIsRetryableFailure(t *testing.T) {
+	done := make(chan domain.Event, 1)
+	coordinator := New(Config{
+		Timeout: 10 * time.Millisecond,
+		Options: func() QueryOptions {
+			return QueryOptions{
+				Services: []domain.ServiceInstance{
+					{ID: "slow", ProviderID: "fake", Name: "Slow", Enabled: true},
+				},
+				DefaultTarget: "zh-Hans",
+			}
+		},
+		Detector: fakeDetector{language: "en"},
+		Translators: func(domain.ServiceInstance) (Translator, error) {
+			return deadlineTranslator{}, nil
+		},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "Hello",
+	}})
+
+	event := waitTask(t, done)
+	if event.Task == nil || len(event.Task.Results) != 1 {
+		t.Fatalf("task = %+v", event.Task)
+	}
+	result := event.Task.Results[0]
+	if result.State != "failed" || result.Error == nil ||
+		result.Error.Code != "timeout" || !result.Error.Retryable {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestCancelDuringSelectionEmitsCanceledOnce(t *testing.T) {
+	started := make(chan struct{})
+	done := make(chan domain.Event, 2)
+	coordinator := New(Config{
+		Selection: &blockingSelection{started: started},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.SelectionTranslate}})
+	<-started
+	coordinator.Cancel()
+
+	event := waitTask(t, done)
+	if event.Task == nil || event.Task.State != "canceled" {
+		t.Fatalf("task = %+v", event.Task)
+	}
+	select {
+	case extra := <-done:
+		t.Fatalf("unexpected second terminal event: %+v", extra)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func waitTask(t *testing.T, events <-chan domain.Event) domain.Event {
 	t.Helper()
 	select {
@@ -217,6 +283,31 @@ func (f *fakeTranslator) Translate(
 type fakeDetector struct {
 	language string
 	err      error
+}
+
+type deadlineTranslator struct{}
+
+func (deadlineTranslator) Translate(
+	ctx context.Context,
+	_ domain.TranslateRequest,
+	_ domain.ServiceInstance,
+	_ func(string),
+) (domain.Translation, error) {
+	<-ctx.Done()
+	return domain.Translation{}, context.DeadlineExceeded
+}
+
+type blockingSelection struct {
+	started chan struct{}
+}
+
+func (s *blockingSelection) ReadSelection(
+	ctx context.Context,
+	_ string,
+) (string, error) {
+	close(s.started)
+	<-ctx.Done()
+	return "", ErrSelectionCanceled
 }
 
 func (f fakeDetector) DetectLanguage(context.Context, string) (string, error) {
