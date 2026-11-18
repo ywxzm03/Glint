@@ -57,6 +57,7 @@ type MacOS interface {
 	Recognize(ctx context.Context, png []byte, width int, height int, language string) (OCRResult, error)
 	OCRLanguages(ctx context.Context) ([]string, error)
 	DetectLanguage(ctx context.Context, text string) (string, error)
+	TranslateText(ctx context.Context, text string, source string, target string) (string, error)
 	ReadCredential(ctx context.Context, service string, account string) ([]byte, error)
 	WriteCredential(ctx context.Context, service string, account string, data []byte) error
 	DeleteCredential(ctx context.Context, service string, account string) error
@@ -64,10 +65,11 @@ type MacOS interface {
 }
 
 var (
-	ErrPermissionDenied = native.NewError("permission_denied")
-	ErrNoSelection      = native.NewError("no_selection")
-	ErrCaptureCancelled = native.NewError("capture_cancelled")
-	ErrCaptureFailed    = native.NewError("capture_failed")
-	ErrOCRNoText        = native.NewError("ocr_no_text")
-	ErrCredential       = native.NewError("credential")
+	ErrPermissionDenied       = native.NewError("permission_denied")
+	ErrNoSelection            = native.NewError("no_selection")
+	ErrCaptureCancelled       = native.NewError("capture_cancelled")
+	ErrCaptureFailed          = native.NewError("capture_failed")
+	ErrOCRNoText              = native.NewError("ocr_no_text")
+	ErrTranslationUnavailable = native.NewError("translation_unavailable")
+	ErrCredential             = native.NewError("credential")
 )

@@ -65,10 +65,26 @@ func TestMapsNativePermissionError(t *testing.T) {
 	}
 }
 
+func TestTranslateTextMapsNativeResult(t *testing.T) {
+	native := &fakeNative{translation: "你好"}
+	system := NewSystemFrom(native)
+
+	text, err := system.TranslateText(context.Background(), "Hello", "en", "zh-Hans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "你好" || native.translationRequest != "Hello/en/zh-Hans" {
+		t.Fatalf("translation = %q, request = %q", text, native.translationRequest)
+	}
+}
+
 type fakeNative struct {
 	region       macos.Region
 	recognition  macos.OCRResult
 	selectionErr error
+	translation  string
+
+	translationRequest string
 }
 
 func (f *fakeNative) Permissions() macos.Permissions {
@@ -106,6 +122,16 @@ func (f *fakeNative) OCRLanguages(context.Context) ([]string, error) {
 
 func (f *fakeNative) DetectLanguage(context.Context, string) (string, error) {
 	return "zh-Hans", nil
+}
+
+func (f *fakeNative) TranslateText(
+	_ context.Context,
+	text string,
+	source string,
+	target string,
+) (string, error) {
+	f.translationRequest = text + "/" + source + "/" + target
+	return f.translation, nil
 }
 
 func (f *fakeNative) ReadCredential(context.Context, string, string) ([]byte, error) {

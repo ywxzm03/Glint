@@ -112,6 +112,16 @@ func (s *System) DetectLanguage(ctx context.Context, text string) (string, error
 	return language, mapError(err)
 }
 
+func (s *System) TranslateText(
+	ctx context.Context,
+	text string,
+	source string,
+	target string,
+) (string, error) {
+	translation, err := s.native.TranslateText(ctx, text, source, target)
+	return translation, mapError(err)
+}
+
 func (s *System) ReadCredential(ctx context.Context, ref string) (map[string]string, error) {
 	data, err := s.native.ReadCredential(ctx, "Glint", ref)
 	if err != nil {
@@ -154,6 +164,8 @@ func mapError(err error) error {
 		return domain.ErrCaptureFailed
 	case errors.Is(err, macos.ErrOCRNoText):
 		return domain.ErrOCRNoText
+	case errors.Is(err, macos.ErrTranslationUnavailable):
+		return errors.New("system translation is unavailable")
 	default:
 		return err
 	}

@@ -6,6 +6,7 @@ import Foundation
 import NaturalLanguage
 import ScreenCaptureKit
 import Security
+import Translation
 import Vision
 
 func makeMacOS() throws -> any MacOS {
@@ -193,6 +194,29 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
             throw MacosError.ocrNoText
         }
         return language.rawValue
+    }
+
+    func translateText(text: String, source: String, target: String) async throws -> String {
+        try Task.checkCancellation()
+        guard #available(macOS 26.0, *) else {
+            throw MacosError.translationUnavailable
+        }
+        let sourceLanguage = Locale.Language(identifier: source)
+        let targetLanguage = Locale.Language(identifier: target)
+        let availability = LanguageAvailability()
+        guard await availability.status(from: sourceLanguage, to: targetLanguage) == .installed else {
+            throw MacosError.translationUnavailable
+        }
+        let session = TranslationSession(
+            installedSource: sourceLanguage,
+            target: targetLanguage
+        )
+        let response = try await session.translate(text)
+        try Task.checkCancellation()
+        guard !response.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw MacosError.translationUnavailable
+        }
+        return response.targetText
     }
 
     func readCredential(service: String, account: String) async throws -> Data {

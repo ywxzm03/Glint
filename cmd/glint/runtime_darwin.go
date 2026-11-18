@@ -59,7 +59,7 @@ func newRuntime(config settingsProvider) (*runtimeServices, error) {
 		Selection: pidSelectionReader{system: system},
 		Capture:   capturePipeline,
 		Translators: func(service domain.ServiceInstance) (workflow.Translator, error) {
-			adapter, err := translationAdapter(service.ProviderID, client)
+			adapter, err := translationAdapter(service.ProviderID, client, system)
 			if err != nil {
 				return nil, err
 			}
@@ -197,10 +197,16 @@ func (t credentialTranslator) Translate(
 	return t.adapter.Translate(ctx, req, service, credentials, translate.EmitFunc(emit))
 }
 
-func translationAdapter(providerID string, client *http.Client) (translate.Adapter, error) {
+func translationAdapter(
+	providerID string,
+	client *http.Client,
+	system *darwin.System,
+) (translate.Adapter, error) {
 	switch providerID {
 	case "deepl":
 		return translate.NewDeepLAdapter(client), nil
+	case "apple-translate":
+		return translate.NewAppleTranslateAdapter(system.TranslateText), nil
 	case "zhipu", "siliconflow", "aihubmix", "sophnet", "302ai", "openai",
 		"groq", "grok", "openrouter", "deepseek", "qwen", "ernie", "doubao",
 		"hunyuan", "modelark", "kimi", "ollama", "lm-studio", "openai-compatible":
