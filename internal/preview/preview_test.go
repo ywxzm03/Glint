@@ -97,6 +97,24 @@ func TestTranslationEnterShowsDemoResult(t *testing.T) {
 	}
 }
 
+func TestTranslationShiftEnterKeepsComposerOpen(t *testing.T) {
+	model := NewModel()
+	model.Draft = "First line"
+	var submitted []string
+	model.OnSubmit = func(text string) {
+		submitted = append(submitted, text)
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	tester.Key(ui.Shift, ui.KeyEnter)
+	tester.Type("Second line")
+	tester.Key(0, ui.KeyEnter)
+
+	if len(submitted) != 1 || submitted[0] != "First line\nSecond line" {
+		t.Fatalf("submitted = %#v", submitted)
+	}
+}
+
 func TestTranslationTaskRendersServiceResults(t *testing.T) {
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{

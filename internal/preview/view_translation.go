@@ -6,13 +6,6 @@ func (m *Model) TranslationView(c *ui.Context) {
 	theme, d := m.theme()
 	c.SetTheme(theme)
 	c.Root().Background(d.background)
-	if c.Shortcut(0, ui.KeyEnter) && m.Draft != "" {
-		if m.OnSubmit != nil {
-			m.OnSubmit(m.Draft)
-		} else {
-			m.ShowDemo = true
-		}
-	}
 
 	ui.Column(c).Fill().Padding(12, 12, 10, 12).Children(func() {
 		m.translationHeader(c, d)
@@ -60,9 +53,24 @@ func toolbarButtonSized(c *ui.Context, d design, label string, icon *ui.SVG, sel
 func (m *Model) translationComposer(c *ui.Context, d design) {
 	ui.Column(c).FillWidth().Height(68).MarginY(1).Padding(9).
 		Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
-		ui.TextAreaBase(c.Key("draft"), &m.Draft).Fill().FontSize(13).FixedLineHeight(19).
+		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).Fill().AutoFocus().FontSize(13).FixedLineHeight(19).
 			TextColor(d.text).Placeholder("输入或粘贴需要翻译的文字").
 			PlaceholderColor(d.muted).Label("原文")
+		input.OnTextKey(func(key ui.TextKey) bool {
+			if key.Key != ui.KeyEnter || key.Mods != 0 {
+				return false
+			}
+			text := key.Text()
+			if text == "" {
+				return true
+			}
+			if m.OnSubmit != nil {
+				m.OnSubmit(text)
+			} else {
+				m.ShowDemo = true
+			}
+			return true
+		})
 	})
 }
 
