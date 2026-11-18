@@ -1,0 +1,223 @@
+package settings
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"glint/internal/domain"
+)
+
+var (
+	ErrRevisionConflict  = errors.New("settings revision conflict")
+	ErrDuplicateHotkey   = errors.New("duplicate hotkey")
+	ErrUnsupportedSchema = errors.New("unsupported settings schema")
+)
+
+type Hotkeys struct {
+	Input      string `json:"input"`
+	Selection  string `json:"selection"`
+	Screenshot string `json:"screenshot"`
+	OCR        string `json:"ocr"`
+}
+
+type Config struct {
+	SchemaVersion                 int                      `json:"schema_version"`
+	Revision                      uint64                   `json:"revision"`
+	Hotkeys                       Hotkeys                  `json:"hotkeys"`
+	Services                      []domain.ServiceInstance `json:"services"`
+	DefaultTarget                 string                   `json:"default_target"`
+	PreferredTranslationServiceID string                   `json:"preferred_translation_service_id"`
+	KeepTranslationParagraphs     bool                     `json:"keep_translation_paragraphs"`
+	Theme                         string                   `json:"theme"`
+	OCRServiceID                  string                   `json:"ocr_service_id"`
+	OCRLanguage                   string                   `json:"ocr_language"`
+	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
+	OCRAutoCopy                   bool                     `json:"ocrauto_copy"`
+}
+
+func DefaultConfig() Config {
+	return Config{
+		SchemaVersion:             1,
+		Hotkeys:                   Hotkeys{Input: "Alt+A", Selection: "Alt+D", Screenshot: "Alt+S"},
+		Services:                  []domain.ServiceInstance{},
+		DefaultTarget:             "zh-Hans",
+		KeepTranslationParagraphs: true,
+		Theme:                     "dark",
+		OCRLanguage:               "auto",
+		KeepOCRParagraphs:         true,
+		OCRAutoCopy:               true,
+	}
+}
+
+type Store struct {
+	dir    string
+	mu     sync.Mutex
+	loaded bool
+}
+
+func OpenStore(dir string) (*Store, error) {
+	if dir == "" {
+		return nil, errors.New("settings directory is empty")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create settings directory: %w", err)
+	}
+	return &Store{dir: dir}, nil
+}
+
+func (s *Store) Load() (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	path := s.path()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultConfig(), nil
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("read settings: %w", err)
+	}
+
+	cfg, err := decodeConfig(data)
+	if err != nil {
+		return Config{}, err
+	}
+	s.loaded = true
+	return cfg, nil
+}
+
+func (s *Store) Save(cfg Config) (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	current, err := s.loadUnlocked()
+	if err != nil {
+		return Config{}, err
+	}
+	if cfg.SchemaVersion != current.SchemaVersion {
+		return Config{}, ErrUnsupportedSchema
+	}
+	if cfg.Revision != current.Revision {
+		return Config{}, ErrRevisionConflict
+	}
+	if err := validateHotkeys(cfg.Hotkeys); err != nil {
+		return Config{}, err
+	}
+
+	cfg.Revision++
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return Config{}, fmt.Errorf("encode settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := atomicWrite(s.path(), data); err != nil {
+		return Config{}, err
+	}
+	s.loaded = true
+	return cfg, nil
+}
+
+func (s *Store) loadUnlocked() (Config, error) {
+	data, err := os.ReadFile(s.path())
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultConfig(), nil
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("read settings: %w", err)
+	}
+	return decodeConfig(data)
+}
+
+func (s *Store) path() string {
+	return filepath.Join(s.dir, "config.json")
+}
+
+func decodeConfig(data []byte) (Config, error) {
+	var header struct {
+		SchemaVersion int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return Config{}, fmt.Errorf("decode settings header: %w", err)
+	}
+	if header.SchemaVersion > DefaultConfig().SchemaVersion {
+		return Config{}, ErrUnsupportedSchema
+	}
+
+	cfg := DefaultConfig()
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("decode settings: %w", err)
+	}
+	if err := requireEOF(decoder); err != nil {
+		return Config{}, err
+	}
+	if cfg.SchemaVersion == 0 {
+		cfg.SchemaVersion = DefaultConfig().SchemaVersion
+	}
+	if cfg.SchemaVersion != DefaultConfig().SchemaVersion {
+		return Config{}, ErrUnsupportedSchema
+	}
+	return cfg, nil
+}
+
+func requireEOF(decoder *json.Decoder) error {
+	var extra any
+	err := decoder.Decode(&extra)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err == nil {
+		return errors.New("settings contain trailing JSON")
+	}
+	return fmt.Errorf("decode settings trailing content: %w", err)
+}
+
+func validateHotkeys(h Hotkeys) error {
+	seen := make(map[string]struct{}, 4)
+	for _, chord := range []string{h.Input, h.Selection, h.Screenshot, h.OCR} {
+		if chord == "" {
+			continue
+		}
+		if _, exists := seen[chord]; exists {
+			return fmt.Errorf("%w: %s", ErrDuplicateHotkey, chord)
+		}
+		seen[chord] = struct{}{}
+	}
+	return nil
+}
+
+func atomicWrite(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create settings temp file: %w", err)
+	}
+	temp := file.Name()
+	defer os.Remove(temp)
+
+	if err := file.Chmod(0o600); err != nil {
+		file.Close()
+		return fmt.Errorf("set settings permissions: %w", err)
+	}
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return fmt.Errorf("write settings: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return fmt.Errorf("sync settings: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close settings: %w", err)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		return fmt.Errorf("replace settings: %w", err)
+	}
+	return nil
+}
