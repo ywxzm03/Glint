@@ -12,17 +12,17 @@ import (
 )
 
 func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
-	definition, ok := catalog.Definition("openai")
+	definition, ok := catalog.Definition("zhipu")
 	if !ok {
-		t.Fatal("missing OpenAI definition")
+		t.Fatal("missing Zhipu definition")
 	}
 	service := domain.ServiceInstance{
-		ID:         "openai",
-		ProviderID: "openai",
-		Name:       "OpenAI",
+		ID:         "zhipu",
+		ProviderID: "zhipu",
+		Name:       "智谱翻译",
 		Enabled:    true,
 		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://api.openai.com/v1/chat/completions"`),
+			"endpoint": json.RawMessage(`"https://open.bigmodel.cn/api/paas/v4/chat/completions"`),
 			"model":    json.RawMessage(`"gpt-test"`),
 		},
 	}

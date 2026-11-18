@@ -30,8 +30,29 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 }
 
+func TestAddServicePageListsOnlyInitialProviders(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	if err := tester.Click("服务"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("添加服务"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
+		if !tester.HasText(name) {
+			t.Errorf("missing initial provider %q", name)
+		}
+	}
+	for _, name := range []string{"OpenAI", "macOS 系统翻译", "macOS 离线识别"} {
+		if tester.HasText(name) {
+			t.Errorf("out-of-scope provider %q is still listed", name)
+		}
+	}
+}
+
 func TestProviderAssetsAreHighResolutionWithTransparentCorners(t *testing.T) {
-	for _, name := range []string{"zhipu", "apple", "apple_ocr", "volcengine", "volcengine_ocr", "deepl", "openai"} {
+	for _, name := range []string{"zhipu", "volcengine_ocr", "deepl"} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.Open("assets/providers/" + name + ".png")
 			if err != nil {
@@ -71,7 +92,7 @@ func TestTranslationEnterShowsDemoResult(t *testing.T) {
 	}
 
 	tester.Key(0, ui.KeyEnter)
-	if !tester.HasText("DeepL") {
+	if !tester.HasText("DeepL") || !tester.HasText("智谱翻译") {
 		t.Fatal("Enter did not reveal a translation result")
 	}
 }
@@ -88,7 +109,7 @@ func TestTranslationTaskRendersServiceResults(t *testing.T) {
 				Output: &domain.Translation{Text: "Translated"},
 			},
 			{
-				ServiceID: "two", ServiceName: "OpenAI", State: "failed",
+				ServiceID: "two", ServiceName: "智谱翻译", State: "failed",
 				Error: &domain.Failure{Message: "鉴权失败"},
 			},
 		},
@@ -123,10 +144,10 @@ func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 	model.ServiceOptions["endpoint"] = "https://api.deepl.com/v2/translate"
 	model.saveService()
 
-	if len(model.Config.Services) != 2 {
+	if len(model.Config.Services) != 1 {
 		t.Fatalf("services = %+v", model.Config.Services)
 	}
-	added := model.Config.Services[1]
+	added := model.Config.Services[0]
 	if added.ProviderID != "deepl" || !added.Enabled {
 		t.Fatalf("added service = %+v", added)
 	}
@@ -135,23 +156,34 @@ func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 func TestDeletingSelectedServiceClearsSelections(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
-	cfg.Services = append(cfg.Services, domain.ServiceInstance{
-		ID:         "deepl",
-		ProviderID: "deepl",
-		Name:       "DeepL",
-		Enabled:    true,
-		Options:    map[string]json.RawMessage{},
-	})
+	cfg.Services = []domain.ServiceInstance{
+		{
+			ID:         "deepl",
+			ProviderID: "deepl",
+			Name:       "DeepL",
+			Enabled:    true,
+			Options:    map[string]json.RawMessage{},
+		},
+		{
+			ID:         "volcengine-ocr",
+			ProviderID: "volcengine-ocr",
+			Name:       "火山 OCR",
+			Enabled:    true,
+			Options:    map[string]json.RawMessage{},
+		},
+	}
 	cfg.PreferredTranslationServiceID = "deepl"
+	cfg.OCRServiceID = "volcengine-ocr"
 	model.SetConfig(cfg)
-	model.beginService(cfg.Services[1])
+	model.beginService(cfg.Services[0])
 
 	model.deleteService()
 
 	if model.Config.PreferredTranslationServiceID != "" {
 		t.Fatalf("preferred service = %q, want empty", model.Config.PreferredTranslationServiceID)
 	}
-	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "vision" {
+	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "volcengine-ocr" ||
+		model.Config.OCRServiceID != "volcengine-ocr" {
 		t.Fatalf("services after delete = %+v", model.Config.Services)
 	}
 }

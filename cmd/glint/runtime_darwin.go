@@ -37,17 +37,7 @@ func newRuntime(config settingsProvider) (*runtimeServices, error) {
 	capturePipeline := &capture.Pipeline{
 		Area: &captureArea{selector: selector, system: system},
 		Recognizer: func(providerID string) (capture.Recognizer, error) {
-			switch providerID {
-			case "vision":
-				return localRecognizer{system: system}, nil
-			case "volcengine-ocr":
-				return secureOCRRecognizer{
-					system:  system,
-					adapter: ocr.NewVolcengineOCRAdapter(client),
-				}, nil
-			default:
-				return nil, fmt.Errorf("%w: %s", capture.ErrUnsupportedProvider, providerID)
-			}
+			return newOCRRecognizer(providerID, system, client)
 		},
 	}
 
@@ -59,7 +49,7 @@ func newRuntime(config settingsProvider) (*runtimeServices, error) {
 		Selection: pidSelectionReader{system: system},
 		Capture:   capturePipeline,
 		Translators: func(service domain.ServiceInstance) (workflow.Translator, error) {
-			adapter, err := translationAdapter(service.ProviderID, client, system)
+			adapter, err := translationAdapter(service.ProviderID, client)
 			if err != nil {
 				return nil, err
 			}
@@ -150,21 +140,23 @@ func (r pidSelectionReader) ReadSelection(ctx context.Context, target string) (s
 	return r.system.ReadSelection(ctx, int32(pid))
 }
 
-type localRecognizer struct {
-	system *darwin.System
-}
-
-func (r localRecognizer) Recognize(
-	ctx context.Context,
-	req domain.OCRRequest,
-	_ domain.ServiceInstance,
-) (domain.OCRResult, error) {
-	return r.system.RecognizeLocal(ctx, req)
-}
-
 type secureOCRRecognizer struct {
 	system  *darwin.System
 	adapter ocr.Adapter
+}
+
+func newOCRRecognizer(
+	providerID string,
+	system *darwin.System,
+	client *http.Client,
+) (capture.Recognizer, error) {
+	if providerID != "volcengine-ocr" {
+		return nil, fmt.Errorf("%w: %s", capture.ErrUnsupportedProvider, providerID)
+	}
+	return secureOCRRecognizer{
+		system:  system,
+		adapter: ocr.NewVolcengineOCRAdapter(client),
+	}, nil
 }
 
 func (r secureOCRRecognizer) Recognize(
@@ -200,22 +192,11 @@ func (t credentialTranslator) Translate(
 func translationAdapter(
 	providerID string,
 	client *http.Client,
-	system *darwin.System,
 ) (translate.Adapter, error) {
 	switch providerID {
 	case "deepl":
 		return translate.NewDeepLAdapter(client), nil
-	case "claude":
-		return translate.NewClaudeAdapter(client), nil
-	case "gemini":
-		return translate.NewGeminiAdapter(client), nil
-	case "azure-openai":
-		return translate.NewAzureOpenAIAdapter(client), nil
-	case "apple-translate":
-		return translate.NewAppleTranslateAdapter(system.TranslateText), nil
-	case "zhipu", "siliconflow", "aihubmix", "sophnet", "302ai", "openai",
-		"groq", "grok", "openrouter", "deepseek", "qwen", "ernie", "doubao",
-		"hunyuan", "modelark", "kimi", "ollama", "lm-studio", "openai-compatible":
+	case "zhipu":
 		return translate.NewChatAdapter(client), nil
 	default:
 		return nil, fmt.Errorf("unsupported translation provider: %s", providerID)

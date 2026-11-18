@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"glint/internal/domain"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -24,8 +26,7 @@ func TestDefaultConfig(t *testing.T) {
 	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || !cfg.OCRAutoCopy {
 		t.Fatal("default output settings should keep paragraphs and copy OCR results")
 	}
-	if cfg.OCRServiceID != "vision" || len(cfg.Services) != 1 ||
-		cfg.Services[0].ProviderID != "vision" || !cfg.Services[0].Enabled {
+	if cfg.OCRServiceID != "" || len(cfg.Services) != 0 {
 		t.Fatalf("default OCR service = %q services=%+v", cfg.OCRServiceID, cfg.Services)
 	}
 }
@@ -118,6 +119,12 @@ func TestStoreRejectsDuplicateServiceIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := DefaultConfig()
+	cfg.Services = []domain.ServiceInstance{{
+		ID:         "deepl",
+		ProviderID: "deepl",
+		Name:       "DeepL",
+		Enabled:    true,
+	}}
 	cfg.Services = append(cfg.Services, cfg.Services[0])
 
 	_, err = store.Save(cfg)

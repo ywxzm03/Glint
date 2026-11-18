@@ -73,53 +73,9 @@ func (s *System) CaptureRegion(ctx context.Context, region domain.Region) (domai
 	return domain.Image{PNG: image.PNG, Width: image.Width, Height: image.Height}, nil
 }
 
-func (s *System) RecognizeLocal(
-	ctx context.Context,
-	req domain.OCRRequest,
-) (domain.OCRResult, error) {
-	result, err := s.native.Recognize(
-		ctx,
-		req.Image.PNG,
-		req.Image.Width,
-		req.Image.Height,
-		req.Language,
-	)
-	if err != nil {
-		return domain.OCRResult{}, mapError(err)
-	}
-	converted := domain.OCRResult{
-		Text:   result.Text,
-		Blocks: make([]domain.OCRBlock, 0, len(result.Lines)),
-	}
-	for _, line := range result.Lines {
-		confidence := line.Confidence
-		converted.Blocks = append(converted.Blocks, domain.OCRBlock{
-			Text: line.Text,
-			Bounds: &domain.UnitRect{
-				X:      line.X,
-				Y:      line.Y,
-				Width:  line.Width,
-				Height: line.Height,
-			},
-			Confidence: &confidence,
-		})
-	}
-	return converted, nil
-}
-
 func (s *System) DetectLanguage(ctx context.Context, text string) (string, error) {
 	language, err := s.native.DetectLanguage(ctx, text)
 	return language, mapError(err)
-}
-
-func (s *System) TranslateText(
-	ctx context.Context,
-	text string,
-	source string,
-	target string,
-) (string, error) {
-	translation, err := s.native.TranslateText(ctx, text, source, target)
-	return translation, mapError(err)
 }
 
 func (s *System) ReadCredential(ctx context.Context, ref string) (map[string]string, error) {
@@ -164,8 +120,6 @@ func mapError(err error) error {
 		return domain.ErrCaptureFailed
 	case errors.Is(err, macos.ErrOCRNoText):
 		return domain.ErrOCRNoText
-	case errors.Is(err, macos.ErrTranslationUnavailable):
-		return errors.New("system translation is unavailable")
 	default:
 		return err
 	}

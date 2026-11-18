@@ -122,6 +122,32 @@ func TestScreenshotTranslateStopsWhenTranslationIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestInputTranslationStopsWhenNoServiceIsConfigured(t *testing.T) {
+	done := make(chan domain.Event, 1)
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{DefaultTarget: "zh-Hans"}
+		},
+		Detector: fakeDetector{language: "en"},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "Hello",
+	}})
+
+	event := waitTask(t, done)
+	if event.Task == nil || event.Task.State != "failed" ||
+		event.Task.Error == nil || event.Task.Error.Code != "no_translation_service" {
+		t.Fatalf("task = %+v", event.Task)
+	}
+}
+
 func TestSupersededTaskCannotUpdateCurrentTask(t *testing.T) {
 	captureStarted := make(chan struct{})
 	releaseCapture := make(chan struct{})

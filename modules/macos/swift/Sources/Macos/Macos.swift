@@ -6,8 +6,6 @@ import Foundation
 import NaturalLanguage
 import ScreenCaptureKit
 import Security
-import Translation
-import Vision
 
 func makeMacOS() throws -> any MacOS {
     NativeMacOS()
@@ -20,19 +18,6 @@ public func backingPixelRect(local: CGRect, screenFrame: CGRect, scale: CGFloat)
         width: local.width * scale,
         height: local.height * scale
     ).integral
-}
-
-public func topLeftUnitRect(_ boundingBox: CGRect) -> CGRect {
-    CGRect(
-        x: boundingBox.minX,
-        y: 1 - boundingBox.maxY,
-        width: boundingBox.width,
-        height: boundingBox.height
-    )
-}
-
-public func makeOCRResult(_ lines: [OCRLine]) -> OCRResult {
-    OCRResult(text: lines.map(\.text).joined(separator: "\n"), lines: lines)
 }
 
 final class NativeMacOS: MacOS, @unchecked Sendable {
@@ -136,87 +121,12 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
         )
     }
 
-    func recognize(
-        png: Data,
-        width: Int,
-        height: Int,
-        language: String
-    ) async throws -> OCRResult {
-        try Task.checkCancellation()
-        guard !png.isEmpty, let bitmap = NSBitmapImageRep(data: png),
-              let image = bitmap.cgImage else {
-            throw MacosError.captureFailed
-        }
-        guard bitmap.pixelsWide == width, bitmap.pixelsHigh == height else {
-            throw MacosError.captureFailed
-        }
-
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = language.isEmpty || language == "auto"
-        if !request.automaticallyDetectsLanguage {
-            request.recognitionLanguages = [language]
-        }
-        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-        try Task.checkCancellation()
-
-        let lines = (request.results ?? []).compactMap { observation -> OCRLine? in
-            guard let candidate = observation.topCandidates(1).first else {
-                return nil
-            }
-            let rect = topLeftUnitRect(observation.boundingBox)
-            return OCRLine(
-                text: candidate.string,
-                x: rect.minX,
-                y: rect.minY,
-                width: rect.width,
-                height: rect.height,
-                confidence: Double(candidate.confidence)
-            )
-        }
-        if lines.isEmpty {
-            throw MacosError.ocrNoText
-        }
-        return makeOCRResult(lines)
-    }
-
-    func ocrLanguages() async throws -> [String] {
-        try VNRecognizeTextRequest.supportedRecognitionLanguages(
-            for: .accurate,
-            revision: VNRecognizeTextRequestRevision3
-        )
-    }
-
     func detectLanguage(text: String) async throws -> String {
         try Task.checkCancellation()
         guard let language = NLLanguageRecognizer.dominantLanguage(for: text) else {
             throw MacosError.ocrNoText
         }
         return language.rawValue
-    }
-
-    func translateText(text: String, source: String, target: String) async throws -> String {
-        try Task.checkCancellation()
-        guard #available(macOS 26.0, *) else {
-            throw MacosError.translationUnavailable
-        }
-        let sourceLanguage = Locale.Language(identifier: source)
-        let targetLanguage = Locale.Language(identifier: target)
-        let availability = LanguageAvailability()
-        guard await availability.status(from: sourceLanguage, to: targetLanguage) == .installed else {
-            throw MacosError.translationUnavailable
-        }
-        let session = TranslationSession(
-            installedSource: sourceLanguage,
-            target: targetLanguage
-        )
-        let response = try await session.translate(text)
-        try Task.checkCancellation()
-        guard !response.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw MacosError.translationUnavailable
-        }
-        return response.targetText
     }
 
     func readCredential(service: String, account: String) async throws -> Data {

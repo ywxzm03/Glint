@@ -202,6 +202,10 @@ func (c *Coordinator) prepareText(t *task, text string) {
 		c.failTask(t, "empty_input", "请输入需要翻译的文字", false)
 		return
 	}
+	if !hasTranslations(t.options.Services) {
+		c.failTask(t, "no_translation_service", "请先启用一个翻译服务", false)
+		return
+	}
 	c.translate(t, text)
 }
 

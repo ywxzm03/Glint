@@ -113,7 +113,7 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 				}
 				return
 			}
-			resultCard(c, d, "OpenAI", "设计并不是装饰，而是让复杂的事情显得自然。", true)
+			resultCard(c, d, "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", true)
 			resultCard(c, d, "DeepL", "Design is not decoration. It makes complex things feel natural.", false)
 		})
 	})

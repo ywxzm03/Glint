@@ -17,31 +17,16 @@ func shapeIcon(inner string) *ui.SVG {
 var (
 	//go:embed assets/providers/zhipu.png
 	zhipuIconPNG []byte
-	//go:embed assets/providers/apple.png
-	appleIconPNG []byte
-	//go:embed assets/providers/apple_ocr.png
-	appleOCRIconPNG []byte
-	//go:embed assets/providers/volcengine.png
-	volcengineIconPNG []byte
 	//go:embed assets/providers/volcengine_ocr.png
 	volcengineOCRIconPNG []byte
 	//go:embed assets/providers/deepl.png
 	deeplIconPNG []byte
-	//go:embed assets/providers/openai.png
-	openaiIconPNG []byte
 )
 
 var providerBitmaps = map[string]*ui.Bitmap{
-	"智谱":           mustProviderBitmap(zhipuIconPNG),
-	"macOS 离线识别":   mustProviderBitmap(appleOCRIconPNG),
-	"离线文本识别":       mustProviderBitmap(appleOCRIconPNG),
-	"macOS 离线文本识别": mustProviderBitmap(appleOCRIconPNG),
-	"火山 OCR":       mustProviderBitmap(volcengineOCRIconPNG),
-	"火山翻译":         mustProviderBitmap(volcengineIconPNG),
-	"DeepL":        mustProviderBitmap(deeplIconPNG),
-	"OpenAI":       mustProviderBitmap(openaiIconPNG),
-	"OpenAI 兼容":    mustProviderBitmap(openaiIconPNG),
-	"系统翻译":         mustProviderBitmap(appleIconPNG),
+	"智谱翻译":   mustProviderBitmap(zhipuIconPNG),
+	"火山 OCR": mustProviderBitmap(volcengineOCRIconPNG),
+	"DeepL":  mustProviderBitmap(deeplIconPNG),
 }
 
 func mustProviderBitmap(data []byte) *ui.Bitmap {
@@ -57,12 +42,7 @@ func previewProviderIcon(name string) *ui.Bitmap {
 }
 
 func providerVisualFor(name string) *ui.SVG {
-	switch name {
-	case "macOS 离线识别", "系统翻译", "macOS 离线文本识别":
-		return shapeIcon(`<path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4"/><path d="M7 14h3l2-5 2 5h3"/>`)
-	default:
-		return shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
-	}
+	return shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
 }
 
 func providerMark(c *ui.Context, name string, size float32) {
