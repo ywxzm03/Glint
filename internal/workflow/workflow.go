@@ -163,6 +163,11 @@ func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
 		}
 	}
 	c.emit(domain.Event{Ref: ref, Kind: "phase", Phase: snapshot.Phase})
+	if command.Intent.Action == domain.InputTranslate &&
+		strings.TrimSpace(command.Intent.Text) == "" {
+		c.workerDone(next)
+		return ref
+	}
 	go c.prepare(next, command)
 	return ref
 }

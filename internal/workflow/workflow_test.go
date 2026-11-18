@@ -55,6 +55,32 @@ func TestInputTranslationAggregatesResults(t *testing.T) {
 	}
 }
 
+func TestEmptyInputTranslationStaysDraft(t *testing.T) {
+	events := make(chan domain.Event, 1)
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{DefaultTarget: "zh-Hans"}
+		},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				events <- event
+			}
+		},
+	})
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate}})
+
+	select {
+	case event := <-events:
+		t.Fatalf("empty draft completed unexpectedly: %+v", event)
+	default:
+	}
+	snapshot := coordinator.Snapshot()
+	if snapshot == nil || snapshot.State != "running" || snapshot.Phase != "draft" {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+}
+
 func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 	done := make(chan domain.Event, 1)
 	output := &fakeOutput{}
