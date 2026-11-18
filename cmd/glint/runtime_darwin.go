@@ -205,6 +205,12 @@ func translationAdapter(
 	switch providerID {
 	case "deepl":
 		return translate.NewDeepLAdapter(client), nil
+	case "claude":
+		return translate.NewClaudeAdapter(client), nil
+	case "gemini":
+		return translate.NewGeminiAdapter(client), nil
+	case "azure-openai":
+		return translate.NewAzureOpenAIAdapter(client), nil
 	case "apple-translate":
 		return translate.NewAppleTranslateAdapter(system.TranslateText), nil
 	case "zhipu", "siliconflow", "aihubmix", "sophnet", "302ai", "openai",

@@ -17,7 +17,6 @@ func init() {
 		"sophnet", "SophNet",
 		"302ai", "302.AI",
 		"openai", "OpenAI",
-		"azure-openai", "Azure OpenAI",
 		"groq", "Groq",
 		"grok", "Grok",
 		"openrouter", "OpenRouter",
@@ -31,6 +30,17 @@ func init() {
 	)
 	addHTTPTranslate("claude", "Claude", "api_key")
 	addHTTPTranslate("gemini", "Gemini", "api_key")
+	addDefinition(domain.ProviderDefinition{
+		ID: "azure-openai", Name: "Azure OpenAI", Category: "translate", Transport: "http",
+		Fields: []domain.ProviderField{
+			{Key: "endpoint", Label: "资源地址", Kind: "text", Required: true},
+			{Key: "deployment", Label: "部署名称", Kind: "text", Required: true},
+			{Key: "api_version", Label: "API 版本", Kind: "text", Required: true},
+			{Key: "prompt", Label: "翻译提示词", Kind: "text"},
+			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
+		},
+		ModelMode: "manual",
+	})
 	addHTTPTranslate("ollama", "Ollama", "")
 	addHTTPTranslate("lm-studio", "LM Studio", "")
 	addHTTPTranslate("openai-compatible", "OpenAI 兼容", "api_key")
@@ -108,7 +118,7 @@ func addHTTPTranslate(id, name, secretKey string) {
 	fields := []domain.ProviderField{
 		{Key: "endpoint", Label: "接口地址", Kind: "text", Required: true},
 		{Key: "model", Label: "模型", Kind: "text", Required: true},
-		{Key: "prompt", Label: "翻译提示词", Kind: "json"},
+		{Key: "prompt", Label: "翻译提示词", Kind: "text"},
 	}
 	if endpoint := defaultEndpoint(id); endpoint != "" {
 		fields[0].Default = rawString(endpoint)
@@ -139,6 +149,8 @@ func defaultEndpoint(id string) string {
 		"modelark":    "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
 		"kimi":        "https://api.moonshot.cn/v1/chat/completions",
 		"deepl":       "https://api-free.deepl.com/v2/translate",
+		"claude":      "https://api.anthropic.com",
+		"gemini":      "https://generativelanguage.googleapis.com",
 	}[id]
 }
 

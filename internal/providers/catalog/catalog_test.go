@@ -1,6 +1,11 @@
 package catalog
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+
+	"glint/internal/domain"
+)
 
 func TestCatalogContainsBobServiceSet(t *testing.T) {
 	required := []string{
@@ -50,4 +55,53 @@ func TestKnownChatProvidersHaveOfficialDefaultEndpoints(t *testing.T) {
 			t.Errorf("%s has no endpoint default", id)
 		}
 	}
+}
+
+func TestProtocolSpecificAIProvidersExposeUsableFields(t *testing.T) {
+	for id, endpoint := range map[string]string{
+		"claude": "https://api.anthropic.com",
+		"gemini": "https://generativelanguage.googleapis.com",
+	} {
+		definition, ok := Definition(id)
+		if !ok {
+			t.Fatalf("missing provider %q", id)
+		}
+		if got := fieldDefault(definition, "endpoint"); got != endpoint {
+			t.Errorf("%s endpoint = %q, want %q", id, got, endpoint)
+		}
+	}
+
+	azure, ok := Definition("azure-openai")
+	if !ok {
+		t.Fatal("missing Azure OpenAI definition")
+	}
+	for _, key := range []string{"endpoint", "deployment", "api_version", "prompt"} {
+		if !hasField(azure, key) {
+			t.Errorf("Azure OpenAI is missing %q", key)
+		}
+	}
+	if hasField(azure, "model") {
+		t.Error("Azure OpenAI should use deployment instead of a model field")
+	}
+}
+
+func fieldDefault(definition domain.ProviderDefinition, key string) string {
+	for _, field := range definition.Fields {
+		if field.Key != key || len(field.Default) == 0 {
+			continue
+		}
+		var value string
+		_ = json.Unmarshal(field.Default, &value)
+		return value
+	}
+	return ""
+}
+
+func hasField(definition domain.ProviderDefinition, key string) bool {
+	for _, field := range definition.Fields {
+		if field.Key == key {
+			return true
+		}
+	}
+	return false
 }
