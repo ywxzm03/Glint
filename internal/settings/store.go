@@ -14,9 +14,11 @@ import (
 )
 
 var (
-	ErrRevisionConflict  = errors.New("settings revision conflict")
-	ErrDuplicateHotkey   = errors.New("duplicate hotkey")
-	ErrUnsupportedSchema = errors.New("unsupported settings schema")
+	ErrRevisionConflict        = errors.New("settings revision conflict")
+	ErrDuplicateHotkey         = errors.New("duplicate hotkey")
+	ErrDuplicateService        = errors.New("duplicate service")
+	ErrInvalidServiceReference = errors.New("invalid service reference")
+	ErrUnsupportedSchema       = errors.New("unsupported settings schema")
 )
 
 type Hotkeys struct {
@@ -116,6 +118,9 @@ func (s *Store) Save(cfg Config) (Config, error) {
 	if err := validateHotkeys(cfg.Hotkeys); err != nil {
 		return Config{}, err
 	}
+	if err := validateServices(cfg); err != nil {
+		return Config{}, err
+	}
 
 	cfg.Revision++
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -196,6 +201,34 @@ func validateHotkeys(h Hotkeys) error {
 			return fmt.Errorf("%w: %s", ErrDuplicateHotkey, chord)
 		}
 		seen[chord] = struct{}{}
+	}
+	return nil
+}
+
+func validateServices(cfg Config) error {
+	ids := make(map[string]struct{}, len(cfg.Services))
+	for _, service := range cfg.Services {
+		if service.ID == "" || service.ProviderID == "" || service.Name == "" {
+			return fmt.Errorf("%w: incomplete service", ErrInvalidServiceReference)
+		}
+		if _, exists := ids[service.ID]; exists {
+			return fmt.Errorf("%w: %s", ErrDuplicateService, service.ID)
+		}
+		ids[service.ID] = struct{}{}
+	}
+	if cfg.OCRServiceID != "" {
+		if _, exists := ids[cfg.OCRServiceID]; !exists {
+			return fmt.Errorf("%w: OCR service %s", ErrInvalidServiceReference, cfg.OCRServiceID)
+		}
+	}
+	if cfg.PreferredTranslationServiceID != "" {
+		if _, exists := ids[cfg.PreferredTranslationServiceID]; !exists {
+			return fmt.Errorf(
+				"%w: translation service %s",
+				ErrInvalidServiceReference,
+				cfg.PreferredTranslationServiceID,
+			)
+		}
 	}
 	return nil
 }

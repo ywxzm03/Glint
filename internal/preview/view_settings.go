@@ -2,6 +2,10 @@ package preview
 
 import (
 	"fmt"
+	"strings"
+
+	"glint/internal/domain"
+	"glint/internal/providers/catalog"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -123,17 +127,18 @@ func (m *Model) generalPage(c *ui.Context, d design) {
 
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "快捷键")
-		m.shortcutRow(c, d, "划词翻译", "选中文字后立即翻译", "⌥", "D")
-		m.shortcutRow(c, d, "截图翻译", "框选屏幕区域并翻译文字", "⌥", "S")
-		m.shortcutRow(c, d, "输入翻译", "打开独立翻译窗口", "⌥", "A")
+		m.shortcutRow(c, d, "划词翻译", "翻译当前选中的文字", "⌥", keyName(m.Config.Hotkeys.Selection))
+		m.shortcutRow(c, d, "截图翻译", "框选屏幕区域并翻译", "⌥", keyName(m.Config.Hotkeys.Screenshot))
+		m.shortcutRow(c, d, "输入翻译", "打开输入翻译窗口", "⌥", keyName(m.Config.Hotkeys.Input))
 	})
 
 	ui.Divider(c).Background(d.divider)
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "翻译")
-		m.valueRow(c, d, "默认目标语言", "原文为中文时使用英语", "简体中文")
-		m.valueRow(c, d, "首选服务", "同时显示其他可用服务的结果", "OpenAI 兼容")
-		m.toggleRow(c, d, "保留原文分段", "翻译时保留换行和段落", &m.KeepParagraph)
+		m.languageRow(c, d)
+		m.preferredServiceRow(c, d)
+		m.configToggleRow(c, d, "保留原文分段", "翻译时保留换行和段落",
+			&m.Config.KeepTranslationParagraphs)
 	})
 
 	ui.Divider(c).Background(d.divider)
@@ -142,35 +147,74 @@ func (m *Model) generalPage(c *ui.Context, d design) {
 		ui.Row(c).FillWidth().Gap(20).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Gap(3).Children(func() {
 				ui.Text(c, "界面主题").FontSize(12).TextColor(d.text)
-				ui.Text(c, "跟随当前窗口的系统外观").FontSize(10).TextColor(d.muted)
 			})
-			m.segmented(c, d, &m.ThemeChoice, []string{"浅色", "深色", "跟随系统"})
+			m.themeSelector(c, d)
 		})
 	})
 }
 
 func (m *Model) servicesPage(c *ui.Context, d design) {
+	if m.ServiceEditing {
+		m.serviceEditor(c, d)
+		return
+	}
+	if m.AddingService {
+		m.addServicePage(c, d)
+		return
+	}
 	m.pageHeader(c, d, "服务")
-	m.sectionTitle(c, d, "翻译服务")
-	ui.Column(c).Gap(1).Padding(2).Background(d.surface).Border(1, d.border).
-		Radius(9).Children(func() {
-		m.providerRow(c, d, "智谱")
-		ui.Divider(c).Background(d.divider).MarginX(10)
-		m.providerRow(c, d, "DeepL")
-		ui.Divider(c).Background(d.divider).MarginX(10)
-		m.providerRow(c, d, "OpenAI 兼容")
-	})
+	m.serviceGroup(c, d, "翻译服务", "translate")
 	ui.Box(c).Height(2)
-	m.sectionTitle(c, d, "OCR 服务")
+	m.serviceGroup(c, d, "OCR 服务", "ocr")
+	ui.Box(c).Height(2)
+	button := ui.ButtonBase(c.Key("add-service")).FillWidth().Height(38).Radius(8).
+		Background(d.surface).Border(1, d.border).Label("添加服务")
+	if button.Hovered() {
+		button = button.Background(d.surfaceHover)
+	}
+	button.Children(func() {
+		ui.Text(c, "＋  添加服务").FontSize(12).FontWeight(550).TextColor(d.secondary)
+	})
+	if button.Clicked() {
+		m.AddingService = true
+		m.SettingsNotice = ""
+	}
+}
+
+func (m *Model) serviceGroup(c *ui.Context, d design, title, category string) {
+	m.sectionTitle(c, d, title)
+	services := m.servicesByCategory(category)
+	if len(services) == 0 {
+		ui.Row(c).FillWidth().Height(38).PaddingX(11).AlignItems(ui.Center).
+			Background(d.surface).Radius(8).Children(func() {
+			ui.Text(c, "暂无服务").FontSize(11).TextColor(d.muted)
+		})
+		return
+	}
 	ui.Column(c).Gap(1).Padding(2).Background(d.surface).Border(1, d.border).
 		Radius(9).Children(func() {
-		m.providerRow(c, d, "火山 OCR")
-		ui.Divider(c).Background(d.divider).MarginX(10)
-		m.providerRow(c, d, "macOS 离线识别")
+		for i, service := range services {
+			if i > 0 {
+				ui.Divider(c).Background(d.divider).MarginX(10)
+			}
+			m.providerRow(c, d, service)
+		}
 	})
 }
 
-func (m *Model) providerRow(c *ui.Context, d design, name string) {
+func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
+	var services []domain.ServiceInstance
+	for _, service := range m.Config.Services {
+		definition, ok := catalog.Definition(service.ProviderID)
+		if ok && definition.Category == category {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
+func (m *Model) providerRow(c *ui.Context, d design, service domain.ServiceInstance) {
+	name := service.Name
 	row := ui.Row(c).FillWidth().Height(42).Padding(7, 10).Gap(10).
 		AlignItems(ui.Center).Radius(7).Label(name)
 	if row.Hovered() {
@@ -179,7 +223,131 @@ func (m *Model) providerRow(c *ui.Context, d design, name string) {
 	row.Children(func() {
 		providerMark(c, name, 28)
 		ui.Text(c, name).Grow(1).FontSize(12).FontWeight(550).TextColor(d.text)
+		if !service.Enabled {
+			ui.Text(c, "已停用").FontSize(9).TextColor(d.muted)
+		}
 		ui.Icon(c, iconChevron).Size(13, 13).TextColor(d.muted)
+	})
+	if row.Clicked() {
+		m.beginService(service)
+	}
+}
+
+func (m *Model) addServicePage(c *ui.Context, d design) {
+	ui.Row(c).FillWidth().Height(28).Gap(8).Children(func() {
+		back := ui.ButtonBase(c.Key("back-services")).Size(24, 24).Radius(6).Label("返回")
+		back.Children(func() {
+			ui.Icon(c, iconChevron).Size(11, 11).TextColor(d.secondary).Rotate(180)
+		})
+		if back.Clicked() {
+			m.AddingService = false
+		}
+		ui.Text(c, "添加服务").Role(ui.RoleHeading).Level(1).
+			FontSize(19).FontWeight(650).TextColor(d.text)
+	})
+	m.serviceCatalogGroup(c, d, "翻译", "translate")
+	m.serviceCatalogGroup(c, d, "OCR", "ocr")
+}
+
+func (m *Model) serviceCatalogGroup(c *ui.Context, d design, title, category string) {
+	m.sectionTitle(c, d, title)
+	var definitions []domain.ProviderDefinition
+	for _, definition := range catalog.All() {
+		if definition.Category == category {
+			definitions = append(definitions, definition)
+		}
+	}
+	ui.Column(c).Gap(1).Padding(2).Background(d.surface).Border(1, d.border).
+		Radius(9).Children(func() {
+		for i, definition := range definitions {
+			if i > 0 {
+				ui.Divider(c).Background(d.divider).MarginX(10)
+			}
+			row := ui.Row(c).FillWidth().Height(39).Padding(6, 10).Gap(10).
+				AlignItems(ui.Center).Radius(7).Label(definition.Name)
+			if row.Hovered() {
+				row.Background(d.surfaceHover)
+			}
+			row.Children(func() {
+				providerMark(c, definition.Name, 25)
+				ui.Text(c, definition.Name).Grow(1).FontSize(11).TextColor(d.text)
+				ui.Text(c, "添加").FontSize(10).TextColor(d.muted)
+			})
+			if row.Clicked() {
+				m.beginNewService(definition)
+			}
+		}
+	})
+}
+
+func (m *Model) serviceEditor(c *ui.Context, d design) {
+	if m.ServiceDraft == nil {
+		m.closeServiceEditor()
+		m.servicesPage(c, d)
+		return
+	}
+	definition, _ := catalog.Definition(m.ServiceDraft.ProviderID)
+	ui.Row(c).FillWidth().Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
+		back := ui.ButtonBase(c.Key("back-service")).Size(24, 24).Radius(6).Label("返回")
+		back.Children(func() {
+			ui.Icon(c, iconChevron).Size(11, 11).TextColor(d.secondary).Rotate(180)
+		})
+		if back.Clicked() {
+			m.closeServiceEditor()
+		}
+		ui.Text(c, definition.Name).Role(ui.RoleHeading).Level(1).
+			FontSize(19).FontWeight(650).TextColor(d.text)
+		ui.Spacer(c)
+		ui.Switch(c, &m.ServiceDraft.Enabled).Label("启用")
+	})
+
+	ui.Form(c, func() {
+		ui.Field(c, "名称", func() {
+			ui.TextInput(c, &m.ServiceDraft.Name)
+		})
+		for _, field := range definition.Fields {
+			m.serviceField(c, field)
+		}
+	})
+	if m.SettingsNotice != "" {
+		ui.Text(c, m.SettingsNotice).FontSize(10).TextColor(ui.Hex("#D88B8B"))
+	}
+	ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
+		deleteButton := ui.ButtonBase(c.Key("delete-service")).Height(28).PaddingX(11).
+			Radius(6).Label("删除服务")
+		deleteButton = deleteButton.Background(ui.Transparent).TextColor(ui.Hex("#D88B8B"))
+		if deleteButton.Clicked() {
+			m.deleteService()
+		}
+		save := ui.Button(c, "保存").Height(28).PaddingX(14).Radius(6).Label("保存服务")
+		if save.Clicked() {
+			m.saveService()
+		}
+	})
+}
+
+func (m *Model) serviceField(c *ui.Context, field domain.ProviderField) {
+	ui.Field(c, field.Label, func() {
+		if field.Secret {
+			value := m.SecretValues[field.Key]
+			input := ui.TextInput(c, &value).Password().Placeholder("未修改")
+			if input.Changed() {
+				m.SecretValues[field.Key] = value
+			}
+			return
+		}
+		value := m.ServiceOptions[field.Key]
+		if field.Kind == "select" && len(field.Choices) > 0 {
+			selectInput := ui.Select(c, &value, field.Choices)
+			if selectInput.Changed() {
+				m.ServiceOptions[field.Key] = value
+			}
+			return
+		}
+		input := ui.TextInput(c, &value)
+		if input.Changed() {
+			m.ServiceOptions[field.Key] = value
+		}
 	})
 }
 
@@ -187,15 +355,17 @@ func (m *Model) ocrPage(c *ui.Context, d design) {
 	m.pageHeader(c, d, "OCR")
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "截图识别")
-		m.valueRow(c, d, "全局快捷键", "截图后自动识别框选区域", "⌥ S")
-		m.valueRow(c, d, "识别语言", "自动判断文字和排版方向", "自动")
-		m.valueRow(c, d, "首选识别服务", "识别失败时再尝试在线服务", "macOS 离线识别")
+		m.hotkeyInputRow(c, d, "全局快捷键", &m.Config.Hotkeys.OCR)
+		m.textInputRow(c, d, "识别语言", &m.Config.OCRLanguage)
+		m.ocrServiceRow(c, d)
 	})
 	ui.Divider(c).Background(d.divider)
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "输出")
-		m.toggleRow(c, d, "保留段落结构", "按屏幕中的行与段落整理结果", &m.KeepParagraph)
-		m.toggleRow(c, d, "自动复制结果", "识别完成后写入剪贴板", &m.LaunchAtLogin)
+		m.configToggleRow(c, d, "保留段落结构", "按屏幕中的行与段落整理结果",
+			&m.Config.KeepOCRParagraphs)
+		m.configToggleRow(c, d, "自动复制结果", "识别完成后写入剪贴板",
+			&m.Config.OCRAutoCopy)
 	})
 }
 
@@ -203,9 +373,10 @@ func (m *Model) shortcutsPage(c *ui.Context, d design) {
 	m.pageHeader(c, d, "快捷键")
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "全局快捷键")
-		m.shortcutRow(c, d, "划词翻译", "翻译当前选中的文字", "⌥", "D")
-		m.shortcutRow(c, d, "截图翻译", "框选区域并翻译其中的文字", "⌥", "S")
-		m.shortcutRow(c, d, "输入翻译", "清空输入并打开翻译窗口", "⌥", "A")
+		m.hotkeyInputRow(c, d, "划词翻译", &m.Config.Hotkeys.Selection)
+		m.hotkeyInputRow(c, d, "截图翻译", &m.Config.Hotkeys.Screenshot)
+		m.hotkeyInputRow(c, d, "输入翻译", &m.Config.Hotkeys.Input)
+		m.hotkeyInputRow(c, d, "截图 OCR", &m.Config.Hotkeys.OCR)
 	})
 }
 
@@ -261,6 +432,200 @@ func (m *Model) toggleRow(c *ui.Context, d design, name, detail string, on *bool
 		})
 		ui.Switch(c, on).Label(name)
 	})
+}
+
+func (m *Model) configToggleRow(c *ui.Context, d design, name, detail string, on *bool) {
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Gap(3).Children(func() {
+			ui.Text(c, name).FontSize(12).TextColor(d.text)
+			ui.Text(c, detail).FontSize(10).TextColor(d.muted)
+		})
+		toggle := ui.Switch(c, on).Label(name)
+		if toggle.Changed() {
+			m.savePreferences()
+		}
+	})
+}
+
+func (m *Model) languageRow(c *ui.Context, d design) {
+	options := []string{"简体中文", "繁體中文", "英语", "日语", "韩语", "法语", "德语", "西班牙语"}
+	current := languageLabel(m.Config.DefaultTarget)
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "默认目标语言").Grow(1).FontSize(12).TextColor(d.text)
+		selector := ui.Select(c, &current, options).Width(150).Height(27).Label("默认目标语言")
+		if selector.Changed() {
+			m.Config.DefaultTarget = languageCode(current)
+			m.savePreferences()
+		}
+	})
+}
+
+func (m *Model) preferredServiceRow(c *ui.Context, d design) {
+	services := m.translationServices()
+	if len(services) == 0 {
+		m.valueRow(c, d, "首选服务", "", "未配置")
+		return
+	}
+	labels := make([]string, 0, len(services))
+	current := "未指定"
+	for _, service := range services {
+		label := service.Name
+		if service.ID == m.Config.PreferredTranslationServiceID {
+			current = label
+		}
+		labels = append(labels, label)
+	}
+	labels = append([]string{"未指定"}, labels...)
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "首选服务").Grow(1).FontSize(12).TextColor(d.text)
+		selector := ui.Select(c, &current, labels).Width(170).Height(27).Label("首选服务")
+		if selector.Changed() {
+			m.Config.PreferredTranslationServiceID = ""
+			for _, service := range services {
+				if service.Name == current {
+					m.Config.PreferredTranslationServiceID = service.ID
+					break
+				}
+			}
+			m.savePreferences()
+		}
+	})
+}
+
+func (m *Model) translationServices() []domain.ServiceInstance {
+	return m.servicesByCategory("translate")
+}
+
+func (m *Model) themeSelector(c *ui.Context, d design) {
+	labels := []string{"浅色", "深色", "跟随系统"}
+	selected := 0
+	switch m.Config.Theme {
+	case "dark":
+		selected = 1
+	case "system":
+		selected = 2
+	}
+	group := ui.Row(c).Height(27).Padding(2).Gap(2).Radius(7).
+		Background(d.rail).Border(1, d.divider)
+	group.Children(func() {
+		for i, label := range labels {
+			active := selected == i
+			button := ui.ButtonBase(c.Key(fmt.Sprintf("theme-%d", i))).Height(21).
+				PaddingX(8).Radius(5).Label(label)
+			if active {
+				button = button.Background(d.elevated).TextColor(d.text)
+			} else {
+				button = button.TextColor(d.muted)
+			}
+			button.Children(func() {
+				ui.Text(c, label).FontSize(9).TextColor(map[bool]ui.Color{true: d.text, false: d.muted}[active])
+			})
+			if button.Clicked() {
+				m.Config.Theme = []string{"light", "dark", "system"}[i]
+				m.Dark = m.Config.Theme != "light"
+				m.savePreferences()
+			}
+		}
+	})
+}
+
+func (m *Model) hotkeyInputRow(c *ui.Context, d design, name string, value *string) {
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, name).Grow(1).FontSize(12).TextColor(d.text)
+		input := ui.TextInput(c, value).Width(145).Height(27).Label(name)
+		if input.Changed() {
+			m.savePreferences()
+		}
+	})
+}
+
+func (m *Model) textInputRow(c *ui.Context, d design, name string, value *string) {
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, name).Grow(1).FontSize(12).TextColor(d.text)
+		input := ui.TextInput(c, value).Width(145).Height(27).Label(name)
+		if input.Changed() {
+			m.savePreferences()
+		}
+	})
+}
+
+func (m *Model) ocrServiceRow(c *ui.Context, d design) {
+	services := m.servicesByCategory("ocr")
+	if len(services) == 0 {
+		m.valueRow(c, d, "首选识别服务", "", "未配置")
+		return
+	}
+	labels := make([]string, 0, len(services))
+	current := services[0].Name
+	for _, service := range services {
+		labels = append(labels, service.Name)
+		if service.ID == m.Config.OCRServiceID {
+			current = service.Name
+		}
+	}
+	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "首选识别服务").Grow(1).FontSize(12).TextColor(d.text)
+		selector := ui.Select(c, &current, labels).Width(170).Height(27).Label("首选识别服务")
+		if selector.Changed() {
+			for _, service := range services {
+				if service.Name == current {
+					m.Config.OCRServiceID = service.ID
+					m.savePreferences()
+					break
+				}
+			}
+		}
+	})
+}
+
+func keyName(chord string) string {
+	parts := strings.Split(chord, "+")
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.ToUpper(parts[len(parts)-1])
+}
+
+func languageLabel(code string) string {
+	switch code {
+	case "zh-Hant":
+		return "繁體中文"
+	case "en":
+		return "英语"
+	case "ja":
+		return "日语"
+	case "ko":
+		return "韩语"
+	case "fr":
+		return "法语"
+	case "de":
+		return "德语"
+	case "es":
+		return "西班牙语"
+	default:
+		return "简体中文"
+	}
+}
+
+func languageCode(label string) string {
+	switch label {
+	case "繁體中文":
+		return "zh-Hant"
+	case "英语":
+		return "en"
+	case "日语":
+		return "ja"
+	case "韩语":
+		return "ko"
+	case "法语":
+		return "fr"
+	case "德语":
+		return "de"
+	case "西班牙语":
+		return "es"
+	default:
+		return "zh-Hans"
+	}
 }
 
 func (m *Model) segmented(c *ui.Context, d design, selected *int, labels []string) {

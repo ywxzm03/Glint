@@ -1,12 +1,14 @@
 package preview
 
 import (
+	"encoding/json"
 	"image"
 	"image/png"
 	"os"
 	"testing"
 
 	"glint/internal/domain"
+	"glint/internal/providers/catalog"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -107,5 +109,49 @@ func TestTranslationPinToggles(t *testing.T) {
 	}
 	if !model.Pinned {
 		t.Fatal("pin button should keep the translation window visible")
+	}
+}
+
+func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
+	model := NewModel()
+	definition, ok := catalog.Definition("deepl")
+	if !ok {
+		t.Fatal("missing DeepL definition")
+	}
+
+	model.beginNewService(definition)
+	model.ServiceOptions["endpoint"] = "https://api.deepl.com/v2/translate"
+	model.saveService()
+
+	if len(model.Config.Services) != 2 {
+		t.Fatalf("services = %+v", model.Config.Services)
+	}
+	added := model.Config.Services[1]
+	if added.ProviderID != "deepl" || !added.Enabled {
+		t.Fatalf("added service = %+v", added)
+	}
+}
+
+func TestDeletingSelectedServiceClearsSelections(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Services = append(cfg.Services, domain.ServiceInstance{
+		ID:         "deepl",
+		ProviderID: "deepl",
+		Name:       "DeepL",
+		Enabled:    true,
+		Options:    map[string]json.RawMessage{},
+	})
+	cfg.PreferredTranslationServiceID = "deepl"
+	model.SetConfig(cfg)
+	model.beginService(cfg.Services[1])
+
+	model.deleteService()
+
+	if model.Config.PreferredTranslationServiceID != "" {
+		t.Fatalf("preferred service = %q, want empty", model.Config.PreferredTranslationServiceID)
+	}
+	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "vision" {
+		t.Fatalf("services after delete = %+v", model.Config.Services)
 	}
 }

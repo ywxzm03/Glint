@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -66,7 +67,13 @@ func newRuntime(config settingsProvider) (*runtimeServices, error) {
 		},
 		Detector: languageDetector{system: system},
 		Output:   output,
-		Start:    selector.Create,
+		WriteCredential: func(ctx context.Context, ref string, values map[string]string) error {
+			return system.WriteCredential(ctx, ref, values)
+		},
+		DeleteCredential: func(ctx context.Context, ref string) error {
+			return system.DeleteCredential(ctx, ref)
+		},
+		Start: selector.Create,
 		Close: func() {
 			output.close()
 			_ = system.Close()
@@ -110,7 +117,11 @@ func (a *captureArea) SelectRegion(ctx context.Context) (domain.Region, error) {
 	if !a.system.ScreenCaptureGranted() && !a.system.RequestScreenCapture() {
 		return domain.Region{}, domain.ErrPermissionDenied
 	}
-	return a.selector.SelectRegion(ctx)
+	region, err := a.selector.SelectRegion(ctx)
+	if errors.Is(err, desktop.ErrSelectionCancelled) {
+		return domain.Region{}, workflow.ErrSelectionCanceled
+	}
+	return region, err
 }
 
 func (a *captureArea) CaptureRegion(

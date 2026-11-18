@@ -94,6 +94,10 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {
+				if m.Task.Error != nil && len(m.Task.Results) == 0 {
+					resultCard(c, d, "Glint", m.Task.Error.Message, false)
+					return
+				}
 				for _, result := range m.Task.Results {
 					text := result.PartialText
 					if result.Output != nil {

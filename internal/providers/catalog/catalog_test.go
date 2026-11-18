@@ -29,3 +29,25 @@ func TestCatalogDescriptorsAreUsable(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownChatProvidersHaveOfficialDefaultEndpoints(t *testing.T) {
+	for _, id := range []string{
+		"zhipu", "siliconflow", "openai", "groq", "grok", "openrouter",
+		"deepseek", "kimi", "modelark",
+	} {
+		definition, ok := Definition(id)
+		if !ok {
+			t.Fatalf("missing provider %q", id)
+		}
+		var endpointFound bool
+		for _, field := range definition.Fields {
+			if field.Key != "endpoint" {
+				continue
+			}
+			endpointFound = len(field.Default) > 2
+		}
+		if !endpointFound {
+			t.Errorf("%s has no endpoint default", id)
+		}
+	}
+}

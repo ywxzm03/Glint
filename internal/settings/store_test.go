@@ -111,3 +111,31 @@ func TestStorePreservesFutureConfig(t *testing.T) {
 		t.Fatalf("config was changed to %q", data)
 	}
 }
+
+func TestStoreRejectsDuplicateServiceIDs(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Services = append(cfg.Services, cfg.Services[0])
+
+	_, err = store.Save(cfg)
+	if !errors.Is(err, ErrDuplicateService) {
+		t.Fatalf("error = %v, want ErrDuplicateService", err)
+	}
+}
+
+func TestStoreRejectsMissingSelectedOCR(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.OCRServiceID = "missing"
+
+	_, err = store.Save(cfg)
+	if !errors.Is(err, ErrInvalidServiceReference) {
+		t.Fatalf("error = %v, want ErrInvalidServiceReference", err)
+	}
+}

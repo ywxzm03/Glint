@@ -110,6 +110,9 @@ func addHTTPTranslate(id, name, secretKey string) {
 		{Key: "model", Label: "模型", Kind: "text", Required: true},
 		{Key: "prompt", Label: "翻译提示词", Kind: "json"},
 	}
+	if endpoint := defaultEndpoint(id); endpoint != "" {
+		fields[0].Default = rawString(endpoint)
+	}
 	if secretKey != "" {
 		fields = append(fields, domain.ProviderField{
 			Key: secretKey, Label: "API Key", Kind: "password", Required: true, Secret: true,
@@ -119,6 +122,24 @@ func addHTTPTranslate(id, name, secretKey string) {
 		ID: id, Name: name, Category: "translate", Transport: "http",
 		Fields: fields, ModelMode: "list_and_manual",
 	})
+}
+
+func defaultEndpoint(id string) string {
+	return map[string]string{
+		"zhipu":       "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+		"siliconflow": "https://api.siliconflow.cn/v1/chat/completions",
+		"openai":      "https://api.openai.com/v1/chat/completions",
+		"groq":        "https://api.groq.com/openai/v1/chat/completions",
+		"grok":        "https://api.x.ai/v1/chat/completions",
+		"openrouter":  "https://openrouter.ai/api/v1/chat/completions",
+		"deepseek":    "https://api.deepseek.com/chat/completions",
+		"qwen":        "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+		"ernie":       "https://qianfan.baidubce.com/v2/chat/completions",
+		"doubao":      "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+		"modelark":    "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+		"kimi":        "https://api.moonshot.cn/v1/chat/completions",
+		"deepl":       "https://api-free.deepl.com/v2/translate",
+	}[id]
 }
 
 func addNativeTranslate(id, name string) {

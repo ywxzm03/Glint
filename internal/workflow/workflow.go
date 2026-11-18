@@ -117,7 +117,7 @@ func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
 		options = c.config.Options()
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), c.config.Timeout)
+	ctx, cancel := context.WithCancel(context.Background())
 	queryID := fmt.Sprintf("%d-%d", time.Now().UnixNano(), c.seq.Add(1))
 	ref := domain.NewTaskRef(queryID)
 	snapshot := domain.TaskSnapshot{
@@ -332,7 +332,9 @@ func (c *Coordinator) runTranslation(
 		c.serviceFailed(t, service, "provider_unavailable", "翻译服务配置不完整")
 		return
 	}
-	result, err := translator.Translate(t.ctx, req, service, func(delta string) {
+	requestCtx, cancel := context.WithTimeout(t.ctx, c.config.Timeout)
+	defer cancel()
+	result, err := translator.Translate(requestCtx, req, service, func(delta string) {
 		c.onDelta(t, service.ID, delta)
 	})
 	if err != nil {
@@ -482,7 +484,8 @@ func (c *Coordinator) failTask(t *task, code, message string, retryable bool) {
 }
 
 func (c *Coordinator) failTaskFromError(t *task, err error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, ErrSelectionCanceled) {
+	if errors.Is(err, ErrSelectionCanceled) || errors.Is(err, context.Canceled) {
+		c.cancelTask(t)
 		return
 	}
 	failure := failureFromError(err)
@@ -490,6 +493,17 @@ func (c *Coordinator) failTaskFromError(t *task, err error) {
 		snapshot.State = "failed"
 		snapshot.Phase = "done"
 		snapshot.Error = &failure
+	}) {
+		return
+	}
+	snapshot := c.snapshot(t)
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
+}
+
+func (c *Coordinator) cancelTask(t *task) {
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.State = "canceled"
+		snapshot.Phase = "done"
 	}) {
 		return
 	}
@@ -521,11 +535,8 @@ func (c *Coordinator) Cancel() {
 		c.mu.Unlock()
 		return
 	}
-	t.snapshot.State = "canceled"
-	t.snapshot.Phase = "done"
-	snapshot := cloneSnapshot(&t.snapshot)
 	c.mu.Unlock()
-	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})
+	c.cancelTask(t)
 }
 
 func (c *Coordinator) Snapshot() *domain.TaskSnapshot {

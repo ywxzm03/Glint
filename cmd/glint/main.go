@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -11,9 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"glint/internal/domain"
 	"glint/internal/preview"
+	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 	"glint/internal/workflow"
 
@@ -93,8 +99,10 @@ func (a *appWindow) ready() {
 	}
 	a.model.OnSubmit = a.submitInput
 	cfg := a.currentConfig()
-	a.model.Dark = cfg.Theme != "light"
-	a.model.KeepParagraph = cfg.KeepTranslationParagraphs
+	a.model.SetConfig(cfg)
+	a.model.OnSavePreferences = a.savePreferences
+	a.model.OnSaveService = a.saveService
+	a.model.OnDeleteService = a.deleteService
 
 	a.settings = mygo.NewWindow(mygo.WindowOptions{
 		Title:                "Glint",
@@ -232,6 +240,14 @@ func (a *appWindow) registerShortcuts() {
 		}
 		a.shortcutChords = append(a.shortcutChords, shortcut.key)
 	}
+}
+
+func (a *appWindow) reloadShortcuts() {
+	for _, chord := range a.shortcutChords {
+		mygo.GlobalShortcut.Unregister(chord)
+	}
+	a.shortcutChords = nil
+	a.registerShortcuts()
 }
 
 func (a *appWindow) showSettings() {
@@ -388,6 +404,170 @@ func (a *appWindow) setConfig(cfg settings.Config) {
 	a.configMu.Lock()
 	a.config = cfg
 	a.configMu.Unlock()
+}
+
+func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error) {
+	if a.store == nil {
+		return settings.Config{}, errors.New("设置存储不可用")
+	}
+	previous := a.currentConfig()
+	saved, err := a.store.Save(cfg)
+	if err != nil {
+		return settings.Config{}, err
+	}
+	a.setConfig(saved)
+	if previous.Hotkeys != saved.Hotkeys {
+		a.reloadShortcuts()
+	}
+	return saved, nil
+}
+
+func (a *appWindow) saveService(
+	service domain.ServiceInstance,
+	secrets map[string]string,
+) (settings.Config, error) {
+	definition, ok := catalog.Definition(service.ProviderID)
+	if !ok {
+		return settings.Config{}, errors.New("未知服务")
+	}
+	values := make(map[string]string, len(secrets))
+	for key, value := range secrets {
+		if value != "" {
+			values[key] = value
+		}
+	}
+	if err := validateService(definition, service, values); err != nil {
+		return settings.Config{}, err
+	}
+
+	cfg := cloneSettings(a.currentConfig())
+	oldRef := ""
+	replaced := false
+	for i := range cfg.Services {
+		if cfg.Services[i].ID != service.ID {
+			continue
+		}
+		oldRef = cfg.Services[i].SecretRef
+		cfg.Services[i] = service
+		replaced = true
+		break
+	}
+	if !replaced {
+		cfg.Services = append(cfg.Services, service)
+	}
+
+	newRef := ""
+	if len(values) > 0 {
+		if a.runtime == nil || a.runtime.WriteCredential == nil {
+			return settings.Config{}, errors.New("系统凭据服务不可用")
+		}
+		newRef = fmt.Sprintf("services/%s/%d", service.ID, time.Now().UnixNano())
+		if err := a.runtime.WriteCredential(context.Background(), newRef, values); err != nil {
+			return settings.Config{}, errors.New("无法写入系统凭据")
+		}
+		for i := range cfg.Services {
+			if cfg.Services[i].ID == service.ID {
+				cfg.Services[i].SecretRef = newRef
+				break
+			}
+		}
+	}
+	if a.store == nil {
+		if newRef != "" && a.runtime != nil {
+			_ = a.runtime.DeleteCredential(context.Background(), newRef)
+		}
+		return settings.Config{}, errors.New("设置存储不可用")
+	}
+	saved, err := a.store.Save(cfg)
+	if err != nil {
+		if newRef != "" && a.runtime != nil {
+			_ = a.runtime.DeleteCredential(context.Background(), newRef)
+		}
+		return settings.Config{}, err
+	}
+	if oldRef != "" && oldRef != newRef && a.runtime != nil {
+		_ = a.runtime.DeleteCredential(context.Background(), oldRef)
+	}
+	a.setConfig(saved)
+	return saved, nil
+}
+
+func (a *appWindow) deleteService(id string) (settings.Config, error) {
+	if a.store == nil {
+		return settings.Config{}, errors.New("设置存储不可用")
+	}
+	cfg := cloneSettings(a.currentConfig())
+	secretRef := ""
+	services := make([]domain.ServiceInstance, 0, len(cfg.Services))
+	for _, service := range cfg.Services {
+		if service.ID == id {
+			secretRef = service.SecretRef
+			continue
+		}
+		services = append(services, service)
+	}
+	cfg.Services = services
+	if cfg.OCRServiceID == id {
+		cfg.OCRServiceID = ""
+	}
+	if cfg.PreferredTranslationServiceID == id {
+		cfg.PreferredTranslationServiceID = ""
+	}
+	saved, err := a.store.Save(cfg)
+	if err != nil {
+		return settings.Config{}, err
+	}
+	if secretRef != "" && a.runtime != nil {
+		_ = a.runtime.DeleteCredential(context.Background(), secretRef)
+	}
+	a.setConfig(saved)
+	return saved, nil
+}
+
+func validateService(
+	definition domain.ProviderDefinition,
+	service domain.ServiceInstance,
+	secrets map[string]string,
+) error {
+	replaceSecrets := false
+	for _, field := range definition.Fields {
+		if field.Secret && secrets[field.Key] != "" {
+			replaceSecrets = true
+			break
+		}
+	}
+	for _, field := range definition.Fields {
+		if !field.Required {
+			continue
+		}
+		if field.Secret {
+			if replaceSecrets && secrets[field.Key] == "" {
+				return fmt.Errorf("更换凭据时请填写%s", field.Label)
+			}
+			if !replaceSecrets && service.SecretRef == "" {
+				return fmt.Errorf("请填写%s", field.Label)
+			}
+			continue
+		}
+		raw, ok := service.Options[field.Key]
+		if !ok || len(raw) == 0 || string(raw) == `""` {
+			return fmt.Errorf("请填写%s", field.Label)
+		}
+	}
+	return nil
+}
+
+func cloneSettings(source settings.Config) settings.Config {
+	clone := source
+	clone.Services = make([]domain.ServiceInstance, len(source.Services))
+	for i, service := range source.Services {
+		clone.Services[i] = service
+		clone.Services[i].Options = make(map[string]json.RawMessage, len(service.Options))
+		for key, value := range service.Options {
+			clone.Services[i].Options[key] = append(json.RawMessage(nil), value...)
+		}
+	}
+	return clone
 }
 
 func writePreviews(dir string) error {

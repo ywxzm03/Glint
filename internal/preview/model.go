@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"glint/internal/domain"
+	"glint/internal/settings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -45,6 +46,17 @@ type Model struct {
 	Task          *domain.TaskSnapshot
 	OnSubmit      func(string)
 	Pinned        bool
+
+	Config            settings.Config
+	AddingService     bool
+	ServiceDraft      *domain.ServiceInstance
+	ServiceOptions    map[string]string
+	SecretValues      map[string]string
+	ServiceEditing    bool
+	SettingsNotice    string
+	OnSavePreferences func(settings.Config) (settings.Config, error)
+	OnSaveService     func(domain.ServiceInstance, map[string]string) (settings.Config, error)
+	OnDeleteService   func(string) (settings.Config, error)
 }
 
 func NewModel() *Model {
@@ -54,7 +66,14 @@ func NewModel() *Model {
 		LaunchAtLogin: true,
 		KeepParagraph: true,
 		ThemeChoice:   1,
+		Config:        settings.DefaultConfig(),
 	}
+}
+
+func (m *Model) SetConfig(cfg settings.Config) {
+	m.Config = cloneConfig(cfg)
+	m.Dark = cfg.Theme != "light"
+	m.KeepParagraph = cfg.KeepTranslationParagraphs
 }
 
 func (m *Model) ShowTranslationDemo() {
