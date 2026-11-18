@@ -24,6 +24,10 @@ func TestDefaultConfig(t *testing.T) {
 	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || !cfg.OCRAutoCopy {
 		t.Fatal("default output settings should keep paragraphs and copy OCR results")
 	}
+	if cfg.OCRServiceID != "vision" || len(cfg.Services) != 1 ||
+		cfg.Services[0].ProviderID != "vision" || !cfg.Services[0].Enabled {
+		t.Fatalf("default OCR service = %q services=%+v", cfg.OCRServiceID, cfg.Services)
+	}
 }
 
 func TestStoreRoundTrip(t *testing.T) {

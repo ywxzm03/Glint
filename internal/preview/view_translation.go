@@ -7,14 +7,18 @@ func (m *Model) TranslationView(c *ui.Context) {
 	c.SetTheme(theme)
 	c.Root().Background(d.background)
 	if c.Shortcut(0, ui.KeyEnter) && m.Draft != "" {
-		m.ShowDemo = true
+		if m.OnSubmit != nil {
+			m.OnSubmit(m.Draft)
+		} else {
+			m.ShowDemo = true
+		}
 	}
 
 	ui.Column(c).Fill().Padding(12, 12, 10, 12).Children(func() {
 		m.translationHeader(c, d)
 		m.translationComposer(c, d)
 		m.languageBar(c, d)
-		if m.ShowDemo {
+		if m.Task != nil || m.ShowDemo {
 			m.translationResults(c, d)
 		} else {
 			m.emptyTranslation(c, d)
@@ -25,10 +29,10 @@ func (m *Model) TranslationView(c *ui.Context) {
 func (m *Model) translationHeader(c *ui.Context, d design) {
 	ui.Row(c).FillWidth().Height(24).Gap(8).AlignItems(ui.Center).
 		DragWindow().Children(func() {
-		pin := toolbarButtonSized(c, d, "固定窗口", iconPin, false, 12, 19.5).
+		pin := toolbarButtonSized(c, d, "固定窗口", iconPin, m.Pinned, 12, 19.5).
 			TextColor(d.toolbarIcon).Translate(-2, -3.5)
 		if pin.Clicked() {
-			c.Toast("窗口已固定")
+			m.Pinned = !m.Pinned
 		}
 		ui.Spacer(c)
 	})
@@ -56,10 +60,6 @@ func toolbarButtonSized(c *ui.Context, d design, label string, icon *ui.SVG, sel
 func (m *Model) translationComposer(c *ui.Context, d design) {
 	ui.Column(c).FillWidth().Height(68).MarginY(1).Padding(9).
 		Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
-		if m.ShowDemo {
-			ui.Text(c, m.Draft).FillWidth().FontSize(13).FixedLineHeight(19).TextColor(d.text)
-			return
-		}
 		ui.TextAreaBase(c.Key("draft"), &m.Draft).Fill().FontSize(13).FixedLineHeight(19).
 			TextColor(d.text).Placeholder("输入或粘贴需要翻译的文字").
 			PlaceholderColor(d.muted).Label("原文")
@@ -93,6 +93,22 @@ func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.E
 func (m *Model) translationResults(c *ui.Context, d design) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
+			if m.Task != nil {
+				for _, result := range m.Task.Results {
+					text := result.PartialText
+					if result.Output != nil {
+						text = result.Output.Text
+					}
+					if result.Error != nil {
+						text = result.Error.Message
+					}
+					if text == "" {
+						text = "正在翻译…"
+					}
+					resultCard(c, d, result.ServiceName, text, result.Preferred)
+				}
+				return
+			}
 			resultCard(c, d, "OpenAI", "设计并不是装饰，而是让复杂的事情显得自然。", true)
 			resultCard(c, d, "DeepL", "Design is not decoration. It makes complex things feel natural.", false)
 		})

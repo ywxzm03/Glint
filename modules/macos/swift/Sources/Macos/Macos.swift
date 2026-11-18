@@ -245,18 +245,20 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
 }
 
 final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private let lock = NSLock()
     private var continuation: CheckedContinuation<Image, Error>?
     private var stream: SCStream?
     private var finished = false
+    private var timeout: DispatchWorkItem?
 
     static func capture(filter: SCContentFilter, configuration: SCStreamConfiguration) async throws -> Image {
-        try await withTaskCancellationHandler {
+        let capture = ScreenFrameCapture()
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let capture = ScreenFrameCapture()
                 capture.start(filter: filter, configuration: configuration, continuation: continuation)
             }
         } onCancel: {
-            // The stream stops itself when its task is canceled
+            capture.finish(.failure(MacosError.captureCancelled))
         }
     }
 
@@ -265,10 +267,21 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         configuration: SCStreamConfiguration,
         continuation: CheckedContinuation<Image, Error>
     ) {
+        lock.lock()
         self.continuation = continuation
+        lock.unlock()
         let queue = DispatchQueue(label: "local.glint.screen-capture")
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        lock.lock()
         self.stream = stream
+        lock.unlock()
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.finish(.failure(MacosError.captureFailed))
+        }
+        lock.lock()
+        self.timeout = timeout
+        lock.unlock()
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 5, execute: timeout)
         do {
             try stream.addStreamOutput(
                 self,
@@ -294,6 +307,7 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     ) {
         guard type == .screen, sampleBuffer.isValid,
               CMSampleBufferDataIsReady(sampleBuffer),
+              frameIsComplete(sampleBuffer),
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
@@ -315,15 +329,35 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     }
 
     private func finish(_ result: Result<Image, Error>) {
+        lock.lock()
         guard !finished else {
+            lock.unlock()
             return
         }
         finished = true
         let continuation = self.continuation
         self.continuation = nil
+        let stream = self.stream
+        self.stream = nil
+        let timeout = self.timeout
+        self.timeout = nil
+        lock.unlock()
+        timeout?.cancel()
         Task {
-            try? await self.stream?.stopCapture()
+            try? await stream?.stopCapture()
         }
         continuation?.resume(with: result)
+    }
+
+    private func frameIsComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            sampleBuffer,
+            createIfNecessary: false
+        ) as? [[SCStreamFrameInfo: Any]],
+            let rawStatus = attachments.first?[.status] as? Int,
+            let status = SCFrameStatus(rawValue: rawStatus) else {
+            return false
+        }
+        return status == .complete
     }
 }

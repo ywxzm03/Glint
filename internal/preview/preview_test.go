@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"glint/internal/domain"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,5 +71,41 @@ func TestTranslationEnterShowsDemoResult(t *testing.T) {
 	tester.Key(0, ui.KeyEnter)
 	if !tester.HasText("DeepL") {
 		t.Fatal("Enter did not reveal a translation result")
+	}
+}
+
+func TestTranslationTaskRendersServiceResults(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "partial",
+		Phase:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "one", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: "Translated"},
+			},
+			{
+				ServiceID: "two", ServiceName: "OpenAI", State: "failed",
+				Error: &domain.Failure{Message: "鉴权失败"},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	if !tester.HasText("Translated") || !tester.HasText("鉴权失败") {
+		t.Fatal("translation task results should render in provider cards")
+	}
+}
+
+func TestTranslationPinToggles(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	if err := tester.Click("固定窗口"); err != nil {
+		t.Fatal(err)
+	}
+	if !model.Pinned {
+		t.Fatal("pin button should keep the translation window visible")
 	}
 }

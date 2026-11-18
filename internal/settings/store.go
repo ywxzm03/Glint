@@ -43,12 +43,19 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		SchemaVersion:             1,
-		Hotkeys:                   Hotkeys{Input: "Alt+A", Selection: "Alt+D", Screenshot: "Alt+S"},
-		Services:                  []domain.ServiceInstance{},
+		SchemaVersion: 1,
+		Hotkeys:       Hotkeys{Input: "Alt+A", Selection: "Alt+D", Screenshot: "Alt+S"},
+		Services: []domain.ServiceInstance{{
+			ID:         "vision",
+			ProviderID: "vision",
+			Name:       "macOS 离线识别",
+			Enabled:    true,
+			Options:    map[string]json.RawMessage{},
+		}},
 		DefaultTarget:             "zh-Hans",
 		KeepTranslationParagraphs: true,
 		Theme:                     "dark",
+		OCRServiceID:              "vision",
 		OCRLanguage:               "auto",
 		KeepOCRParagraphs:         true,
 		OCRAutoCopy:               true,

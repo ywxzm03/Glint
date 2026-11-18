@@ -1,0 +1,745 @@
+// Package workflow coordinates input, selection, capture, OCR and translation.
+package workflow
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"glint/internal/capture"
+	"glint/internal/domain"
+	"glint/internal/providers"
+)
+
+const translationConcurrency = 4
+
+type QueryOptions struct {
+	Services                  []domain.ServiceInstance
+	PreferredServiceID        string
+	DefaultTarget             string
+	KeepTranslationParagraphs bool
+	OCRService                *domain.ServiceInstance
+	OCRLanguage               string
+	KeepOCRParagraphs         bool
+	OCRAutoCopy               bool
+	ReleaseCredentials        func()
+}
+
+type BeginCommand struct {
+	Intent          domain.Intent
+	SelectionTarget string
+}
+
+type SelectionReader interface {
+	ReadSelection(ctx context.Context, target string) (string, error)
+}
+
+type CapturePipeline interface {
+	Run(
+		ctx context.Context,
+		service domain.ServiceInstance,
+		language string,
+		onRecognize func(),
+	) (domain.OCRResult, error)
+}
+
+type Translator interface {
+	Translate(
+		ctx context.Context,
+		req domain.TranslateRequest,
+		service domain.ServiceInstance,
+		emit func(string),
+	) (domain.Translation, error)
+}
+
+type TranslatorFactory func(service domain.ServiceInstance) (Translator, error)
+
+type LanguageDetector interface {
+	DetectLanguage(ctx context.Context, text string) (string, error)
+}
+
+type OCROutput interface {
+	WriteClipboard(text string) error
+	NotifyResult(ctx context.Context, id string, text string) error
+	RemoveNotification(id string)
+}
+
+type Config struct {
+	Options     func() QueryOptions
+	Selection   SelectionReader
+	Capture     CapturePipeline
+	Translators TranslatorFactory
+	Detector    LanguageDetector
+	Output      OCROutput
+	Emit        func(domain.Event)
+	Timeout     time.Duration
+}
+
+type Coordinator struct {
+	config Config
+	slots  chan struct{}
+
+	mu      sync.Mutex
+	current *task
+	seq     atomic.Uint64
+	closed  bool
+}
+
+type task struct {
+	ref      domain.TaskRef
+	snapshot domain.TaskSnapshot
+	options  QueryOptions
+	ctx      context.Context
+	cancel   context.CancelFunc
+
+	workers  int
+	released bool
+}
+
+func New(config Config) *Coordinator {
+	if config.Timeout <= 0 {
+		config.Timeout = 60 * time.Second
+	}
+	return &Coordinator{
+		config: config,
+		slots:  make(chan struct{}, translationConcurrency),
+	}
+}
+
+// Begin accepts a new action and cancels the previous current query.
+func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
+	options := QueryOptions{DefaultTarget: "zh-Hans", KeepTranslationParagraphs: true}
+	if c.config.Options != nil {
+		options = c.config.Options()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), c.config.Timeout)
+	queryID := fmt.Sprintf("%d-%d", time.Now().UnixNano(), c.seq.Add(1))
+	ref := domain.NewTaskRef(queryID)
+	snapshot := domain.TaskSnapshot{
+		Ref:    ref,
+		Action: command.Intent.Action,
+		State:  "running",
+		Phase:  initialPhase(command.Intent.Action),
+		Source: command.Intent.Languages.Source,
+		Target: command.Intent.Languages.Target,
+	}
+	if command.Intent.Action == domain.InputTranslate {
+		snapshot.SourceText = strings.TrimSpace(command.Intent.Text)
+	}
+	if isTranslation(command.Intent.Action) {
+		snapshot.Results = queuedResults(options.Services, options.PreferredServiceID)
+	}
+	next := &task{
+		ref:      ref,
+		snapshot: snapshot,
+		options:  options,
+		ctx:      ctx,
+		cancel:   cancel,
+	}
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		cancel()
+		return ref
+	}
+	previous := c.current
+	if previous != nil {
+		previous.cancel()
+	}
+	c.current = next
+	next.workers = 1
+	c.mu.Unlock()
+
+	if previous != nil {
+		c.releaseIfDone(previous)
+		if c.config.Output != nil {
+			c.config.Output.RemoveNotification(previous.ref.QueryID)
+		}
+	}
+	c.emit(domain.Event{Ref: ref, Kind: "phase", Phase: snapshot.Phase})
+	go c.prepare(next, command)
+	return ref
+}
+
+func (c *Coordinator) prepare(t *task, command BeginCommand) {
+	defer c.workerDone(t)
+	switch command.Intent.Action {
+	case domain.InputTranslate:
+		c.prepareText(t, command.Intent.Text)
+	case domain.SelectionTranslate:
+		if c.config.Selection == nil {
+			c.failTask(t, "selection_unavailable", "无法读取当前选区", false)
+			return
+		}
+		text, err := c.config.Selection.ReadSelection(t.ctx, command.SelectionTarget)
+		if err != nil {
+			c.failTaskFromError(t, err)
+			return
+		}
+		c.prepareText(t, text)
+	case domain.ScreenshotTranslate:
+		if !hasTranslations(t.options.Services) {
+			c.failTask(t, "no_translation_service", "请先启用一个翻译服务", false)
+			return
+		}
+		c.prepareScreenshot(t, false)
+	case domain.ScreenshotOCR:
+		c.prepareScreenshot(t, true)
+	default:
+		c.failTask(t, "invalid_action", "不支持的任务", false)
+	}
+}
+
+func (c *Coordinator) prepareText(t *task, text string) {
+	text = capture.FormatText(text, t.options.KeepTranslationParagraphs)
+	if text == "" {
+		c.failTask(t, "empty_input", "请输入需要翻译的文字", false)
+		return
+	}
+	c.translate(t, text)
+}
+
+func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
+	if c.config.Capture == nil || t.options.OCRService == nil || !t.options.OCRService.Enabled {
+		c.failTask(t, "ocr_unavailable", "请先选择一个可用的 OCR 服务", false)
+		return
+	}
+	result, err := c.config.Capture.Run(
+		t.ctx,
+		*t.options.OCRService,
+		t.options.OCRLanguage,
+		func() { c.setPhase(t, "ocr") },
+	)
+	if err != nil {
+		c.failTaskFromError(t, err)
+		return
+	}
+	text := capture.FormatText(result.Text, t.options.KeepOCRParagraphs)
+	if text == "" {
+		c.failTask(t, "ocr_no_text", "截图中没有识别到文字", false)
+		return
+	}
+	if ocrOnly {
+		c.finishOCR(t, result, text)
+		return
+	}
+	text = capture.FormatText(text, t.options.KeepTranslationParagraphs)
+	c.translate(t, text)
+}
+
+func (c *Coordinator) finishOCR(t *task, result domain.OCRResult, text string) {
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.SourceText = text
+		snapshot.OCR = &result
+		snapshot.Phase = "ocr"
+	}) {
+		return
+	}
+	if t.options.OCRAutoCopy && c.config.Output != nil {
+		if err := c.config.Output.WriteClipboard(text); err == nil {
+			c.finishTask(t)
+			return
+		}
+	}
+	if c.config.Output != nil && c.config.Output.NotifyResult(t.ctx, t.ref.QueryID, text) == nil {
+		c.finishTask(t)
+		return
+	}
+	c.failTask(t, "ocr_output_failed", "识别结果无法写入剪贴板", true)
+}
+
+func (c *Coordinator) translate(t *task, text string) {
+	source, target, err := c.chooseLanguages(t, text)
+	if err != nil {
+		c.failTaskFromError(t, err)
+		return
+	}
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.SourceText = text
+		snapshot.Source = source
+		snapshot.Target = target
+		snapshot.Phase = "translate"
+	}) {
+		return
+	}
+	c.emitPhase(t, "translate")
+
+	for _, service := range t.options.Services {
+		if !service.Enabled {
+			continue
+		}
+		c.spawn(t, func() {
+			c.runTranslation(t, service, domain.TranslateRequest{
+				Text: text, Source: source, Target: target,
+			})
+		})
+	}
+}
+
+func (c *Coordinator) chooseLanguages(t *task, text string) (string, string, error) {
+	c.mu.Lock()
+	source := strings.TrimSpace(t.snapshot.Source)
+	target := strings.TrimSpace(t.snapshot.Target)
+	c.mu.Unlock()
+	if target == "" {
+		target = strings.TrimSpace(t.options.DefaultTarget)
+	}
+	if target == "" {
+		target = "zh-Hans"
+	}
+	if source == "" && c.config.Detector != nil {
+		detected, err := c.config.Detector.DetectLanguage(t.ctx, text)
+		if err != nil {
+			return "", "", err
+		}
+		source = normalizeLanguage(detected)
+	}
+	if source == "" || source == "auto" || source == "und" {
+		return "", "", providers.NewError("language_unknown", "无法确定原文语言，请手动选择", false)
+	}
+	if source == target && strings.HasPrefix(source, "zh") {
+		target = "en"
+	}
+	return source, target, nil
+}
+
+func (c *Coordinator) runTranslation(
+	t *task,
+	service domain.ServiceInstance,
+	req domain.TranslateRequest,
+) {
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-t.ctx.Done():
+		c.serviceDone(t, service, domain.ServiceResult{
+			ServiceID: service.ID, ServiceName: service.Name, State: "canceled",
+		})
+		return
+	}
+	if c.config.Translators == nil {
+		c.serviceFailed(t, service, "translator_unavailable", "翻译服务不可用")
+		return
+	}
+	translator, err := c.config.Translators(service)
+	if err != nil {
+		c.serviceFailed(t, service, "provider_unavailable", "翻译服务配置不完整")
+		return
+	}
+	result, err := translator.Translate(t.ctx, req, service, func(delta string) {
+		c.onDelta(t, service.ID, delta)
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			c.serviceDone(t, service, domain.ServiceResult{
+				ServiceID: service.ID, ServiceName: service.Name, State: "canceled",
+			})
+			return
+		}
+		failure := failureFromError(err)
+		c.serviceDone(t, service, domain.ServiceResult{
+			ServiceID:   service.ID,
+			ServiceName: service.Name,
+			State:       "failed",
+			Error:       &failure,
+		})
+		return
+	}
+	if strings.TrimSpace(result.Text) == "" {
+		c.serviceFailed(t, service, "empty_response", "翻译服务没有返回译文")
+		return
+	}
+	c.serviceDone(t, service, domain.ServiceResult{
+		ServiceID: service.ID, ServiceName: service.Name, State: "succeeded", Output: &result,
+	})
+}
+
+func (c *Coordinator) serviceFailed(
+	t *task,
+	service domain.ServiceInstance,
+	code string,
+	message string,
+) {
+	failure := domain.Failure{Code: code, Message: message}
+	c.serviceDone(t, service, domain.ServiceResult{
+		ServiceID: service.ID, ServiceName: service.Name, State: "failed", Error: &failure,
+	})
+}
+
+func (c *Coordinator) serviceDone(
+	t *task,
+	service domain.ServiceInstance,
+	result domain.ServiceResult,
+) {
+	queue := domain.Event{}
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		for i := range snapshot.Results {
+			if snapshot.Results[i].ServiceID != service.ID {
+				continue
+			}
+			result.Attempt = 1
+			snapshot.Results[i] = result
+			queue = domain.Event{
+				Ref:       t.ref,
+				Kind:      "service_done",
+				ServiceID: service.ID,
+				Attempt:   1,
+				Result:    cloneResult(&snapshot.Results[i]),
+			}
+			break
+		}
+	}) {
+		return
+	}
+	if queue.Kind != "" {
+		c.emit(queue)
+	}
+	c.maybeFinishTranslation(t)
+}
+
+func (c *Coordinator) onDelta(t *task, serviceID, delta string) {
+	if delta == "" {
+		return
+	}
+	event := domain.Event{Ref: t.ref, Kind: "delta", ServiceID: serviceID, Attempt: 1, Delta: delta}
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		for i := range snapshot.Results {
+			if snapshot.Results[i].ServiceID == serviceID && snapshot.Results[i].State == "queued" {
+				snapshot.Results[i].State = "streaming"
+			}
+			if snapshot.Results[i].ServiceID == serviceID {
+				snapshot.Results[i].PartialText += delta
+			}
+		}
+	}) {
+		return
+	}
+	c.emit(event)
+}
+
+func (c *Coordinator) maybeFinishTranslation(t *task) {
+	c.mu.Lock()
+	if c.current != t || isTerminal(t.snapshot.State) {
+		c.mu.Unlock()
+		return
+	}
+	succeeded := 0
+	failed := 0
+	for _, result := range t.snapshot.Results {
+		switch result.State {
+		case "succeeded":
+			succeeded++
+		case "failed", "canceled":
+			failed++
+		default:
+			c.mu.Unlock()
+			return
+		}
+	}
+	state := "succeeded"
+	if succeeded == 0 {
+		state = "failed"
+	} else if failed > 0 {
+		state = "partial"
+	}
+	t.snapshot.State = state
+	t.snapshot.Phase = "done"
+	snapshot := cloneSnapshot(&t.snapshot)
+	c.mu.Unlock()
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})
+}
+
+func (c *Coordinator) setPhase(t *task, phase string) {
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.Phase = phase
+	}) {
+		return
+	}
+	c.emitPhase(t, phase)
+}
+
+func (c *Coordinator) emitPhase(t *task, phase string) {
+	c.emit(domain.Event{Ref: t.ref, Kind: "phase", Phase: phase})
+}
+
+func (c *Coordinator) failTask(t *task, code, message string, retryable bool) {
+	failure := domain.Failure{Code: code, Message: message, Retryable: retryable}
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.State = "failed"
+		snapshot.Phase = "done"
+		snapshot.Error = &failure
+	}) {
+		return
+	}
+	snapshot := c.snapshot(t)
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
+}
+
+func (c *Coordinator) failTaskFromError(t *task, err error) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, ErrSelectionCanceled) {
+		return
+	}
+	failure := failureFromError(err)
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.State = "failed"
+		snapshot.Phase = "done"
+		snapshot.Error = &failure
+	}) {
+		return
+	}
+	snapshot := c.snapshot(t)
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
+}
+
+func (c *Coordinator) finishTask(t *task) {
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.State = "succeeded"
+		snapshot.Phase = "done"
+	}) {
+		return
+	}
+	snapshot := c.snapshot(t)
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
+}
+
+// Cancel cancels the current task and marks it canceled once.
+func (c *Coordinator) Cancel() {
+	c.mu.Lock()
+	t := c.current
+	if t == nil {
+		c.mu.Unlock()
+		return
+	}
+	t.cancel()
+	if isTerminal(t.snapshot.State) {
+		c.mu.Unlock()
+		return
+	}
+	t.snapshot.State = "canceled"
+	t.snapshot.Phase = "done"
+	snapshot := cloneSnapshot(&t.snapshot)
+	c.mu.Unlock()
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})
+}
+
+func (c *Coordinator) Snapshot() *domain.TaskSnapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.current == nil {
+		return nil
+	}
+	snapshot := cloneSnapshot(&c.current.snapshot)
+	return &snapshot
+}
+
+func (c *Coordinator) Close() {
+	c.mu.Lock()
+	c.closed = true
+	t := c.current
+	c.current = nil
+	c.mu.Unlock()
+	if t != nil {
+		t.cancel()
+		if c.config.Output != nil {
+			c.config.Output.RemoveNotification(t.ref.QueryID)
+		}
+		c.releaseIfDone(t)
+	}
+}
+
+func (c *Coordinator) spawn(t *task, fn func()) {
+	c.mu.Lock()
+	if c.current != t || isTerminal(t.snapshot.State) {
+		c.mu.Unlock()
+		return
+	}
+	t.workers++
+	c.mu.Unlock()
+	go func() {
+		defer c.workerDone(t)
+		fn()
+	}()
+}
+
+func (c *Coordinator) workerDone(t *task) {
+	c.mu.Lock()
+	t.workers--
+	c.mu.Unlock()
+	c.releaseIfDone(t)
+}
+
+func (c *Coordinator) releaseIfDone(t *task) {
+	c.mu.Lock()
+	if t.released || t.workers > 0 {
+		c.mu.Unlock()
+		return
+	}
+	t.released = true
+	c.mu.Unlock()
+	if t.options.ReleaseCredentials != nil {
+		t.options.ReleaseCredentials()
+	}
+}
+
+func (c *Coordinator) mutate(
+	t *task,
+	fn func(snapshot *domain.TaskSnapshot),
+) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.current != t || isTerminal(t.snapshot.State) {
+		return false
+	}
+	fn(&t.snapshot)
+	return true
+}
+
+func (c *Coordinator) snapshot(t *task) *domain.TaskSnapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	snapshot := cloneSnapshot(&t.snapshot)
+	return &snapshot
+}
+
+func (c *Coordinator) emit(event domain.Event) {
+	if c.config.Emit != nil {
+		c.config.Emit(event)
+	}
+}
+
+func failureFromError(err error) domain.Failure {
+	var providerErr *providers.Error
+	if errors.As(err, &providerErr) {
+		return providerErr.Failure
+	}
+	var captureErr *capture.Error
+	if errors.As(err, &captureErr) {
+		return domain.Failure{Code: captureErr.Code, Message: captureErr.Message, Retryable: true}
+	}
+	switch {
+	case errors.Is(err, domain.ErrPermissionDenied):
+		return domain.Failure{Code: "permission_denied", Message: "请在系统设置中授予权限", Retryable: false}
+	case errors.Is(err, ErrSelectionCanceled):
+		return domain.Failure{Code: "selection_cancelled", Message: "已取消取词"}
+	case errors.Is(err, domain.ErrNoSelection):
+		return domain.Failure{Code: "no_selection", Message: "当前没有可读取的选区", Retryable: false}
+	case errors.Is(err, context.DeadlineExceeded):
+		return domain.Failure{Code: "timeout", Message: "操作超时", Retryable: true}
+	case errors.Is(err, context.Canceled):
+		return domain.Failure{Code: "canceled", Message: "操作已取消"}
+	default:
+		return domain.Failure{Code: "operation_failed", Message: "操作失败", Retryable: true}
+	}
+}
+
+var ErrSelectionCanceled = errors.New("selection canceled")
+
+func initialPhase(action domain.Action) string {
+	switch action {
+	case domain.SelectionTranslate:
+		return "selection"
+	case domain.ScreenshotTranslate, domain.ScreenshotOCR:
+		return "selection"
+	default:
+		return "draft"
+	}
+}
+
+func isTranslation(action domain.Action) bool {
+	return action == domain.InputTranslate ||
+		action == domain.SelectionTranslate ||
+		action == domain.ScreenshotTranslate
+}
+
+func hasTranslations(services []domain.ServiceInstance) bool {
+	for _, service := range services {
+		if service.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func queuedResults(
+	services []domain.ServiceInstance,
+	preferredID string,
+) []domain.ServiceResult {
+	results := make([]domain.ServiceResult, 0, len(services))
+	for _, service := range services {
+		if !service.Enabled {
+			continue
+		}
+		results = append(results, domain.ServiceResult{
+			ServiceID:   service.ID,
+			ServiceName: service.Name,
+			Preferred:   service.ID == preferredID,
+			State:       "queued",
+		})
+	}
+	return results
+}
+
+func normalizeLanguage(language string) string {
+	switch strings.ToLower(strings.ReplaceAll(language, "_", "-")) {
+	case "zh", "zh-cn", "zh-sg":
+		return "zh-Hans"
+	case "zh-tw", "zh-hk", "zh-mo":
+		return "zh-Hant"
+	default:
+		return language
+	}
+}
+
+func isTerminal(state string) bool {
+	switch state {
+	case "succeeded", "partial", "failed", "canceled":
+		return true
+	default:
+		return false
+	}
+}
+
+func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
+	clone := *source
+	clone.Results = make([]domain.ServiceResult, len(source.Results))
+	for i := range source.Results {
+		clone.Results[i] = source.Results[i]
+		if source.Results[i].Output != nil {
+			output := *source.Results[i].Output
+			clone.Results[i].Output = &output
+		}
+		if source.Results[i].Error != nil {
+			failure := *source.Results[i].Error
+			clone.Results[i].Error = &failure
+		}
+	}
+	if source.OCR != nil {
+		ocr := *source.OCR
+		ocr.Blocks = append([]domain.OCRBlock(nil), source.OCR.Blocks...)
+		clone.OCR = &ocr
+	}
+	if source.Error != nil {
+		failure := *source.Error
+		clone.Error = &failure
+	}
+	return clone
+}
+
+func cloneResult(source *domain.ServiceResult) *domain.ServiceResult {
+	clone := *source
+	if source.Output != nil {
+		output := *source.Output
+		clone.Output = &output
+	}
+	if source.Error != nil {
+		failure := *source.Error
+		clone.Error = &failure
+	}
+	return &clone
+}

@@ -3,6 +3,8 @@ package preview
 import (
 	"image"
 
+	"glint/internal/domain"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,6 +42,9 @@ type Model struct {
 	LaunchAtLogin bool
 	KeepParagraph bool
 	ThemeChoice   int
+	Task          *domain.TaskSnapshot
+	OnSubmit      func(string)
+	Pinned        bool
 }
 
 func NewModel() *Model {
