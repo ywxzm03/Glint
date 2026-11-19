@@ -34,9 +34,12 @@ func TestOCRResultShowsCapturedImageBesideRecognizedText(t *testing.T) {
 	if !ok {
 		t.Fatal("the captured image is missing")
 	}
-	textNode, ok := tester.AccessByRole(ui.RoleText, "识别到的文字")
+	textNode, ok := tester.AccessByRole(ui.RoleTextField, "OCR 识别文本")
 	if !ok {
 		t.Fatal("the recognized text is missing")
+	}
+	if textNode.Value != "识别到的文字" {
+		t.Fatalf("recognized text = %q", textNode.Value)
 	}
 	if imageNode.Bounds.X >= textNode.Bounds.X {
 		t.Fatalf("image bounds = %+v, text bounds = %+v; want the image on the left", imageNode.Bounds, textNode.Bounds)
@@ -72,5 +75,139 @@ func TestOCRResultUsesTheTranslationPinControl(t *testing.T) {
 	}
 	if _, ok := tester.AccessByRole(ui.RoleButton, "取消固定窗口"); !ok {
 		t.Fatal("the pinned OCR result control should use the translation icon state")
+	}
+}
+
+func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		t.Fatal(err)
+	}
+
+	model := NewModel()
+	if err := model.SetOCRResult(domain.OCRResult{
+		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
+		Text:  "原始文字",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+
+	field, ok := tester.AccessByRole(ui.RoleTextField, "OCR 识别文本")
+	if !ok {
+		t.Fatal("the OCR text editor is missing")
+	}
+	if field.ReadOnly || !field.Multiline {
+		t.Fatalf("OCR text field = %+v; want an editable multiline field", field)
+	}
+	if err := tester.Click("OCR 识别文本"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Command("selectAll")
+	tester.Type("修改后的文字")
+	tester.Frame()
+	if model.ocrResultText != "修改后的文字" {
+		t.Fatalf("edited OCR text = %q", model.ocrResultText)
+	}
+
+	copyButton, ok := tester.AccessByRole(ui.RoleButton, "复制 OCR 文本")
+	if !ok {
+		t.Fatal("the OCR copy action is missing")
+	}
+	if copyButton.Bounds.Y <= field.Bounds.Y || copyButton.Bounds.X < field.Bounds.X {
+		t.Fatalf("copy bounds = %+v, field bounds = %+v; want the copy action at the lower left", copyButton.Bounds, field.Bounds)
+	}
+	tester.SetClipboard("before")
+	if err := tester.Click("复制 OCR 文本"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.Clipboard(); got != "修改后的文字" {
+		t.Fatalf("clipboard = %q, want the edited OCR text", got)
+	}
+}
+
+func TestOCRResultShowsFirstResultAfterWindowWasBuiltEmpty(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		t.Fatal(err)
+	}
+
+	model := NewModel()
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	if err := model.SetOCRResult(domain.OCRResult{
+		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
+		Text:  "首次识别结果",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	field, ok := tester.AccessByRole(ui.RoleTextField, "OCR 识别文本")
+	if !ok {
+		t.Fatal("the OCR text editor is missing after the first result")
+	}
+	if field.Value != "首次识别结果" {
+		t.Fatalf("first OCR result = %q", field.Value)
+	}
+}
+
+func TestOCRBlockBoundsFollowTheContainedImage(t *testing.T) {
+	display := ui.Rect{X: 20, Y: 40, W: 300, H: 200}
+	block := domain.UnitRect{X: 0.25, Y: 0.2, Width: 0.5, Height: 0.4}
+
+	got := ocrBlockBounds(display, 1000, 500, block)
+	want := ui.Rect{X: 95, Y: 95, W: 150, H: 60}
+	if absFloat(got.X-want.X) > 0.001 || absFloat(got.Y-want.Y) > 0.001 ||
+		absFloat(got.W-want.W) > 0.001 || absFloat(got.H-want.H) > 0.001 {
+		t.Fatalf("block bounds = %+v, want %+v", got, want)
+	}
+}
+
+func TestOCRResultDrawsBlueBoundsForRecognizedBlocks(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	for y := range 100 {
+		for x := range 200 {
+			source.Set(x, y, color.White)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		t.Fatal(err)
+	}
+
+	model := NewModel()
+	if err := model.SetOCRResult(domain.OCRResult{
+		Image: domain.Image{PNG: encoded.Bytes(), Width: 200, Height: 100},
+		Text:  "识别到的文字",
+		Blocks: []domain.OCRBlock{{
+			Text:   "识别到的文字",
+			Bounds: &domain.UnitRect{X: 0.25, Y: 0.25, Width: 0.5, Height: 0.5},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	imageNode, ok := tester.AccessByRole(ui.RoleImage, "OCR 截图")
+	if !ok {
+		t.Fatal("the captured image is missing")
+	}
+
+	display := containedImageBounds(imageNode.Bounds, 200, 100)
+	bounds := ocrBlockBounds(imageNode.Bounds, 200, 100, *model.ocrResultBlocks[0].Bounds)
+	frame := tester.Image()
+	foundBlue := false
+	for y := int(bounds.Y) - 1; y <= int(bounds.Y)+1 && !foundBlue; y++ {
+		for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+			pixel := frame.RGBAAt(x, y)
+			if pixel.B > 180 && pixel.B > pixel.R+60 && pixel.B > pixel.G+30 {
+				foundBlue = true
+				break
+			}
+		}
+	}
+	if !foundBlue {
+		t.Fatalf("no blue OCR line was drawn around %+v inside %+v", bounds, display)
 	}
 }

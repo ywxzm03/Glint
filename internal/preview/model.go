@@ -85,8 +85,10 @@ type Model struct {
 	composerScrollActivity scrollActivity
 	resultLayouts          map[string]resultLayout
 	ocrResultImage         *ui.Bitmap
+	ocrResultImageWidth    int
+	ocrResultImageHeight   int
 	ocrResultText          string
-	ocrResultScroll        ui.ScrollState
+	ocrResultBlocks        []domain.OCRBlock
 
 	Config                   settings.Config
 	ServiceDraft             *domain.ServiceInstance
