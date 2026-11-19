@@ -198,41 +198,34 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 	}
 }
 
-func TestTranslationResultsStopFollowingAfterTheUserScrollsUp(t *testing.T) {
+func TestTranslationResultsStayAnchoredToTheTopWhileStreaming(t *testing.T) {
 	model := NewModel()
 	longText := strings.Repeat("流式结果会持续增长，并且超过窗口最大高度后可以滚动。", 100)
-	model.Task = &domain.TaskSnapshot{
-		Action: domain.InputTranslate,
-		State:  "running",
-		Phase:  "translate",
-		Results: []domain.ServiceResult{
-			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "running", PartialText: longText},
-		},
-	}
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	model.SetTask(taskSnapshot("anchor-query", longText), tester.Now())
+	tester.Advance(time.Second)
 	tester.Frame()
 	if model.resultsScroll.MaxY <= 0 {
 		t.Fatal("long result should overflow its scroll viewport")
 	}
-
-	tester.Wheel(TranslationWidth/2, 300, 0, -40)
-	tester.Advance(16 * time.Millisecond)
-	tester.Frame()
-	if model.resultsFollow {
-		t.Fatal("scrolling away from the result end should stop automatic following")
-	}
-	if model.resultsScroll.Y >= model.resultsScroll.MaxY {
-		t.Fatalf("result scroll Y = %.1f after the user moved up, max = %.1f", model.resultsScroll.Y, model.resultsScroll.MaxY)
+	if model.resultsScroll.Y != 0 {
+		t.Fatalf("streaming result scroll Y = %.1f, want the first provider anchored at the top", model.resultsScroll.Y)
 	}
 
-	tester.Wheel(TranslationWidth/2, 300, 0, model.resultsScroll.MaxY+40)
+	tester.Advance(time.Second)
+	model.SetTask(taskSnapshot("anchor-query", longText+strings.Repeat("继续输出。", 60)), tester.Now())
+	tester.Advance(time.Second)
+	tester.Frame()
+	if model.resultsScroll.Y != 0 {
+		t.Fatalf("streaming moved the first provider to scroll Y %.1f", model.resultsScroll.Y)
+	}
+
+	tester.Wheel(TranslationWidth/2, 300, 0, 40)
 	tester.Advance(16 * time.Millisecond)
 	tester.Frame()
-	if !model.resultsFollow {
-		t.Fatal("scrolling back to the result end should resume automatic following")
-	}
-	if model.resultsScroll.Y+1 < model.resultsScroll.MaxY {
-		t.Fatalf("resumed result scroll Y = %.1f, max = %.1f", model.resultsScroll.Y, model.resultsScroll.MaxY)
+	if model.resultsScroll.Y <= 0 {
+		t.Fatalf("manual scroll did not move the result content, Y = %.1f", model.resultsScroll.Y)
 	}
 }
 

@@ -1,7 +1,6 @@
 package preview
 
 import (
-	"math"
 	"strings"
 	"time"
 
@@ -141,22 +140,8 @@ func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.E
 }
 
 func (m *Model) translationResults(c *ui.Context, d design) {
-	if m.resultsFollow {
-		m.resultsScroll.Y = math.MaxFloat32
-	}
 	scroll := ui.Scroll(c).Key("translation-results-scroll").Label("翻译结果").
 		Fill().TrackScroll(&m.resultsScroll)
-	scroll.HandleInput(func(event ui.InputEvent) bool {
-		if event.Kind != ui.InputScroll {
-			return false
-		}
-		if event.DY < 0 {
-			m.resultsFollow = false
-		} else if event.DY > 0 && m.resultsScroll.Y+event.DY >= m.resultsScroll.MaxY-1 {
-			m.resultsFollow = true
-		}
-		return false
-	})
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {

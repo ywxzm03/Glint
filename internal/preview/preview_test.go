@@ -150,6 +150,9 @@ func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
 	emptyTester.Frame()
 	emptyTester.Frame()
 	empty := emptyModel.TranslationWindowHeight(emptyTester.Now())
+	if empty != TranslationHeight {
+		t.Fatalf("empty translation window height = %d, want %d", empty, TranslationHeight)
+	}
 
 	grownModel := NewModel()
 	grownModel.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)

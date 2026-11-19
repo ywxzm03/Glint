@@ -21,7 +21,7 @@ const (
 	TranslationMaxHeight = 560
 	settingsRailWidth    = 184
 	settingsTopPadding   = 34
-	composerBaseHeight   = 88
+	composerBaseHeight   = 96
 )
 
 type Mode uint8
@@ -59,7 +59,6 @@ type Model struct {
 	pendingPaste         string
 
 	resultsScroll ui.ScrollState
-	resultsFollow bool
 
 	Config                   settings.Config
 	AddingService            bool
@@ -92,7 +91,6 @@ func NewModel() *Model {
 		Dark:            true,
 		Config:          settings.DefaultConfig(),
 		ServiceCategory: "translate",
-		resultsFollow:   true,
 	}
 }
 
@@ -115,7 +113,6 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
 		m.resultsScroll = ui.ScrollState{}
-		m.resultsFollow = true
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -147,7 +144,6 @@ func (m *Model) ResetTask() {
 	m.streams = nil
 	m.streamQuery = ""
 	m.resultsScroll = ui.ScrollState{}
-	m.resultsFollow = true
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
