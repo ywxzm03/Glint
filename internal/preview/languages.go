@@ -47,7 +47,7 @@ func (m *Model) languageBar(c *ui.Context, d design) {
 	ui.Row(c).FillWidth().Height(translationLanguageHeight).Gap(6).AlignItems(ui.Center).Children(func() {
 		choice := m.TranslationLanguages()
 		languageButton(c, d, choice.Source, "源语言", "自动检测", func(code string) { m.languages.Source = code })
-		canSwap := choice.Source != automaticLanguage && choice.Target != automaticLanguage && choice.Source != choice.Target
+		canSwap := choice.Source != choice.Target
 		swap := toolbarButton(c, d, "交换语言", func() {
 			ui.Icon(c, iconSwap).Size(14, 14)
 		}).Disabled(!canSwap)

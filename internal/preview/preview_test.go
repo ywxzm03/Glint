@@ -171,6 +171,26 @@ func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
 	}
 }
 
+func TestTranslationLanguageSwapWorksWithAutomaticSource(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	if err := tester.Click("交换语言"); err != nil {
+		t.Fatal(err)
+	}
+	if languages := model.TranslationLanguages(); languages.Source != "zh-Hans" || languages.Target != automaticLanguage {
+		t.Fatalf("languages after first swap = %+v, want Chinese to automatic", languages)
+	}
+
+	if err := tester.Click("交换语言"); err != nil {
+		t.Fatal(err)
+	}
+	if languages := model.TranslationLanguages(); languages.Source != automaticLanguage || languages.Target != "zh-Hans" {
+		t.Fatalf("languages after second swap = %+v, want automatic to Chinese", languages)
+	}
+}
+
 func TestSettingsNavigationSelectionTracksAboutWhenWindowResizes(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight+80)
