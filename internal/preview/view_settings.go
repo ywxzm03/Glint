@@ -314,14 +314,22 @@ func (m *Model) configToggleRow(c *ui.Context, d design, name, detail string, on
 }
 
 func (m *Model) languageRow(c *ui.Context, d design) {
-	options := []string{"简体中文", "繁體中文", "英语", "日语", "韩语", "法语", "德语", "西班牙语"}
-	current := languageLabel(m.Config.DefaultTarget)
+	options := make([]string, 0, len(translationLanguages))
+	for _, language := range translationLanguages {
+		options = append(options, language.label)
+	}
+	current := translationLanguageLabel(m.Config.DefaultTarget)
 	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "默认目标语言").Grow(1).FontSize(12).TextColor(d.text)
 		selector := ui.Select(c, &current, options).Width(150).Height(27).Label("默认目标语言")
 		if selector.Changed() {
-			m.Config.DefaultTarget = languageCode(current)
-			m.savePreferences()
+			for _, language := range translationLanguages {
+				if current == language.label {
+					m.Config.DefaultTarget = language.code
+					m.savePreferences()
+					break
+				}
+			}
 		}
 	})
 }
@@ -450,48 +458,6 @@ func keyName(chord string) string {
 		return ""
 	}
 	return strings.ToUpper(parts[len(parts)-1])
-}
-
-func languageLabel(code string) string {
-	switch code {
-	case "zh-Hant":
-		return "繁體中文"
-	case "en":
-		return "英语"
-	case "ja":
-		return "日语"
-	case "ko":
-		return "韩语"
-	case "fr":
-		return "法语"
-	case "de":
-		return "德语"
-	case "es":
-		return "西班牙语"
-	default:
-		return "简体中文"
-	}
-}
-
-func languageCode(label string) string {
-	switch label {
-	case "繁體中文":
-		return "zh-Hant"
-	case "英语":
-		return "en"
-	case "日语":
-		return "ja"
-	case "韩语":
-		return "ko"
-	case "法语":
-		return "fr"
-	case "德语":
-		return "de"
-	case "西班牙语":
-		return "es"
-	default:
-		return "zh-Hans"
-	}
 }
 
 func (m *Model) segmented(c *ui.Context, d design, selected *int, labels []string) {

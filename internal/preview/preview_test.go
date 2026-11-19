@@ -508,12 +508,45 @@ func TestTranslationWindowHeightTracksStreamingText(t *testing.T) {
 
 func TestTranslationPinToggles(t *testing.T) {
 	model := NewModel()
+	var changes []bool
+	model.OnPinChange = func(pinned bool) { changes = append(changes, pinned) }
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	bluePin := func(label string) bool {
+		bounds, ok := tester.Find(label)
+		if !ok {
+			t.Fatalf("missing pin button %q", label)
+		}
+		frame := tester.Image()
+		for y := int(bounds.Y); y < int(bounds.Y+bounds.H); y++ {
+			for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+				pixel := frame.RGBAAt(x, y)
+				if pixel.R < 60 && int(pixel.B)-int(pixel.G) > 46 && pixel.B > 165 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if bluePin("固定窗口") {
+		t.Fatal("the unpinned glyph should be neutral")
+	}
 	if err := tester.Click("固定窗口"); err != nil {
 		t.Fatal(err)
 	}
 	if !model.Pinned {
 		t.Fatal("pin button should keep the translation window visible")
+	}
+	if !bluePin("取消固定窗口") {
+		t.Fatal("the pinned glyph should have a blue fill")
+	}
+	if err := tester.Click("取消固定窗口"); err != nil {
+		t.Fatal(err)
+	}
+	if model.Pinned {
+		t.Fatal("the second click should unpin the translation window")
+	}
+	if len(changes) != 2 || !changes[0] || changes[1] {
+		t.Fatalf("pin changes sent to the window = %v, want [true false]", changes)
 	}
 }
 

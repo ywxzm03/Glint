@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const providerNameWeight = 450
+
 var (
 	translationSpring = ui.Animation{
 		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
@@ -52,32 +54,29 @@ func (m *Model) TranslationView(c *ui.Context) {
 func (m *Model) translationHeader(c *ui.Context, d design) {
 	ui.Row(c).FillWidth().Height(translationHeaderHeight).Gap(8).AlignItems(ui.Center).
 		DragWindow().Children(func() {
-		pin := toolbarButtonSized(c, d, "固定窗口", iconPin, m.Pinned, 12, 19.5).
-			TextColor(d.toolbarIcon).Translate(-2, -3.5)
+		label, color, angle := "固定窗口", d.toolbarIcon, float32(0)
+		if m.Pinned {
+			label, color, angle = "取消固定窗口", d.pinActive, -45
+		}
+		pin := toolbarButton(c, d, "固定窗口", func() {
+			ui.Icon(c, iconPin).Size(12, 19.5).TextColor(color).Rotate(angle)
+		}).Label(label).Checked(m.Pinned).Translate(-2, -3.5)
 		if pin.Clicked() {
 			m.Pinned = !m.Pinned
+			if m.OnPinChange != nil {
+				m.OnPinChange(m.Pinned)
+			}
 		}
 		ui.Spacer(c)
 	})
 }
 
-func toolbarButton(c *ui.Context, d design, label string, icon *ui.SVG, selected bool) ui.Element {
-	return toolbarButtonSized(c, d, label, icon, selected, 14, 14)
-}
-
-func toolbarButtonSized(c *ui.Context, d design, label string, icon *ui.SVG, selected bool, iconWidth, iconHeight float32) ui.Element {
-	button := ui.ButtonBase(c.Key(label)).Size(24, 24).Radius(6).Label(label)
-	if selected {
-		button = button.Background(d.accentQuiet).TextColor(d.accent)
-	} else if button.Hovered() {
+func toolbarButton(c *ui.Context, d design, label string, children func()) ui.Element {
+	button := ui.ButtonBase(c.Key(label)).Size(24, 24).Radius(6).Label(label).TextColor(d.muted)
+	if button.Hovered() {
 		button = button.Background(d.surfaceHover).TextColor(d.text)
-	} else {
-		button = button.TextColor(d.muted)
 	}
-	button.Children(func() {
-		ui.Icon(c, icon).Size(iconWidth, iconHeight)
-	})
-	return button
+	return button.Children(children)
 }
 
 func (m *Model) translationComposer(c *ui.Context, d design) {
@@ -128,30 +127,6 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 		}
 	})
 	m.observeComposerHeight(composer.Bounds().H, c)
-}
-
-func (m *Model) languageBar(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(translationLanguageHeight).Gap(6).AlignItems(ui.Center).Children(func() {
-		languageButton(c, d, "自动检测", "源语言")
-		swap := toolbarButton(c, d, "交换语言", iconSwap, false)
-		if swap.Clicked() {
-			c.Toast("已交换语言")
-		}
-		languageButton(c, d, "简体中文", "目标语言")
-	})
-}
-
-func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.Element {
-	button := ui.ButtonBase(c.Key(accessibleLabel)).Height(25).Grow(1).PaddingX(8).Gap(4).
-		Justify(ui.Center).AlignItems(ui.Center).Radius(6).Label(accessibleLabel)
-	if button.Hovered() {
-		button = button.Background(d.surfaceHover)
-	}
-	button.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(520).TextColor(d.secondary)
-		ui.Icon(c, iconChevron).Size(9, 9).TextColor(d.muted).Rotate(90)
-	})
-	return button
 }
 
 func (m *Model) translationResults(c *ui.Context, d design) {
@@ -219,7 +194,7 @@ func (m *Model) servicePreviewCard(c *ui.Context, d design, service domain.Servi
 		AlignItems(ui.Center).Radius(9).Background(d.surface).Border(1, d.divider).
 		Transition(servicePreviewTransition).Children(func() {
 		providerMark(c, service.Name, 22)
-		ui.Text(c, service.Name).FontSize(13).FontWeight(560).TextColor(d.text)
+		ui.Text(c, service.Name).FontSize(13).FontWeight(providerNameWeight).TextColor(d.text)
 		ui.Spacer(c)
 		ui.Icon(c, iconChevron).Size(12, 12).TextColor(d.secondary)
 	})
@@ -275,7 +250,7 @@ func (m *Model) resultCard(
 		}
 		header.Children(func() {
 			providerMark(c, provider, 22)
-			ui.Text(c, provider).FontSize(13).FontWeight(560).TextColor(d.text)
+			ui.Text(c, provider).FontSize(13).FontWeight(providerNameWeight).TextColor(d.text)
 			if active {
 				activityDots(c, d, id)
 			}

@@ -56,13 +56,14 @@ const (
 )
 
 type Model struct {
-	Section  Section
-	Draft    string
-	ShowDemo bool
-	Dark     bool
-	Task     *domain.TaskSnapshot
-	OnSubmit func(string)
-	Pinned   bool
+	Section     Section
+	Draft       string
+	ShowDemo    bool
+	Dark        bool
+	Task        *domain.TaskSnapshot
+	OnSubmit    func(string)
+	Pinned      bool
+	OnPinChange func(bool)
 
 	OnLayoutResize func()
 
@@ -71,6 +72,7 @@ type Model struct {
 	composerHeight       float32
 	composerMeasureFrame bool
 	pendingPaste         string
+	languages            domain.LanguageChoice
 
 	resultsScroll          ui.ScrollState
 	resultsScrollActivity  scrollActivity

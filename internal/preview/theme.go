@@ -18,6 +18,7 @@ type design struct {
 	secondary    ui.Color
 	muted        ui.Color
 	toolbarIcon  ui.Color
+	pinActive    ui.Color
 	accent       ui.Color
 	accentQuiet  ui.Color
 	activity     ui.Color
@@ -37,6 +38,7 @@ func darkDesign() design {
 		secondary:    ui.Hex("#B7BBC2"),
 		muted:        ui.Hex("#777D87"),
 		toolbarIcon:  ui.Hex("#C0C2C5"),
+		pinActive:    ui.Hex("#0A84FF"),
 		accent:       ui.Hex("#9DB6D5"),
 		accentQuiet:  ui.RGBA(157, 182, 213, 0.12),
 		activity:     ui.Hex("#FCBE03"),
@@ -57,6 +59,7 @@ func lightDesign() design {
 		secondary:    ui.Hex("#4E535A"),
 		muted:        ui.Hex("#80858D"),
 		toolbarIcon:  ui.Hex("#555A60"),
+		pinActive:    ui.Hex("#0066D8"),
 		accent:       ui.Hex("#5F7C95"),
 		accentQuiet:  ui.RGBA(95, 124, 149, 0.12),
 		activity:     ui.Hex("#B87900"),
