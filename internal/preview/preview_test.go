@@ -273,6 +273,99 @@ func TestServiceCatalogOpensProviderAndReturnsToCatalog(t *testing.T) {
 	}
 }
 
+func TestServiceOverviewUsesAlignedGroups(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	model.Config.Services = []domain.ServiceInstance{
+		{
+			ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
+			Options: map[string]json.RawMessage{},
+		},
+		{
+			ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Name: "火山 OCR", Enabled: true,
+			Options: map[string]json.RawMessage{},
+		},
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	translate, ok := tester.Find("翻译服务分组")
+	if !ok {
+		t.Fatal("translation service group is missing")
+	}
+	ocr, ok := tester.Find("OCR 服务分组")
+	if !ok {
+		t.Fatal("OCR service group is missing")
+	}
+	deepl, ok := tester.AccessByRole(ui.RoleButton, "DeepL")
+	if !ok {
+		t.Fatal("configured translation row is missing")
+	}
+	volcengine, ok := tester.AccessByRole(ui.RoleButton, "火山 OCR")
+	if !ok {
+		t.Fatal("configured OCR row is missing")
+	}
+	if absFloat(translate.X-ocr.X) > 0.5 || absFloat(translate.W-ocr.W) > 0.5 {
+		t.Fatalf("service groups are not aligned: translate=%+v ocr=%+v", translate, ocr)
+	}
+	if deepl.Bounds.X < translate.X || deepl.Bounds.X+deepl.Bounds.W > translate.X+translate.W ||
+		deepl.Bounds.H < 48 || deepl.Bounds.H > 54 {
+		t.Fatalf("translation service row %+v does not fit its group %+v", deepl.Bounds, translate)
+	}
+	if volcengine.Bounds.X < ocr.X || volcengine.Bounds.X+volcengine.Bounds.W > ocr.X+ocr.W ||
+		volcengine.Bounds.H < 48 || volcengine.Bounds.H > 54 {
+		t.Fatalf("OCR service row %+v does not fit its group %+v", volcengine.Bounds, ocr)
+	}
+}
+
+func TestServiceEditorUsesUnifiedFormSurface(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, ok := catalog.Definition("zhipu")
+	if !ok {
+		t.Fatal("missing Zhipu definition")
+	}
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	form, ok := tester.Find("服务配置表单")
+	if !ok {
+		t.Fatal("service editor form surface is missing")
+	}
+	actionBar, ok := tester.Find("服务操作")
+	if !ok {
+		t.Fatal("service action bar is missing")
+	}
+	name, ok := tester.AccessByRole(ui.RoleTextField, "服务名称")
+	if !ok {
+		t.Fatal("service name field is missing")
+	}
+	apiKey, ok := tester.AccessByRole(ui.RoleTextField, "API Key")
+	if !ok {
+		t.Fatal("API key field is missing")
+	}
+	if name.Bounds.X < form.X || name.Bounds.X+name.Bounds.W > form.X+form.W ||
+		name.Bounds.Y < form.Y || name.Bounds.Y+name.Bounds.H > form.Y+form.H {
+		t.Fatalf("service name %+v is outside the editor form %+v", name.Bounds, form)
+	}
+	if apiKey.Bounds.X < form.X || apiKey.Bounds.X+apiKey.Bounds.W > form.X+form.W ||
+		apiKey.Bounds.Y < form.Y || apiKey.Bounds.Y+apiKey.Bounds.H > form.Y+form.H {
+		t.Fatalf("API key %+v is outside the editor form %+v", apiKey.Bounds, form)
+	}
+	save, ok := tester.AccessByRole(ui.RoleButton, "保存")
+	if !ok {
+		t.Fatal("save button is missing")
+	}
+	validate, ok := tester.AccessByRole(ui.RoleButton, "验证")
+	if !ok {
+		t.Fatal("validate button is missing")
+	}
+	if save.Bounds.H != 32 || validate.Bounds.H != 32 || save.Bounds.Y < actionBar.Y {
+		t.Fatalf("action bar buttons save=%+v validate=%+v bar=%+v", save.Bounds, validate.Bounds, actionBar)
+	}
+}
+
 func TestProviderAssetsAreHighResolutionWithTransparentCorners(t *testing.T) {
 	for _, name := range []string{"zhipu", "volcengine_ocr", "deepl"} {
 		t.Run(name, func(t *testing.T) {
