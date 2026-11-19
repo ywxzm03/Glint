@@ -217,8 +217,7 @@ func (m *Model) emptyServiceEditor(c *ui.Context, d design) {
 
 func (m *Model) addServiceDialog(c *ui.Context, d design) {
 	ui.Modal(c, &m.addingService, func() {
-		ui.Column(c).Width(420).Gap(18).Children(func() {
-			settingsHeading(c, d, "添加服务")
+		ui.Column(c).Width(420).Gap(12).Children(func() {
 			for _, group := range serviceGroups {
 				definitions := catalogForCategory(group.category)
 				if len(definitions) == 0 {
@@ -260,7 +259,7 @@ func addServiceProviderButton(
 	onClick func(),
 ) {
 	button := ui.ButtonBase(c.Key("add-provider-"+definition.ID)).Label(definition.Name).
-		FillWidth().Height(42).PaddingX(10).Gap(8).Radius(8).
+		FillWidth().Height(38).PaddingX(10).Gap(8).Radius(8).
 		Background(d.surface).Border(1, d.border)
 	if button.Hovered() {
 		button.Background(d.surfaceHover)

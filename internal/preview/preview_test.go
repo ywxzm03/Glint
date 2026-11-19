@@ -374,9 +374,21 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "添加服务"); !ok {
 		t.Fatal("add service dialog is missing")
 	}
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "添加服务"); ok {
+		t.Fatal("add service dialog should not show a visible title")
+	}
 	for _, text := range []string{"翻译", "OCR", "DeepL", "智谱翻译", "火山 OCR"} {
 		if !tester.HasText(text) {
 			t.Errorf("add service dialog is missing %q", text)
+		}
+	}
+	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
+		button, ok := tester.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("provider button %q is missing", name)
+		}
+		if button.Bounds.H > 40 {
+			t.Fatalf("provider button %q height = %.1f, want at most 40", name, button.Bounds.H)
 		}
 	}
 	if tester.HasText("内置") || tester.HasText("密钥") || tester.HasText("自带密钥") {
