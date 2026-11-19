@@ -25,7 +25,6 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 	result, err := pipeline.Run(
 		context.Background(),
 		domain.ServiceInstance{ID: "ocr-1", ProviderID: "volcengine-ocr", Enabled: true},
-		"auto",
 		func() { recognized = true },
 	)
 	if err != nil {
@@ -54,7 +53,6 @@ func TestPipelineStopsBeforeCaptureWithoutRecognizer(t *testing.T) {
 	_, err := pipeline.Run(
 		context.Background(),
 		domain.ServiceInstance{ProviderID: "missing", Enabled: true},
-		"auto",
 		nil,
 	)
 	if !errors.Is(err, ErrUnsupportedProvider) {
@@ -77,7 +75,6 @@ func TestPipelineRejectsBlankOCR(t *testing.T) {
 	_, err := pipeline.Run(
 		context.Background(),
 		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
-		"auto",
 		nil,
 	)
 	var pipelineErr *Error
@@ -100,7 +97,6 @@ func TestPipelineDoesNotStartSelectionWhenCanceled(t *testing.T) {
 	_, err := pipeline.Run(
 		ctx,
 		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
-		"auto",
 		nil,
 	)
 	if !errors.Is(err, context.Canceled) {
@@ -130,7 +126,6 @@ func TestPipelineDropsCapturedImageWhenCanceledBeforeOCR(t *testing.T) {
 	_, err := pipeline.Run(
 		ctx,
 		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
-		"ja",
 		nil,
 	)
 	if !errors.Is(err, context.Canceled) {

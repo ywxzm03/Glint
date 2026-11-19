@@ -86,6 +86,9 @@ func TestStorePersistsDocumentedOCRAutoCopyField(t *testing.T) {
 	if _, ok := values["ocrauto_copy"]; ok {
 		t.Fatal("config contains the obsolete ocrauto_copy field")
 	}
+	if _, ok := values["ocr_language"]; ok {
+		t.Fatal("config contains an OCR language setting the provider cannot use")
+	}
 }
 
 func TestStoreMigratesLegacyOCRAutoCopyField(t *testing.T) {

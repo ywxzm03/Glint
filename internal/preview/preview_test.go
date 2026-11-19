@@ -37,6 +37,17 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 }
 
+func TestOCRPageOmitsProviderLanguageSetting(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	if err := tester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	if tester.HasText("识别语言") {
+		t.Fatal("OCR page should not expose a setting the provider does not use")
+	}
+}
+
 func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)

@@ -138,7 +138,6 @@ func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 				OCRService: &domain.ServiceInstance{
 					ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Enabled: true,
 				},
-				OCRLanguage:       "auto",
 				OCRAutoCopy:       true,
 				KeepOCRParagraphs: false,
 			}
@@ -427,7 +426,6 @@ type fakeCapture struct {
 func (f *fakeCapture) Run(
 	context.Context,
 	domain.ServiceInstance,
-	string,
 	func(),
 ) (domain.OCRResult, error) {
 	f.calls++
@@ -442,7 +440,6 @@ type blockingCapture struct {
 func (f *blockingCapture) Run(
 	ctx context.Context,
 	_ domain.ServiceInstance,
-	_ string,
 	_ func(),
 ) (domain.OCRResult, error) {
 	close(f.started)

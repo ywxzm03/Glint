@@ -99,8 +99,7 @@ type OCRBlock struct {
 }
 
 type OCRRequest struct {
-	Image    Image  `json:"image"`
-	Language string `json:"language"`
+	Image Image `json:"image"`
 }
 
 type OCRResult struct {

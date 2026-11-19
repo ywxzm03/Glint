@@ -100,7 +100,6 @@ func queryOptions(cfg settings.Config) workflow.QueryOptions {
 		PreferredServiceID:        cfg.PreferredTranslationServiceID,
 		DefaultTarget:             cfg.DefaultTarget,
 		KeepTranslationParagraphs: cfg.KeepTranslationParagraphs,
-		OCRLanguage:               cfg.OCRLanguage,
 		KeepOCRParagraphs:         cfg.KeepOCRParagraphs,
 		OCRAutoCopy:               cfg.OCRAutoCopy,
 	}
@@ -276,7 +275,7 @@ func validateServiceConnection(
 		}
 		_, err = ocr.NewVolcengineOCRAdapter(client).Recognize(
 			ctx,
-			domain.OCRRequest{Image: sampleImage, Language: "auto"},
+			domain.OCRRequest{Image: sampleImage},
 			service,
 			credentials,
 		)

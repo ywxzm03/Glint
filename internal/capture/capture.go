@@ -47,7 +47,6 @@ type Pipeline struct {
 func (p *Pipeline) Run(
 	ctx context.Context,
 	service domain.ServiceInstance,
-	language string,
 	onRecognize func(),
 ) (domain.OCRResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -94,7 +93,7 @@ func (p *Pipeline) Run(
 	}
 	result, err := recognizer.Recognize(
 		ctx,
-		domain.OCRRequest{Image: image, Language: language},
+		domain.OCRRequest{Image: image},
 		service,
 	)
 	if err != nil {

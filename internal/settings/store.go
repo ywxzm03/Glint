@@ -38,7 +38,6 @@ type Config struct {
 	KeepTranslationParagraphs     bool                     `json:"keep_translation_paragraphs"`
 	Theme                         string                   `json:"theme"`
 	OCRServiceID                  string                   `json:"ocr_service_id"`
-	OCRLanguage                   string                   `json:"ocr_language"`
 	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
 	OCRAutoCopy                   bool                     `json:"ocr_auto_copy"`
 }
@@ -51,7 +50,6 @@ func DefaultConfig() Config {
 		DefaultTarget:             "zh-Hans",
 		KeepTranslationParagraphs: true,
 		Theme:                     "dark",
-		OCRLanguage:               "auto",
 		KeepOCRParagraphs:         true,
 		OCRAutoCopy:               true,
 	}
@@ -181,14 +179,22 @@ func migrateLegacyFields(data []byte) ([]byte, error) {
 	if err := json.Unmarshal(data, &values); err != nil {
 		return nil, fmt.Errorf("decode settings fields: %w", err)
 	}
+	changed := false
 	legacy, ok := values["ocrauto_copy"]
-	if !ok {
+	if ok {
+		if _, exists := values["ocr_auto_copy"]; !exists {
+			values["ocr_auto_copy"] = legacy
+		}
+		delete(values, "ocrauto_copy")
+		changed = true
+	}
+	if _, exists := values["ocr_language"]; exists {
+		delete(values, "ocr_language")
+		changed = true
+	}
+	if !changed {
 		return data, nil
 	}
-	if _, exists := values["ocr_auto_copy"]; !exists {
-		values["ocr_auto_copy"] = legacy
-	}
-	delete(values, "ocrauto_copy")
 	migrated, err := json.Marshal(values)
 	if err != nil {
 		return nil, fmt.Errorf("migrate settings fields: %w", err)

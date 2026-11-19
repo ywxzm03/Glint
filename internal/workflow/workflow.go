@@ -23,7 +23,6 @@ type QueryOptions struct {
 	DefaultTarget             string
 	KeepTranslationParagraphs bool
 	OCRService                *domain.ServiceInstance
-	OCRLanguage               string
 	KeepOCRParagraphs         bool
 	OCRAutoCopy               bool
 	ReleaseCredentials        func()
@@ -42,7 +41,6 @@ type CapturePipeline interface {
 	Run(
 		ctx context.Context,
 		service domain.ServiceInstance,
-		language string,
 		onRecognize func(),
 	) (domain.OCRResult, error)
 }
@@ -219,7 +217,6 @@ func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
 	result, err := c.config.Capture.Run(
 		t.ctx,
 		*t.options.OCRService,
-		t.options.OCRLanguage,
 		func() { c.setPhase(t, "ocr") },
 	)
 	if err != nil {

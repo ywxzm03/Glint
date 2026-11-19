@@ -63,7 +63,7 @@ func TestVolcengineOCRRequestAndResponse(t *testing.T) {
 	adapter := NewVolcengineOCRAdapter(server.Client())
 	result, err := adapter.Recognize(
 		context.Background(),
-		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 320, Height: 256}, Language: "auto"},
+		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 320, Height: 256}},
 		serviceWithOptions(t, map[string]any{"endpoint": server.URL, "mode": "text_block"}),
 		map[string]string{"access_key": "AK", "secret_key": "SK"},
 	)
@@ -161,7 +161,7 @@ func TestVolcengineOCRUpscalesSmallScreenshots(t *testing.T) {
 	adapter := NewVolcengineOCRAdapter(server.Client())
 	result, err := adapter.Recognize(
 		context.Background(),
-		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 200, Height: 100}, Language: "auto"},
+		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 200, Height: 100}},
 		serviceWithOptions(t, map[string]any{"endpoint": server.URL}),
 		map[string]string{"access_key": "AK", "secret_key": "SK"},
 	)

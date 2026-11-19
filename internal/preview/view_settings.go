@@ -231,7 +231,6 @@ func (m *Model) ocrPage(c *ui.Context, d design) {
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "截图识别")
 		m.hotkeyInputRow(c, d, "全局快捷键", &m.Config.Hotkeys.OCR)
-		m.textInputRow(c, d, "识别语言", &m.Config.OCRLanguage)
 		m.ocrServiceRow(c, d)
 	})
 	ui.Divider(c).Background(d.divider)
@@ -398,16 +397,6 @@ func (m *Model) themeSelector(c *ui.Context, d design) {
 }
 
 func (m *Model) hotkeyInputRow(c *ui.Context, d design, name string, value *string) {
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, name).Grow(1).FontSize(12).TextColor(d.text)
-		input := ui.TextInput(c, value).Width(145).Height(27).Label(name)
-		if input.Changed() {
-			m.savePreferences()
-		}
-	})
-}
-
-func (m *Model) textInputRow(c *ui.Context, d design, name string, value *string) {
 	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, name).Grow(1).FontSize(12).TextColor(d.text)
 		input := ui.TextInput(c, value).Width(145).Height(27).Label(name)
