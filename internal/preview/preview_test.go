@@ -171,6 +171,30 @@ func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
 	}
 }
 
+func TestPrepareInputTranslationResetsStaleLayoutAndPreservesLanguages(t *testing.T) {
+	model := NewModel()
+	model.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
+	model.languages = domain.LanguageChoice{Source: "ja", Target: "de"}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	tester.Frame()
+	if model.TranslationWindowHeight(tester.Now()) <= TranslationHeight {
+		t.Fatal("test setup did not grow the translation window")
+	}
+
+	model.PrepareInputTranslation()
+
+	if model.Draft != "" || model.composerHeight != 0 {
+		t.Fatalf("draft = %q, composer height = %.1f; want a fresh input layout", model.Draft, model.composerHeight)
+	}
+	if height := model.TranslationWindowHeight(tester.Now()); height != TranslationHeight {
+		t.Fatalf("window height after input reset = %d, want %d", height, TranslationHeight)
+	}
+	if languages := model.TranslationLanguages(); languages.Source != "ja" || languages.Target != "de" {
+		t.Fatalf("languages after input reset = %+v, want the previous choices", languages)
+	}
+}
+
 func TestTranslationLanguageSwapWorksWithAutomaticSource(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)

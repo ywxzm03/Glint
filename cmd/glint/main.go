@@ -379,9 +379,8 @@ func hideUnpinnedTranslation(w hideableTranslationWindow, pinned bool) {
 }
 
 func (a *appWindow) openInputTranslation() {
-	a.model.Draft = ""
-	a.model.ShowDemo = false
-	a.model.ResetTask()
+	a.model.PrepareInputTranslation()
+	a.resetTranslationSize()
 	a.showTranslation()
 	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate}})
 	a.startTranslationResizeAnimation()
@@ -396,6 +395,7 @@ func (a *appWindow) openSelectionTranslation() {
 	a.translate.Hide()
 	a.model.ShowDemo = false
 	a.model.ResetTask()
+	a.resetTranslationSize()
 	a.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
 		SelectionTarget: target,
@@ -418,6 +418,7 @@ func (a *appWindow) startScreenshot(action domain.Action) {
 	a.translate.Hide()
 	a.model.ShowDemo = false
 	a.model.ResetTask()
+	a.resetTranslationSize()
 	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
 }
 
@@ -428,13 +429,13 @@ func (a *appWindow) begin(command workflow.BeginCommand) {
 	if command.Intent.Action != domain.ScreenshotOCR {
 		command.Intent.Languages = a.model.TranslationLanguages()
 	}
-	a.resetTranslationSize()
 	a.workflow.Begin(command)
 }
 
 func (a *appWindow) submitInput(text string) {
 	a.model.ShowDemo = false
 	a.model.ResetTask()
+	a.resetTranslationSize()
 	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate, Text: text}})
 }
 

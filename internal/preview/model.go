@@ -130,6 +130,16 @@ func (m *Model) ShowTranslationDemo() {
 	m.ShowDemo = true
 }
 
+func (m *Model) PrepareInputTranslation() {
+	m.Draft = ""
+	m.ShowDemo = false
+	m.ResetTask()
+	m.composerHeight = 0
+	m.composerMeasureFrame = false
+	m.pendingPaste = ""
+	m.composerScrollActivity = scrollActivity{}
+}
+
 func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 	if task == nil {
 		m.ResetTask()
