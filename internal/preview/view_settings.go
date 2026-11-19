@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"glint/internal/domain"
-	"glint/internal/providers/catalog"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -53,7 +52,7 @@ func (m *Model) settingsPage(c *ui.Context, d design) {
 		Fill().
 		Transition(settingsPageTransition).
 		Children(func() {
-			if settingsSectionScrolls(m.Section) {
+			if m.settingsPageScrolls() {
 				ui.Scroll(c).Fill().Children(func() {
 					m.settingsContent(c, d)
 				})
@@ -78,8 +77,20 @@ func settingsPageLabel(section Section) string {
 	}
 }
 
+func (m *Model) settingsPageScrolls() bool {
+	if m.Section == SectionServices {
+		return !m.ServiceEditing && !m.AddingService
+	}
+	switch m.Section {
+	case SectionOCR, SectionAbout:
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *Model) settingsContent(c *ui.Context, d design) {
-	ui.Column(c).FillWidth().Padding(30, 30, 26, 30).Gap(14).Children(func() {
+	ui.Column(c).Fill().Padding(30, 30, 26, 30).Gap(14).Children(func() {
 		switch m.Section {
 		case SectionServices:
 			m.servicesPage(c, d)
@@ -198,321 +209,6 @@ func (m *Model) generalPage(c *ui.Context, d design) {
 			})
 			m.themeSelector(c, d)
 		})
-	})
-}
-
-func (m *Model) servicesPage(c *ui.Context, d design) {
-	if m.ServiceEditing {
-		m.serviceEditor(c, d)
-		return
-	}
-	if m.AddingService {
-		m.addServicePage(c, d)
-		return
-	}
-	m.pageHeader(c, d, "服务")
-	m.serviceGroup(c, d, "翻译服务", "translate")
-	ui.Box(c).Height(2)
-	m.serviceGroup(c, d, "OCR 服务", "ocr")
-	ui.Box(c).Height(2)
-	button := ui.ButtonBase(c.Key("add-service")).FillWidth().Height(38).Radius(8).
-		Background(d.surface).Border(1, d.border).Label("添加服务")
-	if button.Hovered() {
-		button = button.Background(d.surfaceHover)
-	}
-	button.Children(func() {
-		ui.Text(c, "＋  添加服务").FontSize(12).FontWeight(550).TextColor(d.secondary)
-	})
-	if button.Clicked() {
-		m.AddingService = true
-		m.ServiceCategory = "translate"
-		m.SettingsNotice = ""
-	}
-}
-
-func (m *Model) serviceGroup(c *ui.Context, d design, title, category string) {
-	m.sectionTitle(c, d, title)
-	services := m.servicesByCategory(category)
-	if len(services) == 0 {
-		ui.Row(c).FillWidth().Height(38).PaddingX(11).AlignItems(ui.Center).
-			Background(d.surface).Radius(8).Children(func() {
-			ui.Text(c, "暂无服务").FontSize(11).TextColor(d.muted)
-		})
-		return
-	}
-	ui.Column(c).Gap(1).Padding(2).Background(d.surface).Border(1, d.border).
-		Radius(9).Children(func() {
-		for i, service := range services {
-			if i > 0 {
-				ui.Divider(c).Background(d.divider).MarginX(10)
-			}
-			m.providerRow(c, d, service)
-		}
-	})
-}
-
-func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
-	var services []domain.ServiceInstance
-	for _, service := range m.Config.Services {
-		definition, ok := catalog.Definition(service.ProviderID)
-		if ok && definition.Category == category {
-			services = append(services, service)
-		}
-	}
-	return services
-}
-
-func (m *Model) providerRow(c *ui.Context, d design, service domain.ServiceInstance) {
-	name := service.Name
-	row := ui.Row(c).FillWidth().Height(42).Padding(7, 10).Gap(10).
-		AlignItems(ui.Center).Radius(7).Label(name)
-	if row.Hovered() {
-		row.Background(d.surfaceHover)
-	}
-	row.Children(func() {
-		providerMark(c, name, 28)
-		ui.Text(c, name).Grow(1).FontSize(12).FontWeight(550).TextColor(d.text)
-		if !service.Enabled {
-			ui.Text(c, "已停用").FontSize(9).TextColor(d.muted)
-		}
-		ui.Icon(c, iconChevron).Size(13, 13).TextColor(d.muted)
-	})
-	if row.Clicked() {
-		m.beginService(service)
-	}
-}
-
-func (m *Model) addServicePage(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
-		back := ui.ButtonBase(c.Key("back-services")).Size(22, 22).Radius(5).Label("返回")
-		if back.Hovered() {
-			back = back.Background(d.surfaceHover)
-		}
-		back.Children(func() {
-			ui.Icon(c, iconChevron).Size(10, 10).TextColor(d.secondary).Rotate(180)
-		})
-		if back.Clicked() {
-			m.AddingService = false
-		}
-		ui.Text(c, "添加服务").Role(ui.RoleHeading).Level(1).
-			FontSize(15).FontWeight(620).TextColor(d.text)
-		ui.Spacer(c)
-		m.serviceCategoryPicker(c, d)
-	})
-	ui.Box(c).Height(2)
-	m.serviceCatalogGroup(c, d)
-}
-
-func (m *Model) serviceCategoryPicker(c *ui.Context, d design) {
-	ui.Row(c).Width(168).Height(28).Shrink(0).Padding(2).Gap(2).Radius(7).
-		Background(d.surface).Border(1, d.border).Children(func() {
-		m.serviceCategoryTab(c, d, "translate", "翻译服务")
-		m.serviceCategoryTab(c, d, "ocr", "OCR 服务")
-	})
-}
-
-func (m *Model) serviceCategoryTab(c *ui.Context, d design, category, label string) {
-	selected := m.ServiceCategory == category
-	tab := ui.ButtonBase(c.Key("service-category-" + category)).Grow(1).Height(22).Radius(5).Label(label)
-	if selected {
-		tab = tab.Background(d.elevated).TextColor(d.text)
-	} else if tab.Hovered() {
-		tab = tab.Background(d.surfaceHover).TextColor(d.secondary)
-	} else {
-		tab = tab.Background(ui.Transparent).TextColor(d.muted)
-	}
-	tab.Children(func() {
-		ui.Text(c, label).FontSize(10).FontWeight(map[bool]int{true: 600, false: 500}[selected]).
-			TextColor(map[bool]ui.Color{true: d.text, false: d.muted}[selected])
-	})
-	if tab.Clicked() {
-		m.ServiceCategory = category
-	}
-}
-
-func (m *Model) serviceCatalogGroup(c *ui.Context, d design) {
-	var definitions []domain.ProviderDefinition
-	for _, definition := range catalog.All() {
-		if definition.Category == m.ServiceCategory {
-			definitions = append(definitions, definition)
-		}
-	}
-	ui.Column(c).FillWidth().Gap(1).Padding(2).Background(d.surface).Border(1, d.border).
-		Radius(8).Children(func() {
-		for i, definition := range definitions {
-			if i > 0 {
-				ui.Divider(c).Background(d.divider).MarginX(9)
-			}
-			row := ui.Row(c).Key("service-catalog-"+definition.ID).FillWidth().Height(44).
-				Padding(5, 9).Gap(9).AlignItems(ui.Center).Radius(6).
-				Label("service-catalog-" + definition.ID)
-			if row.Hovered() {
-				row.Background(d.surfaceHover)
-			}
-			row.Children(func() {
-				providerMark(c, definition.Name, 24)
-				ui.Column(c).Grow(1).Gap(0).Children(func() {
-					ui.Text(c, definition.Name).FontSize(11).FontWeight(580).TextColor(d.text)
-					ui.Text(c, serviceSummary(definition)).FontSize(9).TextColor(d.muted)
-				})
-				ui.Text(c, "+").FontSize(15).FontWeight(450).TextColor(d.muted)
-			})
-			if row.Clicked() {
-				m.beginNewService(definition)
-			}
-		}
-	})
-}
-
-func serviceSummary(definition domain.ProviderDefinition) string {
-	switch definition.ID {
-	case "deepl":
-		return "高精度文本翻译"
-	case "zhipu":
-		return "GLM 流式翻译"
-	case "volcengine-ocr":
-		return "截图多语言文字识别"
-	default:
-		return "在线服务"
-	}
-}
-
-func (m *Model) serviceEditor(c *ui.Context, d design) {
-	if m.ServiceDraft == nil {
-		m.closeServiceEditor()
-		m.servicesPage(c, d)
-		return
-	}
-	draft := m.ServiceDraft
-	definition, ok := catalog.Definition(draft.ProviderID)
-	if !ok {
-		m.closeServiceEditor()
-		m.servicesPage(c, d)
-		return
-	}
-	ui.Row(c).FillWidth().Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
-		back := ui.ButtonBase(c.Key("back-service")).Size(24, 24).Radius(6).Label("返回")
-		back.Children(func() {
-			ui.Icon(c, iconChevron).Size(11, 11).TextColor(d.secondary).Rotate(180)
-		})
-		if back.Clicked() {
-			m.closeServiceEditor()
-		}
-		ui.Text(c, definition.Name).Role(ui.RoleHeading).Level(1).
-			FontSize(19).FontWeight(650).TextColor(d.text)
-		ui.Spacer(c)
-		enabled := ui.Switch(c, &draft.Enabled).Label("启用")
-		if enabled.Changed() {
-			m.invalidateServiceValidation()
-		}
-	})
-	if m.ServiceDraft == nil {
-		return
-	}
-
-	ui.Form(c, func() {
-		ui.Field(c, "名称", func() {
-			input := ui.TextInput(c, &draft.Name)
-			if input.Changed() {
-				m.invalidateServiceValidation()
-			}
-		})
-		for _, field := range definition.Fields {
-			m.serviceField(c, d, field)
-		}
-	})
-	if m.SettingsNotice != "" {
-		ui.Text(c, m.SettingsNotice).FontSize(10).TextColor(ui.Hex("#D88B8B"))
-	}
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		validationText := m.ServiceValidationMessage
-		validationColor := ui.Hex("#D88B8B")
-		if m.ServiceValidating {
-			validationText = "正在验证…"
-			validationColor = d.muted
-		} else if m.ServiceValidationOK {
-			validationColor = ui.Hex("#7BCB9A")
-		}
-		if validationText != "" {
-			ui.Text(c, validationText).FontSize(10).TextColor(validationColor)
-		}
-		ui.Spacer(c)
-		validate := ui.ButtonBase(c.Key("validate-service")).Height(28).PaddingX(12).
-			Radius(6).Background(d.surface).Border(1, d.border).Label("验证")
-		if m.ServiceValidating {
-			validate = validate.Disabled(true).Label("验证中…")
-		}
-		validate.Children(func() {
-			label := "验证"
-			if m.ServiceValidating {
-				label = "验证中…"
-			}
-			ui.Text(c, label).FontSize(10).FontWeight(560).TextColor(d.secondary)
-		})
-		if validate.Clicked() {
-			m.beginServiceValidation()
-		}
-		deleteButton := ui.ButtonBase(c.Key("delete-service")).Height(28).PaddingX(11).
-			Radius(6).Label("删除服务")
-		deleteButton = deleteButton.Background(ui.Transparent).TextColor(ui.Hex("#D88B8B"))
-		if deleteButton.Clicked() {
-			m.deleteService()
-		}
-		save := ui.Button(c, "保存").Height(28).PaddingX(14).Radius(6).Label("保存服务")
-		if save.Clicked() {
-			m.saveService()
-		}
-	})
-}
-
-func (m *Model) serviceField(c *ui.Context, d design, field domain.ProviderField) {
-	ui.Field(c, field.Label, func() {
-		if field.Secret {
-			value := m.SecretValues[field.Key]
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				input := ui.TextInput(c, &value).Grow(1).Label(field.Label)
-				if !m.SecretVisible[field.Key] {
-					input = input.Password()
-				}
-				if value == "" && m.ServiceDraft.SecretRef != "" {
-					input = input.Placeholder("未修改")
-				}
-				if input.Changed() {
-					m.SecretValues[field.Key] = value
-					m.SecretChanged[field.Key] = true
-					m.invalidateServiceValidation()
-				}
-				toggleLabel := "显示 " + field.Label
-				icon := iconEyeOff
-				if m.SecretVisible[field.Key] {
-					toggleLabel = "隐藏 " + field.Label
-					icon = iconEye
-				}
-				toggle := ui.ButtonBase(c.Key("secret-visibility-"+field.Key)).
-					Size(32, 32).Radius(7).Background(d.surface).Border(1, d.border).Label(toggleLabel)
-				toggle.Children(func() {
-					ui.Icon(c, icon).Size(15, 15).TextColor(d.secondary)
-				})
-				if toggle.Clicked() {
-					m.SecretVisible[field.Key] = !m.SecretVisible[field.Key]
-				}
-			})
-			return
-		}
-		value := m.ServiceOptions[field.Key]
-		if field.Kind == "select" && len(field.Choices) > 0 {
-			selectInput := ui.Select(c, &value, field.Choices)
-			if selectInput.Changed() {
-				m.ServiceOptions[field.Key] = value
-				m.invalidateServiceValidation()
-			}
-			return
-		}
-		input := ui.TextInput(c, &value)
-		if input.Changed() {
-			m.ServiceOptions[field.Key] = value
-			m.invalidateServiceValidation()
-		}
 	})
 }
 

@@ -9,7 +9,7 @@ import (
 
 var definitions = map[string]domain.ProviderDefinition{
 	"deepl": {
-		ID: "deepl", Name: "DeepL", Category: "translate", Transport: "http", ModelMode: "none",
+		ID: "deepl", Name: "DeepL", Category: "translate",
 		Fields: []domain.ProviderField{
 			{
 				Key: "endpoint", Label: "接口地址", Kind: "text", Required: true,
@@ -19,7 +19,7 @@ var definitions = map[string]domain.ProviderDefinition{
 		},
 	},
 	"zhipu": {
-		ID: "zhipu", Name: "智谱翻译", Category: "translate", Transport: "http", ModelMode: "list_and_manual",
+		ID: "zhipu", Name: "智谱翻译", Category: "translate",
 		Fields: []domain.ProviderField{
 			{
 				Key: "endpoint", Label: "接口地址", Kind: "text", Required: true,
@@ -34,11 +34,10 @@ var definitions = map[string]domain.ProviderDefinition{
 		},
 	},
 	"volcengine-ocr": {
-		ID: "volcengine-ocr", Name: "火山 OCR", Category: "ocr", Transport: "http", ModelMode: "none",
+		ID: "volcengine-ocr", Name: "火山 OCR", Category: "ocr",
 		Fields: []domain.ProviderField{
 			{Key: "access_key", Label: "Access Key", Kind: "password", Required: true, Secret: true},
 			{Key: "secret_key", Label: "Secret Key", Kind: "password", Required: true, Secret: true},
-			{Key: "region", Label: "区域", Kind: "text", Default: rawString("cn-north-1")},
 			{
 				Key: "endpoint", Label: "接口地址", Kind: "text",
 				Default: rawString("https://visual.volcengineapi.com"),

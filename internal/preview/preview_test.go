@@ -182,7 +182,6 @@ func TestProviderAssetsAreHighResolutionWithTransparentCorners(t *testing.T) {
 				{X: bounds.Min.X, Y: bounds.Max.Y - 1},
 				bounds.Max.Sub(image.Pt(1, 1)),
 			} {
-				// Allow one level of rounding in the generated 8-bit alpha channel.
 				if _, _, _, alpha := img.At(p.X, p.Y).RGBA(); alpha > 0x0101 {
 					t.Errorf("corner %v has alpha %d, want transparent", p, alpha)
 				}
@@ -327,8 +326,12 @@ func TestTranslationWindowHeightTracksStreamingText(t *testing.T) {
 		},
 	}
 
-	shortHeight := TranslationWindowHeight(short)
-	longHeight := TranslationWindowHeight(long)
+	model := NewModel()
+	now := time.Unix(1, 0)
+	model.Task = short
+	shortHeight := model.TranslationWindowHeight(now)
+	model.Task = long
+	longHeight := model.TranslationWindowHeight(now)
 	if shortHeight != TranslationHeight {
 		t.Fatalf("short translation window height = %d, want %d", shortHeight, TranslationHeight)
 	}
@@ -398,6 +401,9 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	if got := model.SecretValues["api_key"]; got != "saved-secret" {
 		t.Fatalf("saved secret = %q", got)
 	}
+	if model.serviceDirty() {
+		t.Fatal("saved service should have a clean baseline")
+	}
 
 	saved := model.Config.Services[0]
 	model.closeServiceEditor()
@@ -465,6 +471,69 @@ func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	}
 }
 
+func TestServiceEditorUsesUnifiedControlsAndTracksUnsavedChanges(t *testing.T) {
+	model := NewModel()
+	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
+		return map[string]string{"api_key": "saved-secret"}, nil
+	}
+	service := domain.ServiceInstance{
+		ID:         "deepl",
+		ProviderID: "deepl",
+		Name:       "DeepL",
+		Enabled:    true,
+		SecretRef:  "services/deepl/live",
+		Options: map[string]json.RawMessage{
+			"endpoint": json.RawMessage(`"https://api-free.deepl.com/v2/translate"`),
+		},
+	}
+	model.Config.Services = []domain.ServiceInstance{service}
+	model.Section = SectionServices
+	model.beginService(service)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	validate, ok := tester.Find("验证")
+	if !ok {
+		t.Fatal("verification button is missing")
+	}
+	save, ok := tester.Find("保存")
+	if !ok {
+		t.Fatal("save button is missing")
+	}
+	if absFloat(validate.H-save.H) > 0.1 {
+		t.Fatalf("verification height = %.1f, save height = %.1f; want equal controls", validate.H, save.H)
+	}
+	shell, ok := tester.Find("secret-field-api_key")
+	if !ok {
+		t.Fatal("secret input shell is missing")
+	}
+	eye, ok := tester.Find("显示 API Key")
+	if !ok {
+		t.Fatal("secret visibility control is missing")
+	}
+	if eye.X < shell.X || eye.X+eye.W > shell.X+shell.W {
+		t.Fatalf("eye %+v should sit inside secret field %+v", eye, shell)
+	}
+	saveAccess, ok := tester.AccessByRole(ui.RoleButton, "保存")
+	if !ok || !saveAccess.Disabled {
+		t.Fatal("save should be disabled before the draft changes")
+	}
+
+	model.ServiceDraft.Name = "DeepL 主服务"
+	tester.Frame()
+	saveAccess, ok = tester.AccessByRole(ui.RoleButton, "保存")
+	if !ok || saveAccess.Disabled {
+		t.Fatal("save should enable after the draft changes")
+	}
+
+	model.ServiceDraft.Name = "DeepL"
+	tester.Frame()
+	saveAccess, ok = tester.AccessByRole(ui.RoleButton, "保存")
+	if !ok || !saveAccess.Disabled {
+		t.Fatal("save should be disabled when the draft returns to its saved values")
+	}
+}
+
 func TestServiceValidationButtonReportsSuccess(t *testing.T) {
 	model := NewModel()
 	definition, ok := catalog.Definition("deepl")
@@ -505,7 +574,7 @@ func TestServiceValidationButtonReportsSuccess(t *testing.T) {
 	}
 }
 
-func TestServiceValidationSuccessPersistsUnsavedCredentials(t *testing.T) {
+func TestServiceValidationSuccessDoesNotSaveDraft(t *testing.T) {
 	model := NewModel()
 	definition, ok := catalog.Definition("zhipu")
 	if !ok {
@@ -516,15 +585,9 @@ func TestServiceValidationSuccessPersistsUnsavedCredentials(t *testing.T) {
 	model.OnValidateService = func(_ domain.ServiceInstance, _ map[string]string, startedToken int) {
 		token = startedToken
 	}
-	model.OnSaveService = func(service domain.ServiceInstance, secrets map[string]string) (settings.Config, error) {
+	model.OnSaveService = func(domain.ServiceInstance, map[string]string) (settings.Config, error) {
 		saveCount++
-		service.SecretRef = "services/zhipu/saved"
-		if secrets["api_key"] != "secret" {
-			t.Fatalf("saved secrets = %#v", secrets)
-		}
-		cfg := model.Config
-		cfg.Services = []domain.ServiceInstance{service}
-		return cfg, nil
+		return model.Config, nil
 	}
 
 	model.beginNewService(definition)
@@ -532,18 +595,18 @@ func TestServiceValidationSuccessPersistsUnsavedCredentials(t *testing.T) {
 	model.SecretChanged["api_key"] = true
 	model.beginServiceValidation()
 	if saveCount != 0 {
-		t.Fatal("validation should persist only after it succeeds")
+		t.Fatal("validation should not save the draft")
 	}
 
 	model.FinishServiceValidation(token, nil)
-	if saveCount != 1 {
-		t.Fatalf("save count = %d, want 1", saveCount)
+	if saveCount != 0 {
+		t.Fatalf("save count = %d, want 0", saveCount)
 	}
-	if got := model.ServiceDraft.SecretRef; got != "services/zhipu/saved" {
-		t.Fatalf("saved secret reference = %q", got)
+	if model.ServiceDraft.SecretRef != "" {
+		t.Fatalf("validated draft should remain unsaved, secret reference = %q", model.ServiceDraft.SecretRef)
 	}
 	if !model.ServiceValidationOK {
-		t.Fatal("successful validation was lost after saving")
+		t.Fatal("successful validation should remain visible")
 	}
 }
 

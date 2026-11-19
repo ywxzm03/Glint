@@ -57,12 +57,10 @@ type ProviderField struct {
 }
 
 type ProviderDefinition struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Category  string          `json:"category"`
-	Transport string          `json:"transport"`
-	Fields    []ProviderField `json:"fields"`
-	ModelMode string          `json:"model_mode"`
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Category string          `json:"category"`
+	Fields   []ProviderField `json:"fields"`
 }
 
 type Display struct {

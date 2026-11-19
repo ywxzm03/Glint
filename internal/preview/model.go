@@ -40,16 +40,13 @@ const (
 )
 
 type Model struct {
-	Section       Section
-	Draft         string
-	ShowDemo      bool
-	Dark          bool
-	LaunchAtLogin bool
-	KeepParagraph bool
-	ThemeChoice   int
-	Task          *domain.TaskSnapshot
-	OnSubmit      func(string)
-	Pinned        bool
+	Section  Section
+	Draft    string
+	ShowDemo bool
+	Dark     bool
+	Task     *domain.TaskSnapshot
+	OnSubmit func(string)
+	Pinned   bool
 
 	streams     map[string]*StreamingText
 	streamQuery string
@@ -77,16 +74,15 @@ type Model struct {
 	OnValidateService        func(domain.ServiceInstance, map[string]string, int)
 
 	serviceValidationToken int
-	validationSavePending  bool
+	serviceBaseline        domain.ServiceInstance
+	secretBaseline         map[string]string
+	servicePersisted       bool
 }
 
 func NewModel() *Model {
 	return &Model{
 		Section:         SectionGeneral,
 		Dark:            true,
-		LaunchAtLogin:   true,
-		KeepParagraph:   true,
-		ThemeChoice:     1,
 		Config:          settings.DefaultConfig(),
 		ServiceCategory: "translate",
 		resultsFollow:   true,
@@ -96,7 +92,6 @@ func NewModel() *Model {
 func (m *Model) SetConfig(cfg settings.Config) {
 	m.Config = cloneConfig(cfg)
 	m.Dark = cfg.Theme != "light"
-	m.KeepParagraph = cfg.KeepTranslationParagraphs
 }
 
 func (m *Model) ShowTranslationDemo() {
@@ -188,20 +183,6 @@ func (m *Model) RenderScaled(mode Mode, scale float32) *image.RGBA {
 	return tester.Image()
 }
 
-func TranslationWindowHeight(task *domain.TaskSnapshot) int {
-	if task == nil || len(task.Results) == 0 {
-		return TranslationHeight
-	}
-	resultHeight := 8
-	for i, result := range task.Results {
-		if i > 0 {
-			resultHeight += 6
-		}
-		resultHeight += estimatedResultCardHeight(resultText(result))
-	}
-	return min(max(TranslationHeight, 150+resultHeight), TranslationMaxHeight)
-}
-
 func resultStreamTarget(result domain.ServiceResult) string {
 	switch {
 	case result.Error != nil:
@@ -222,13 +203,6 @@ func resultTextAt(result domain.ServiceResult, streams map[string]*StreamingText
 		}
 		return ""
 	}
-	if text := resultStreamTarget(result); text != "" {
-		return text
-	}
-	return ""
-}
-
-func resultText(result domain.ServiceResult) string {
 	if text := resultStreamTarget(result); text != "" {
 		return text
 	}

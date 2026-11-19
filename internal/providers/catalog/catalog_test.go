@@ -21,8 +21,7 @@ func TestCatalogContainsInitialServiceSet(t *testing.T) {
 
 func TestCatalogDescriptorsAreUsable(t *testing.T) {
 	for _, definition := range All() {
-		if definition.ID == "" || definition.Name == "" || definition.Category == "" ||
-			definition.Transport == "" {
+		if definition.ID == "" || definition.Name == "" || definition.Category == "" {
 			t.Errorf("incomplete definition: %+v", definition)
 		}
 	}
@@ -32,7 +31,7 @@ func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	tests := map[string][]string{
 		"deepl":          {"endpoint", "api_key"},
 		"zhipu":          {"endpoint", "model", "prompt", "api_key"},
-		"volcengine-ocr": {"access_key", "secret_key", "region", "endpoint", "mode"},
+		"volcengine-ocr": {"access_key", "secret_key", "endpoint", "mode"},
 	}
 	for id, want := range tests {
 		definition, ok := Definition(id)

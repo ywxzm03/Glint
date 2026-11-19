@@ -155,6 +155,22 @@ func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
 	}
 }
 
+func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
+	model := NewModel()
+	model.SetTask(taskSnapshot("streaming-query", "Translation is still arriving"), time.Unix(8, 0))
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	if !tester.HasText("Translation") {
+		t.Fatal("partial streamed text should be visible")
+	}
+	for dot := 0; dot < activityDotCount; dot++ {
+		if _, ok := tester.Find(fmt.Sprintf("translation-activity-zhipu-dot-%d", dot)); !ok {
+			t.Fatalf("activity dot %d should remain visible while text streams", dot)
+		}
+	}
+}
+
 func TestTranslationResultsStopFollowingAfterTheUserScrollsUp(t *testing.T) {
 	model := NewModel()
 	longText := strings.Repeat("流式结果会持续增长，并且超过窗口最大高度后可以滚动。", 100)
@@ -172,14 +188,24 @@ func TestTranslationResultsStopFollowingAfterTheUserScrollsUp(t *testing.T) {
 		t.Fatal("long result should overflow its scroll viewport")
 	}
 
-	model.resultsScroll.Y = 0
-	tester.Frame()
+	tester.Wheel(TranslationWidth/2, 300, 0, -40)
+	tester.Advance(16 * time.Millisecond)
 	tester.Frame()
 	if model.resultsFollow {
 		t.Fatal("scrolling away from the result end should stop automatic following")
 	}
-	if model.resultsScroll.Y != 0 {
-		t.Fatalf("result scroll Y = %.1f after the user moved up, want 0", model.resultsScroll.Y)
+	if model.resultsScroll.Y >= model.resultsScroll.MaxY {
+		t.Fatalf("result scroll Y = %.1f after the user moved up, max = %.1f", model.resultsScroll.Y, model.resultsScroll.MaxY)
+	}
+
+	tester.Wheel(TranslationWidth/2, 300, 0, model.resultsScroll.MaxY+40)
+	tester.Advance(16 * time.Millisecond)
+	tester.Frame()
+	if !model.resultsFollow {
+		t.Fatal("scrolling back to the result end should resume automatic following")
+	}
+	if model.resultsScroll.Y+1 < model.resultsScroll.MaxY {
+		t.Fatalf("resumed result scroll Y = %.1f, max = %.1f", model.resultsScroll.Y, model.resultsScroll.MaxY)
 	}
 }
 

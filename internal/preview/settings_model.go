@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,9 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.AddingService = false
 	m.ServiceEditing = true
 	m.ServiceDraft = ptr(cloneService(service))
+	m.serviceBaseline = cloneService(service)
+	m.secretBaseline = map[string]string{}
+	m.servicePersisted = m.hasService(service.ID)
 	m.ServiceOptions = map[string]string{}
 	m.SecretValues = map[string]string{}
 	m.SecretVisible = map[string]bool{}
@@ -69,6 +73,7 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.ServiceDraft.SecretRef = ""
 		m.SettingsNotice = "无法读取完整服务密钥，请重新输入"
 	}
+	m.secretBaseline = cloneStringMap(m.SecretValues)
 }
 
 func hasRequiredSecrets(definition domain.ProviderDefinition, values map[string]string) bool {
@@ -236,10 +241,77 @@ func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID stri
 			continue
 		}
 		m.ServiceDraft = ptr(cloneService(service))
+		m.serviceBaseline = cloneService(service)
 		break
 	}
+	m.secretBaseline = cloneStringMap(m.SecretValues)
+	m.servicePersisted = true
 	m.SecretChanged = map[string]bool{}
 	m.SettingsNotice = ""
+}
+
+func (m *Model) serviceDirty() bool {
+	if m.ServiceDraft == nil {
+		return false
+	}
+	if !m.servicePersisted {
+		return true
+	}
+	current, err := m.serviceFromEditor()
+	if err != nil || !sameService(current, m.serviceBaseline) {
+		return true
+	}
+	return !sameStringMap(m.SecretValues, m.secretBaseline)
+}
+
+func (m *Model) hasService(id string) bool {
+	for _, service := range m.Config.Services {
+		if service.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func sameService(left, right domain.ServiceInstance) bool {
+	if left.ID != right.ID ||
+		left.ProviderID != right.ProviderID ||
+		left.Name != right.Name ||
+		left.Enabled != right.Enabled ||
+		left.SecretRef != right.SecretRef ||
+		len(left.Options) != len(right.Options) {
+		return false
+	}
+	for key, leftValue := range left.Options {
+		rightValue, ok := right.Options[key]
+		if !ok || !bytes.Equal(leftValue, rightValue) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameStringMap(left, right map[string]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for key, leftValue := range left {
+		if right[key] != leftValue {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneStringMap(source map[string]string) map[string]string {
+	if source == nil {
+		return nil
+	}
+	clone := make(map[string]string, len(source))
+	for key, value := range source {
+		clone[key] = value
+	}
+	return clone
 }
 
 func (m *Model) beginServiceValidation() {
@@ -253,7 +325,6 @@ func (m *Model) beginServiceValidation() {
 	}
 	token := m.nextServiceValidationToken()
 	m.ServiceValidating = true
-	m.validationSavePending = true
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false
 	if m.OnValidateService == nil {
@@ -275,20 +346,11 @@ func (m *Model) finishServiceValidationWithToken(token int, err error) {
 	if token != m.serviceValidationToken {
 		return
 	}
-	savePending := m.validationSavePending
-	m.validationSavePending = false
 	m.ServiceValidating = false
 	if err != nil {
 		m.ServiceValidationOK = false
 		m.ServiceValidationMessage = serviceValidationError(err)
 		return
-	}
-	if savePending {
-		if err := m.persistService(); err != nil {
-			m.ServiceValidationOK = false
-			m.ServiceValidationMessage = serviceValidationError(err)
-			return
-		}
 	}
 	m.ServiceValidationOK = true
 	m.ServiceValidationMessage = "验证通过"
@@ -304,7 +366,6 @@ func (m *Model) invalidateServiceValidation() {
 	m.ServiceValidating = false
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false
-	m.validationSavePending = false
 }
 
 func serviceValidationError(err error) string {

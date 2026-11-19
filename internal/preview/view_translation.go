@@ -119,13 +119,23 @@ func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.E
 }
 
 func (m *Model) translationResults(c *ui.Context, d design) {
-	if m.resultsScroll.MaxY > 0 && m.resultsScroll.Y+8 < m.resultsScroll.MaxY {
-		m.resultsFollow = false
-	}
 	if m.resultsFollow {
 		m.resultsScroll.Y = math.MaxFloat32
 	}
-	ui.Scroll(c).Fill().TrackScroll(&m.resultsScroll).Children(func() {
+	scroll := ui.Scroll(c).Key("translation-results-scroll").Label("翻译结果").
+		Fill().TrackScroll(&m.resultsScroll)
+	scroll.HandleInput(func(event ui.InputEvent) bool {
+		if event.Kind != ui.InputScroll {
+			return false
+		}
+		if event.DY < 0 {
+			m.resultsFollow = false
+		} else if event.DY > 0 && m.resultsScroll.Y+event.DY >= m.resultsScroll.MaxY-1 {
+			m.resultsFollow = true
+		}
+		return false
+	})
+	scroll.Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {
 				if m.Task.Error != nil && len(m.Task.Results) == 0 {
@@ -134,11 +144,11 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 				}
 				for _, result := range m.Task.Results {
 					text, reveal, streaming := m.resultPresentation(result, c.Now(), d)
-					pending := text == "" && result.State == "running"
-					if streaming || pending {
+					running := result.State == "running"
+					if streaming || running {
 						c.AnimationFrame()
 					}
-					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, pending)
+					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, running)
 				}
 				return
 			}
@@ -155,7 +165,7 @@ func (m *Model) resultPresentation(
 ) (string, []ui.Span, bool) {
 	stream := m.streams[result.ServiceID]
 	if stream == nil {
-		return resultText(result), nil, false
+		return resultStreamTarget(result), nil, false
 	}
 	reveal := stream.Reveal(now)
 	spans := make([]ui.Span, len(reveal))
@@ -174,7 +184,7 @@ func resultCard(
 	text string,
 	reveal []ui.Span,
 	preferred bool,
-	pending bool,
+	running bool,
 ) {
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
 		FillWidth().Height(float32(estimatedResultCardHeight(text))).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
@@ -192,14 +202,13 @@ func resultCard(
 			if preferred {
 				ui.Text(c, "首选").FontSize(8).TextColor(d.accent)
 			}
-			if pending {
+			if running {
 				activityDots(c, d, id)
 			}
 		})
-		if pending {
+		if text == "" {
 			return
-		}
-		if len(reveal) > 0 {
+		} else if len(reveal) > 0 {
 			ui.RichText(c, reveal...).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
 			return
 		}
