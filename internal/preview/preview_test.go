@@ -462,6 +462,9 @@ func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	if !ok || field.Password {
 		t.Fatal("API key should be visible after clicking the eye")
 	}
+	if field.Value != "saved-secret" {
+		t.Fatal("API key value should remain in the visible field")
+	}
 	if err := tester.Click("隐藏 API Key"); err != nil {
 		t.Fatal(err)
 	}
@@ -492,6 +495,15 @@ func TestServiceEditorUsesUnifiedControlsAndTracksUnsavedChanges(t *testing.T) {
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	tester.Frame()
 
+	titleCount := 0
+	for _, text := range tester.Texts() {
+		if text == "DeepL" {
+			titleCount++
+		}
+	}
+	if titleCount != 1 {
+		t.Fatalf("service title appears %d times, want one clear heading", titleCount)
+	}
 	validate, ok := tester.Find("验证")
 	if !ok {
 		t.Fatal("verification button is missing")

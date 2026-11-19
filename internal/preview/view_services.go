@@ -255,7 +255,9 @@ func (m *Model) serviceEditorHeader(
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, draft.Name).Role(ui.RoleHeading).Level(1).
 				FontSize(16).FontWeight(640).TextColor(d.text)
-			ui.Text(c, definition.Name).FontSize(9).TextColor(d.muted)
+			if draft.Name != definition.Name {
+				ui.Text(c, definition.Name).FontSize(9).TextColor(d.muted)
+			}
 		})
 		enabled := ui.Switch(c, &draft.Enabled).Label("启用")
 		if enabled.Changed() {
@@ -442,7 +444,10 @@ func serviceActionButton(
 		Label(label).Disabled(disabled)
 	background := d.elevated
 	text := d.secondary
-	if primary {
+	if disabled {
+		background = d.surface
+		text = d.muted
+	} else if primary {
 		background = d.accent
 		text = d.background
 	}
