@@ -8,10 +8,13 @@ import (
 )
 
 const (
-	streamWordFade   = 150 * time.Millisecond
-	streamBurstTime  = 100 * time.Millisecond
-	streamMaxStagger = 30 * time.Millisecond
-	windowAnimTime   = 250 * time.Millisecond
+	streamWordFade     = 150 * time.Millisecond
+	streamBurstTime    = 100 * time.Millisecond
+	streamMaxStagger   = 30 * time.Millisecond
+	activityDotCount   = 4
+	activityDotStagger = 180 * time.Millisecond
+	activityDotPeriod  = 1200 * time.Millisecond
+	activityDotPulse   = 420 * time.Millisecond
 )
 
 type RevealSpan struct {
@@ -24,8 +27,6 @@ type revealPart struct {
 	start time.Time
 }
 
-// StreamingText keeps the provider target and gives each newly arrived word
-// its own fade window. Old words stay visible while later words arrive.
 type StreamingText struct {
 	target string
 	parts  []revealPart
@@ -189,7 +190,6 @@ func isCJKWordRune(r rune) bool {
 		unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
 }
 
-// revealCurve is the cubic fade found in Bob's StreamingTextView.
 func revealCurve(progress float64) float64 {
 	inverse := 1 - progress
 	return progress*progress*progress +
@@ -197,22 +197,19 @@ func revealCurve(progress float64) float64 {
 		0.3*progress*inverse*inverse
 }
 
-// WindowHeightAnimator follows a moving target over the same 250 ms interval
-// Bob uses for its height constraint. Retargeting starts from the current value.
 type WindowHeightAnimator struct {
-	current float64
-	from    float64
-	target  float64
-	started time.Time
+	current  float64
+	velocity float64
+	target   float64
+	last     time.Time
 }
 
 func NewWindowHeightAnimator(height int, now time.Time) *WindowHeightAnimator {
 	value := float64(height)
 	return &WindowHeightAnimator{
 		current: value,
-		from:    value,
 		target:  value,
-		started: now,
+		last:    now,
 	}
 }
 
@@ -222,29 +219,56 @@ func (a *WindowHeightAnimator) Current() float64 {
 
 func (a *WindowHeightAnimator) SetTarget(height int, now time.Time) {
 	value := float64(height)
+	a.Advance(now)
 	if value == a.target {
 		return
 	}
-	a.Advance(now)
-	a.from = a.current
 	a.target = value
-	a.started = now
 }
 
 func (a *WindowHeightAnimator) Advance(now time.Time) {
-	if a.started.IsZero() || a.current == a.target {
+	elapsed := min(now.Sub(a.last).Seconds(), 0.1)
+	a.last = now
+	if elapsed <= 0 || a.current == a.target && absFloat64(a.velocity) < 0.01 {
 		return
 	}
-	progress := float64(now.Sub(a.started)) / float64(windowAnimTime)
-	progress = max(0, min(1, progress))
-	inverse := 1 - progress
-	eased := 1 - inverse*inverse*inverse
-	a.current = a.from + (a.target-a.from)*eased
-	if progress == 1 {
+	const (
+		stiffness = 520.0
+		damping   = 31.0
+		step      = 1.0 / 240.0
+	)
+	for elapsed > 0 {
+		delta := min(elapsed, step)
+		acceleration := (a.target-a.current)*stiffness - a.velocity*damping
+		a.velocity += acceleration * delta
+		a.current += a.velocity * delta
+		elapsed -= delta
+	}
+	if absFloat64(a.target-a.current) < 0.05 && absFloat64(a.velocity) < 0.1 {
 		a.current = a.target
+		a.velocity = 0
 	}
 }
 
 func (a *WindowHeightAnimator) Settled() bool {
 	return a.current == a.target
+}
+
+func activityDotAlpha(now time.Time, index int) float32 {
+	offset := (now.UnixNano() - int64(time.Duration(index)*activityDotStagger)) %
+		int64(activityDotPeriod)
+	if offset < 0 {
+		offset += int64(activityDotPeriod)
+	}
+	progress := min(float64(offset)/float64(activityDotPulse), 1)
+	pulse := 1 - progress
+	eased := 1 - (1-pulse)*(1-pulse)*(1-pulse)
+	return float32(0.2 + 0.8*eased)
+}
+
+func absFloat64(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return value
 }

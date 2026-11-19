@@ -54,6 +54,9 @@ type Model struct {
 	streams     map[string]*StreamingText
 	streamQuery string
 
+	resultsScroll ui.ScrollState
+	resultsFollow bool
+
 	Config                   settings.Config
 	AddingService            bool
 	ServiceCategory          string
@@ -86,6 +89,7 @@ func NewModel() *Model {
 		ThemeChoice:     1,
 		Config:          settings.DefaultConfig(),
 		ServiceCategory: "translate",
+		resultsFollow:   true,
 	}
 }
 
@@ -108,6 +112,8 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 	if task.Ref.QueryID != m.streamQuery {
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
+		m.resultsScroll = ui.ScrollState{}
+		m.resultsFollow = true
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -138,6 +144,8 @@ func (m *Model) ResetTask() {
 	m.Task = nil
 	m.streams = nil
 	m.streamQuery = ""
+	m.resultsScroll = ui.ScrollState{}
+	m.resultsFollow = true
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
@@ -149,8 +157,6 @@ func (m *Model) StreamingActive(now time.Time) bool {
 	return false
 }
 
-// TranslationWindowHeight returns the current animated target for the visible
-// text. It uses the full task when streaming state is absent.
 func (m *Model) TranslationWindowHeight(now time.Time) int {
 	if m.Task == nil || len(m.Task.Results) == 0 {
 		return TranslationHeight
@@ -182,8 +188,6 @@ func (m *Model) RenderScaled(mode Mode, scale float32) *image.RGBA {
 	return tester.Image()
 }
 
-// TranslationWindowHeight returns a bounded native-window height for the
-// visible streaming result cards.
 func TranslationWindowHeight(task *domain.TaskSnapshot) int {
 	if task == nil || len(task.Results) == 0 {
 		return TranslationHeight
@@ -216,22 +220,25 @@ func resultTextAt(result domain.ServiceResult, streams map[string]*StreamingText
 		if text := stream.VisibleText(now); text != "" {
 			return text
 		}
-		return "正在翻译…"
+		return ""
 	}
 	if text := resultStreamTarget(result); text != "" {
 		return text
 	}
-	return "正在翻译…"
+	return ""
 }
 
 func resultText(result domain.ServiceResult) string {
 	if text := resultStreamTarget(result); text != "" {
 		return text
 	}
-	return "正在翻译…"
+	return ""
 }
 
 func estimatedResultCardHeight(text string) int {
+	if text == "" {
+		return 44
+	}
 	const unitsPerLine = 60
 	lines := 0
 	for _, paragraph := range strings.Split(text, "\n") {

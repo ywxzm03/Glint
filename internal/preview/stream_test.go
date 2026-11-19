@@ -1,6 +1,8 @@
 package preview
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,18 +100,86 @@ func TestWindowHeightAnimatorMovesSmoothlyAndRetargets(t *testing.T) {
 	animator.Advance(start.Add(40 * time.Millisecond))
 	first := animator.Current()
 	animator.SetTarget(500, start.Add(50*time.Millisecond))
-	animator.Advance(start.Add(80 * time.Millisecond))
+	animator.Advance(start.Add(64 * time.Millisecond))
 	second := animator.Current()
+	animator.Advance(start.Add(80 * time.Millisecond))
+	third := animator.Current()
 
 	if first <= before || first >= 420 {
 		t.Fatalf("height after first advance = %.1f, want a value between %.1f and 420", first, before)
 	}
-	if second <= first || second >= 500 {
-		t.Fatalf("height after retarget = %.1f, want a value between %.1f and 500", second, first)
+	if second <= first || third < second {
+		t.Fatalf("retargeted height sequence = %.1f, %.1f, %.1f; want continued upward motion", first, second, third)
 	}
 	animator.Advance(start.Add(time.Second))
 	if got := animator.Current(); got < 499.5 {
 		t.Fatalf("settled height = %.1f, want about 500", got)
+	}
+}
+
+func TestActivityDotsPulseInSequence(t *testing.T) {
+	start := time.Unix(6, 0)
+	first := activityDotAlpha(start, 0)
+	second := activityDotAlpha(start, 1)
+	if first <= second {
+		t.Fatalf("first dot alpha = %.2f, second = %.2f; want a sequential pulse", first, second)
+	}
+	if got := activityDotAlpha(start.Add(activityDotStagger), 1); got < second {
+		t.Fatalf("second dot alpha = %.2f after its pulse began, want at least %.2f", got, second)
+	}
+	if got := activityDotAlpha(start.Add(activityDotPeriod), 0); absFloat(got-first) > 0.02 {
+		t.Fatalf("first dot alpha after one period = %.2f, want %.2f", got, first)
+	}
+}
+
+func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Phase:  "translate",
+		Results: []domain.ServiceResult{
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "running"},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	for dot := 0; dot < activityDotCount; dot++ {
+		if _, ok := tester.Find(fmt.Sprintf("translation-activity-zhipu-dot-%d", dot)); !ok {
+			t.Fatalf("activity dot %d is missing", dot)
+		}
+	}
+	if tester.HasText("正在翻译…") {
+		t.Fatal("activity dots should replace the textual loading placeholder")
+	}
+}
+
+func TestTranslationResultsStopFollowingAfterTheUserScrollsUp(t *testing.T) {
+	model := NewModel()
+	longText := strings.Repeat("流式结果会持续增长，并且超过窗口最大高度后可以滚动。", 100)
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Phase:  "translate",
+		Results: []domain.ServiceResult{
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "running", PartialText: longText},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	if model.resultsScroll.MaxY <= 0 {
+		t.Fatal("long result should overflow its scroll viewport")
+	}
+
+	model.resultsScroll.Y = 0
+	tester.Frame()
+	tester.Frame()
+	if model.resultsFollow {
+		t.Fatal("scrolling away from the result end should stop automatic following")
+	}
+	if model.resultsScroll.Y != 0 {
+		t.Fatalf("result scroll Y = %.1f after the user moved up, want 0", model.resultsScroll.Y)
 	}
 }
 

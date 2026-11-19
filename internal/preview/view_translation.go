@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"math"
 	"time"
 
 	"glint/internal/domain"
@@ -10,12 +11,14 @@ import (
 
 var (
 	translationSpring = ui.Animation{
-		Spring: ui.SpringOptions{Duration: 250 * time.Millisecond, Bounce: 0.06},
+		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
 	}
 	translationCardTransition = ui.ElementTransition{
 		Animation: &translationSpring,
 		Size:      true,
 		Position:  true,
+		Enter:     &ui.Motion{Y: 7, Opacity: 0, Scale: 0.985},
+		Exit:      &ui.Motion{Y: 4, Opacity: 0, Scale: 0.99},
 	}
 )
 
@@ -116,27 +119,31 @@ func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.E
 }
 
 func (m *Model) translationResults(c *ui.Context, d design) {
-	ui.Scroll(c).Fill().Children(func() {
+	if m.resultsScroll.MaxY > 0 && m.resultsScroll.Y+8 < m.resultsScroll.MaxY {
+		m.resultsFollow = false
+	}
+	if m.resultsFollow {
+		m.resultsScroll.Y = math.MaxFloat32
+	}
+	ui.Scroll(c).Fill().TrackScroll(&m.resultsScroll).Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {
 				if m.Task.Error != nil && len(m.Task.Results) == 0 {
-					resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false)
+					resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false, false)
 					return
 				}
 				for _, result := range m.Task.Results {
 					text, reveal, streaming := m.resultPresentation(result, c.Now(), d)
-					if text == "" {
-						text = "正在翻译…"
-					}
-					if streaming {
+					pending := text == "" && result.State == "running"
+					if streaming || pending {
 						c.AnimationFrame()
 					}
-					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred)
+					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, pending)
 				}
 				return
 			}
-			resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true)
-			resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false)
+			resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true, false)
+			resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false, false)
 		})
 	})
 }
@@ -167,6 +174,7 @@ func resultCard(
 	text string,
 	reveal []ui.Span,
 	preferred bool,
+	pending bool,
 ) {
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
 		FillWidth().Height(float32(estimatedResultCardHeight(text))).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
@@ -184,12 +192,32 @@ func resultCard(
 			if preferred {
 				ui.Text(c, "首选").FontSize(8).TextColor(d.accent)
 			}
+			if pending {
+				activityDots(c, d, id)
+			}
 		})
+		if pending {
+			return
+		}
 		if len(reveal) > 0 {
 			ui.RichText(c, reveal...).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
 			return
 		}
 		ui.Text(c, text).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
+	})
+}
+
+func activityDots(c *ui.Context, d design, id string) {
+	ui.Row(c).Gap(3).AlignItems(ui.Center).PaddingX(2).Children(func() {
+		for index := 0; index < activityDotCount; index++ {
+			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
+			ui.Box(c).
+				Key(label).
+				Label(label).
+				Size(3, 3).
+				Radius(1.5).
+				Background(d.accent.Alpha(activityDotAlpha(c.Now(), index)))
+		}
 	})
 }
 
