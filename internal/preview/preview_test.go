@@ -530,6 +530,13 @@ func TestServiceEditorUsesUnifiedControlsAndTracksUnsavedChanges(t *testing.T) {
 	if !ok || !saveAccess.Disabled {
 		t.Fatal("save should be disabled before the draft changes")
 	}
+	image := tester.Image()
+	backgroundX := int(save.X + save.W/2)
+	backgroundY := int(save.Y + 5)
+	red, _, _, _ := image.At(backgroundX, backgroundY).RGBA()
+	if red>>8 > 100 {
+		t.Fatal("disabled save button should use a quiet background instead of the accent color")
+	}
 
 	model.ServiceDraft.Name = "DeepL 主服务"
 	tester.Frame()
