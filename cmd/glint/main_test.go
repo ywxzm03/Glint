@@ -214,15 +214,38 @@ func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
 
 func TestAppDeactivationOnlyHidesUnpinnedTranslation(t *testing.T) {
 	window := &fakeTranslationWindow{visible: true}
-	hideUnpinnedTranslation(window, false)
+	hideUnpinnedWindow(window, false)
 	if window.hides != 1 || window.visible {
 		t.Fatalf("unpinned window hide count = %d, visible = %v", window.hides, window.visible)
 	}
 
 	window = &fakeTranslationWindow{visible: true}
-	hideUnpinnedTranslation(window, true)
+	hideUnpinnedWindow(window, true)
 	if window.hides != 0 || !window.visible {
 		t.Fatalf("pinned window hide count = %d, visible = %v", window.hides, window.visible)
+	}
+}
+
+func TestOCRResultWindowOpensOnlyForSuccessfulScreenshotOCR(t *testing.T) {
+	ocr := &domain.OCRResult{
+		Image: domain.Image{PNG: []byte("png"), Width: 320, Height: 200},
+		Text:  "识别结果",
+	}
+	snapshot := &domain.TaskSnapshot{
+		Action: domain.ScreenshotOCR,
+		State:  "succeeded",
+		OCR:    ocr,
+	}
+
+	if !shouldPresentOCRResult("task_done", snapshot) {
+		t.Fatal("successful screenshot OCR should open the result window")
+	}
+	if shouldPresentOCRResult("phase", snapshot) {
+		t.Fatal("the result window should wait for OCR completion")
+	}
+	snapshot.Action = domain.ScreenshotTranslate
+	if shouldPresentOCRResult("task_done", snapshot) {
+		t.Fatal("screenshot translation should keep using the translation window")
 	}
 }
 

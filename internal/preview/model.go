@@ -19,6 +19,8 @@ const (
 	TranslationWidth          = 400
 	TranslationHeight         = 293
 	TranslationMaxHeight      = 560
+	OCRResultWidth            = 860
+	OCRResultHeight           = 480
 	settingsRailWidth         = 184
 	settingsTopPadding        = 34
 	translationTopPadding     = 12
@@ -66,6 +68,9 @@ type Model struct {
 	Pinned      bool
 	OnPinChange func(bool)
 
+	OCRResultPinned      bool
+	OnOCRResultPinChange func(bool)
+
 	OnLayoutResize func()
 
 	streams              map[string]*StreamingText
@@ -79,6 +84,9 @@ type Model struct {
 	resultsScrollActivity  scrollActivity
 	composerScrollActivity scrollActivity
 	resultLayouts          map[string]resultLayout
+	ocrResultImage         *ui.Bitmap
+	ocrResultText          string
+	ocrResultScroll        ui.ScrollState
 
 	Config                   settings.Config
 	ServiceDraft             *domain.ServiceInstance

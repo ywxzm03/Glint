@@ -103,6 +103,7 @@ type OCRRequest struct {
 }
 
 type OCRResult struct {
+	Image  Image      `json:"-"`
 	Text   string     `json:"text"`
 	Blocks []OCRBlock `json:"blocks,omitempty"`
 }

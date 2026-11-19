@@ -102,6 +102,7 @@ func (p *Pipeline) Run(
 	if strings.TrimSpace(result.Text) == "" {
 		return domain.OCRResult{}, &Error{Code: "ocr_no_text", Message: "截图中没有识别到文字"}
 	}
+	result.Image = image
 	return result, nil
 }
 

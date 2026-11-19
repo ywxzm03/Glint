@@ -54,21 +54,27 @@ func (m *Model) TranslationView(c *ui.Context) {
 func (m *Model) translationHeader(c *ui.Context, d design) {
 	ui.Row(c).FillWidth().Height(translationHeaderHeight).Gap(8).AlignItems(ui.Center).
 		DragWindow().Children(func() {
-		label, color, angle := "固定窗口", d.toolbarIcon, float32(0)
-		if m.Pinned {
-			label, color, angle = "取消固定窗口", d.pinActive, -45
-		}
-		pin := toolbarButton(c, d, "固定窗口", func() {
-			ui.Icon(c, iconPin).Size(12, 19.5).TextColor(color).Rotate(angle)
-		}).Label(label).Checked(m.Pinned).Translate(-2, -3.5)
-		if pin.Clicked() {
+		pinButton(c, d, m.Pinned, func() {
 			m.Pinned = !m.Pinned
 			if m.OnPinChange != nil {
 				m.OnPinChange(m.Pinned)
 			}
-		}
+		})
 		ui.Spacer(c)
 	})
+}
+
+func pinButton(c *ui.Context, d design, pinned bool, toggle func()) {
+	label, color, angle := "固定窗口", d.toolbarIcon, float32(0)
+	if pinned {
+		label, color, angle = "取消固定窗口", d.pinActive, -45
+	}
+	pin := toolbarButton(c, d, "固定窗口", func() {
+		ui.Icon(c, iconPin).Size(12, 19.5).TextColor(color).Rotate(angle)
+	}).Label(label).Checked(pinned).Translate(-2, -3.5)
+	if pin.Clicked() {
+		toggle()
+	}
 }
 
 func toolbarButton(c *ui.Context, d design, label string, children func()) ui.Element {

@@ -33,6 +33,9 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 	if result.Text != "Hello\n世界" || !recognized {
 		t.Fatalf("result = %+v recognized=%v", result, recognized)
 	}
+	if string(result.Image.PNG) != "png" || result.Image.Width != 640 || result.Image.Height != 480 {
+		t.Fatalf("result image = %+v", result.Image)
+	}
 	if selected.request.Image.Width != 640 || string(selected.request.Image.PNG) != "png" {
 		t.Fatalf("recognizer request = %+v", selected.request)
 	}

@@ -33,6 +33,7 @@ type appWindow struct {
 	model     *preview.Model
 	settings  *mygo.Window
 	translate *mygo.Window
+	ocrResult *mygo.Window
 	tray      *mygo.Tray
 	profile   string
 	runtime   *runtimeServices
@@ -112,13 +113,18 @@ func main() {
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) {
-		if a.translate == nil || !a.translate.IsVisible() {
+		translateHidden := a.translate == nil || !a.translate.IsVisible()
+		ocrResultHidden := a.ocrResult == nil || !a.ocrResult.IsVisible()
+		if translateHidden && ocrResultHidden {
 			a.showSettings()
 		}
 	})
 	mygo.App.OnDidResignActive(func() {
 		if a.translate != nil {
-			hideUnpinnedTranslation(a.translate, a.model.Pinned)
+			hideUnpinnedWindow(a.translate, a.model.Pinned)
+		}
+		if a.ocrResult != nil {
+			hideUnpinnedWindow(a.ocrResult, a.model.OCRResultPinned)
 		}
 	})
 	mygo.App.OnWindowAllClosed(func() {})
@@ -244,6 +250,36 @@ func (a *appWindow) ready() {
 		e.PreventDefault()
 		a.translate.Hide()
 	})
+
+	a.ocrResult = mygo.NewWindow(mygo.WindowOptions{
+		Title:             "Glint OCR",
+		Width:             preview.OCRResultWidth,
+		Height:            preview.OCRResultHeight,
+		UseContentSize:    true,
+		Hidden:            true,
+		Frameless:         true,
+		Panel:             true,
+		CornerRadius:      14,
+		DisableResize:     true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		BackgroundColor:   "#131416",
+		Content: ui.View(func(c *ui.Context) {
+			if c.Shortcut(0, ui.KeyEscape) {
+				a.ocrResult.Hide()
+			}
+			a.model.OCRResultView(c)
+		}),
+	})
+	a.ocrResult.OnClose(func(e *mygo.CloseEvent) {
+		e.PreventDefault()
+		a.ocrResult.Hide()
+	})
+	a.ocrResult.OnBlur(func() {
+		hideUnpinnedWindow(a.ocrResult, a.model.OCRResultPinned)
+	})
+	a.model.OnOCRResultPinChange = a.ocrResult.SetAlwaysOnTop
 	a.installMenu()
 	a.installTray()
 	a.registerShortcuts()
@@ -473,11 +509,11 @@ func presentTranslation(w translationPresenter, pinned bool) {
 	w.Show()
 }
 
-type hideableTranslationWindow interface {
+type hideableWindow interface {
 	Hide()
 }
 
-func hideUnpinnedTranslation(w hideableTranslationWindow, pinned bool) {
+func hideUnpinnedWindow(w hideableWindow, pinned bool) {
 	if !pinned {
 		w.Hide()
 	}
@@ -521,6 +557,12 @@ func (a *appWindow) startScreenshot(action domain.Action) {
 	}
 	a.settings.Hide()
 	a.translate.Hide()
+	if action == domain.ScreenshotOCR {
+		a.model.ClearOCRResult()
+		if a.ocrResult != nil {
+			a.ocrResult.Hide()
+		}
+	}
 	a.model.ShowDemo = false
 	a.model.ResetTask()
 	a.resetTranslationSize()
@@ -562,6 +604,9 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 		if task.Action != domain.InputTranslate && task.SourceText != "" && (event.Phase == "translate" || event.Kind == "task_done") {
 			a.model.Draft = task.SourceText
 		}
+		if shouldPresentOCRResult(event.Kind, task) {
+			a.showOCRResult(*task.OCR)
+		}
 		a.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
 			if event.Phase == "translate" || event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
@@ -569,6 +614,27 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 			}
 		}
 	})
+}
+
+func shouldPresentOCRResult(kind string, task *domain.TaskSnapshot) bool {
+	return kind == "task_done" &&
+		task.Action == domain.ScreenshotOCR &&
+		task.State == "succeeded" &&
+		task.OCR != nil &&
+		len(task.OCR.Image.PNG) > 0
+}
+
+func (a *appWindow) showOCRResult(result domain.OCRResult) {
+	if a.ocrResult == nil {
+		return
+	}
+	if err := a.model.SetOCRResult(result); err != nil {
+		return
+	}
+	if !a.model.OCRResultPinned && !a.ocrResult.IsVisible() {
+		a.ocrResult.Center()
+	}
+	a.ocrResult.Show()
 }
 
 func (a *appWindow) resetTranslationSize() {
