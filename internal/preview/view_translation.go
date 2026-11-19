@@ -2,6 +2,7 @@ package preview
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"glint/internal/domain"
@@ -77,7 +78,14 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).FillWidth().Lines(4, 9).
 			AutoFocus().FontSize(13).FixedLineHeight(19).
 			TextColor(d.text).Placeholder("输入或粘贴需要翻译的文字").
-			PlaceholderColor(d.muted).Label("原文")
+			PlaceholderColor(d.muted).Label("原文").
+			OnPaste(func(text string) bool {
+				if strings.TrimSpace(text) == "" {
+					return false
+				}
+				m.pendingPaste = text
+				return true
+			})
 		input.OnTextKey(func(key ui.TextKey) bool {
 			if key.Key != ui.KeyEnter || key.Mods != 0 {
 				return false
@@ -93,6 +101,17 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 			}
 			return true
 		})
+		if m.pendingPaste != "" {
+			text := m.pendingPaste
+			m.pendingPaste = ""
+			start, end := input.TextSelection()
+			input.ReplaceText(start, end, text)
+			if m.OnSubmit != nil {
+				m.OnSubmit(m.Draft)
+			} else {
+				m.ShowDemo = true
+			}
+		}
 	})
 	m.observeComposerHeight(composer.Bounds().H, c)
 }

@@ -56,6 +56,7 @@ type Model struct {
 	streamQuery          string
 	composerHeight       float32
 	composerMeasureFrame bool
+	pendingPaste         string
 
 	resultsScroll ui.ScrollState
 	resultsFollow bool

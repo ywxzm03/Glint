@@ -349,6 +349,43 @@ func TestTranslationShiftEnterKeepsComposerOpen(t *testing.T) {
 	}
 }
 
+func TestTranslationPasteInsertsTextAndSubmitsImmediately(t *testing.T) {
+	model := NewModel()
+	var submitted []string
+	model.OnSubmit = func(text string) {
+		submitted = append(submitted, text)
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	tester.SetClipboard("Paste this paragraph")
+	tester.Key(ui.Cmd, ui.KeyV)
+
+	if len(submitted) != 1 || submitted[0] != "Paste this paragraph" {
+		t.Fatalf("submitted = %#v", submitted)
+	}
+	if model.Draft != "Paste this paragraph" {
+		t.Fatalf("draft = %q", model.Draft)
+	}
+}
+
+func TestTranslationWhitespacePasteDoesNotSubmit(t *testing.T) {
+	model := NewModel()
+	submitted := 0
+	model.OnSubmit = func(string) {
+		submitted++
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	tester.SetClipboard(" \n\t ")
+	tester.Key(ui.Cmd, ui.KeyV)
+
+	if submitted != 0 {
+		t.Fatalf("whitespace paste submitted %d translations", submitted)
+	}
+}
+
 func TestTranslationTaskRendersServiceResults(t *testing.T) {
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
