@@ -20,6 +20,7 @@ type design struct {
 	toolbarIcon  ui.Color
 	accent       ui.Color
 	accentQuiet  ui.Color
+	activity     ui.Color
 	success      ui.Color
 }
 
@@ -38,6 +39,7 @@ func darkDesign() design {
 		toolbarIcon:  ui.Hex("#C0C2C5"),
 		accent:       ui.Hex("#9DB6D5"),
 		accentQuiet:  ui.RGBA(157, 182, 213, 0.12),
+		activity:     ui.Hex("#FCBE03"),
 		success:      ui.Hex("#86B49A"),
 	}
 }
@@ -57,6 +59,7 @@ func lightDesign() design {
 		toolbarIcon:  ui.Hex("#555A60"),
 		accent:       ui.Hex("#5F7C95"),
 		accentQuiet:  ui.RGBA(95, 124, 149, 0.12),
+		activity:     ui.Hex("#B87900"),
 		success:      ui.Hex("#4F8062"),
 	}
 }

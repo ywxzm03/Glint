@@ -166,11 +166,11 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 				}
 				for _, result := range m.Task.Results {
 					text, reveal, streaming := m.resultPresentation(result, c.Now(), d)
-					running := result.State == "running"
-					if streaming || running {
+					active := serviceActivityVisible(result.State)
+					if streaming || active {
 						c.AnimationFrame()
 					}
-					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, running)
+					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, active)
 				}
 				return
 			}
@@ -206,7 +206,7 @@ func resultCard(
 	text string,
 	reveal []ui.Span,
 	preferred bool,
-	running bool,
+	active bool,
 ) {
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
 		FillWidth().Height(float32(estimatedResultCardHeight(text))).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
@@ -220,12 +220,12 @@ func resultCard(
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
 			providerMark(c, provider, 19)
 			ui.Text(c, provider).FontSize(10).FontWeight(600).TextColor(d.secondary)
+			if active {
+				activityDots(c, d, id)
+			}
 			ui.Spacer(c)
 			if preferred {
 				ui.Text(c, "首选").FontSize(8).TextColor(d.accent)
-			}
-			if running {
-				activityDots(c, d, id)
 			}
 		})
 		if text == "" {
@@ -239,17 +239,24 @@ func resultCard(
 }
 
 func activityDots(c *ui.Context, d design, id string) {
-	ui.Row(c).Gap(3).AlignItems(ui.Center).PaddingX(2).Children(func() {
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Height(10).Children(func() {
 		for index := 0; index < activityDotCount; index++ {
 			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
+			_, lift, scale := activityDotMotion(c.Now(), index)
 			ui.Box(c).
 				Key(label).
 				Label(label).
-				Size(3, 3).
-				Radius(1.5).
-				Background(d.accent.Alpha(activityDotAlpha(c.Now(), index)))
+				Size(5, 5).
+				Radius(2.5).
+				Background(d.activity.Alpha(activityDotAlpha(c.Now(), index))).
+				Translate(0, lift).
+				Scale(scale, scale)
 		}
 	})
+}
+
+func serviceActivityVisible(state string) bool {
+	return state == "queued" || state == "running" || state == "streaming"
 }
 
 func (m *Model) emptyTranslation(c *ui.Context, d design) {

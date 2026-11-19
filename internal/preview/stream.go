@@ -11,10 +11,10 @@ const (
 	streamWordFade     = 150 * time.Millisecond
 	streamBurstTime    = 100 * time.Millisecond
 	streamMaxStagger   = 30 * time.Millisecond
-	activityDotCount   = 4
-	activityDotStagger = 180 * time.Millisecond
-	activityDotPeriod  = 1200 * time.Millisecond
-	activityDotPulse   = 420 * time.Millisecond
+	activityDotCount   = 2
+	activityDotStagger = 220 * time.Millisecond
+	activityDotPeriod  = 880 * time.Millisecond
+	activityDotPulse   = 520 * time.Millisecond
 )
 
 type RevealSpan struct {
@@ -264,6 +264,13 @@ func activityDotAlpha(now time.Time, index int) float32 {
 	pulse := 1 - progress
 	eased := 1 - (1-pulse)*(1-pulse)*(1-pulse)
 	return float32(0.2 + 0.8*eased)
+}
+
+func activityDotMotion(now time.Time, index int) (pulse, lift, scale float32) {
+	pulse = (activityDotAlpha(now, index) - 0.2) / 0.8
+	lift = -1.4 * pulse
+	scale = 0.82 + 0.24*pulse
+	return pulse, lift, scale
 }
 
 func absFloat64(value float64) float64 {

@@ -118,7 +118,10 @@ func TestWindowHeightAnimatorMovesSmoothlyAndRetargets(t *testing.T) {
 }
 
 func TestActivityDotsPulseInSequence(t *testing.T) {
-	start := time.Unix(6, 0)
+	if activityDotCount != 2 {
+		t.Fatalf("activity dot count = %d, want the two-dot Bob transition", activityDotCount)
+	}
+	start := time.Unix(0, 0)
 	first := activityDotAlpha(start, 0)
 	second := activityDotAlpha(start, 1)
 	if first <= second {
@@ -139,7 +142,7 @@ func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
 		State:  "running",
 		Phase:  "translate",
 		Results: []domain.ServiceResult{
-			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "running"},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
 		},
 	}
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
@@ -155,9 +158,33 @@ func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
 	}
 }
 
+func TestTranslationViewAnimatesQueuedAndStreamingProviders(t *testing.T) {
+	for _, state := range []string{"queued", "streaming"} {
+		t.Run(state, func(t *testing.T) {
+			model := NewModel()
+			model.Task = &domain.TaskSnapshot{
+				Action: domain.InputTranslate,
+				State:  "running",
+				Phase:  "translate",
+				Results: []domain.ServiceResult{
+					{ServiceID: "zhipu", ServiceName: "智谱翻译", State: state, PartialText: "正在返回"},
+				},
+			}
+			tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+			tester.Frame()
+			for dot := 0; dot < activityDotCount; dot++ {
+				if _, ok := tester.Find(fmt.Sprintf("translation-activity-zhipu-dot-%d", dot)); !ok {
+					t.Fatalf("%s activity dot %d is missing", state, dot)
+				}
+			}
+		})
+	}
+}
+
 func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 	model := NewModel()
 	model.SetTask(taskSnapshot("streaming-query", "Translation is still arriving"), time.Unix(8, 0))
+	model.Task.Results[0].State = "streaming"
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
@@ -220,6 +247,76 @@ func TestSetTaskStartsANewStreamGeneration(t *testing.T) {
 	}
 	if len(model.streams) != 1 {
 		t.Fatalf("stream count = %d, want only the current query", len(model.streams))
+	}
+}
+
+func TestConcurrentServiceStreamsKeepIndependentText(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(9, 0)
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef("parallel-query"),
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "streaming", PartialText: "first"},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "streaming", PartialText: "first"},
+		},
+	}, now)
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef("parallel-query"),
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "streaming", PartialText: "first provider"},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "streaming", PartialText: "first provider second"},
+		},
+	}, now.Add(time.Millisecond))
+
+	settled := now.Add(time.Second)
+	if got := model.streams["deepl"].VisibleText(settled); got != "first provider" {
+		t.Fatalf("DeepL stream = %q", got)
+	}
+	if got := model.streams["zhipu"].VisibleText(settled); got != "first provider second" {
+		t.Fatalf("智谱 stream = %q", got)
+	}
+}
+
+func TestResultRowsStayAnchoredWhileConcurrentServicesGrow(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded", Output: &domain.Translation{Text: "Short"}},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	deepl, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("DeepL result is missing")
+	}
+
+	model.Task.Results[0].Output = &domain.Translation{Text: strings.Repeat("Longer output stays below a fixed top edge. ", 12)}
+	model.Task.Results[1] = domain.ServiceResult{
+		ServiceID: "zhipu", ServiceName: "智谱翻译", State: "succeeded",
+		Output: &domain.Translation{Text: strings.Repeat("并行服务各自增长。", 18)},
+	}
+	tester.Frame()
+	updated, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("updated DeepL result is missing")
+	}
+	zhipu, ok := tester.Find("translation-result-zhipu")
+	if !ok {
+		t.Fatal("智谱 result is missing")
+	}
+	if absFloat(updated.Y-deepl.Y) > 0.5 {
+		t.Fatalf("DeepL result moved from y %.1f to %.1f while its content grew", deepl.Y, updated.Y)
+	}
+	if zhipu.Y <= updated.Y {
+		t.Fatalf("智谱 result y = %.1f, want below DeepL y %.1f", zhipu.Y, updated.Y)
 	}
 }
 
