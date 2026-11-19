@@ -34,35 +34,94 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 }
 
-func TestSettingsPageEntersWithAFluidTranslation(t *testing.T) {
+func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	tester.Frame()
-	if _, ok := tester.Find("settings-page-general"); !ok {
-		t.Fatal("current settings page is missing its stable animation identity")
+	selector, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("settings navigation is missing its selection indicator")
+	}
+	general, ok := tester.AccessByRole(ui.RoleButton, "通用")
+	if !ok {
+		t.Fatal("general navigation item is missing")
+	}
+	if absFloat(selector.Y-general.Bounds.Y) > 0.5 || absFloat(selector.H-general.Bounds.H) > 0.5 {
+		t.Fatalf("selection indicator = %+v, general item = %+v", selector, general.Bounds)
 	}
 	if err := tester.Click("服务"); err != nil {
 		t.Fatal(err)
 	}
-	start, ok := tester.Find("settings-page-services")
+	services, ok := tester.AccessByRole(ui.RoleButton, "服务")
 	if !ok {
-		t.Fatal("services page is missing after navigation")
+		t.Fatal("services navigation item is missing")
 	}
-	tester.Advance(90 * time.Millisecond)
-	middle, ok := tester.Find("settings-page-services")
+	tester.Advance(80 * time.Millisecond)
+	middle, ok := tester.Find("settings-nav-selector")
 	if !ok {
-		t.Fatal("services page disappeared while entering")
+		t.Fatal("selection indicator disappeared while moving")
 	}
-	tester.Advance(180 * time.Millisecond)
-	settled, ok := tester.Find("settings-page-services")
+	if middle.Y <= selector.Y || middle.Y >= services.Bounds.Y {
+		t.Fatalf("selection indicator at 80ms = %.1f, start = %.1f, end = %.1f",
+			middle.Y, selector.Y, services.Bounds.Y)
+	}
+	tester.Advance(200 * time.Millisecond)
+	settled, ok := tester.Find("settings-nav-selector")
 	if !ok {
-		t.Fatal("services page did not settle")
+		t.Fatal("selection indicator did not settle")
 	}
-	if middle.Y >= start.Y {
-		t.Fatalf("page Y at 90ms = %.1f, start = %.1f; want upward motion", middle.Y, start.Y)
+	if absFloat(settled.Y-services.Bounds.Y) > 0.5 {
+		t.Fatalf("selection indicator settled at %.1f, services item at %.1f", settled.Y, services.Bounds.Y)
 	}
-	if absFloat(settled.Y-middle.Y) < 0.1 {
-		t.Fatal("page should keep moving between 90ms and the settled frame")
+	if err := tester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	ocr, ok := tester.AccessByRole(ui.RoleButton, "OCR")
+	if !ok {
+		t.Fatal("OCR navigation item is missing")
+	}
+	tester.Advance(80 * time.Millisecond)
+	moving, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("selection indicator disappeared on the next move")
+	}
+	if moving.Y <= settled.Y || moving.Y >= ocr.Bounds.Y {
+		t.Fatalf("selection indicator at 80ms = %.1f, start = %.1f, end = %.1f",
+			moving.Y, settled.Y, ocr.Bounds.Y)
+	}
+}
+
+func TestTranslationComposerUsesTallerInput(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	composer, ok := tester.Find("translation-input-shell")
+	if !ok {
+		t.Fatal("translation composer is missing its stable identity")
+	}
+	if composer.H <= 68 {
+		t.Fatalf("translation composer height = %.1f, want more than 68", composer.H)
+	}
+}
+
+func TestSettingsNavigationSelectionTracksAboutWhenWindowResizes(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight+80)
+	tester.Frame()
+	if err := tester.Click("关于"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(250 * time.Millisecond)
+	selector, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("selection indicator is missing on the about page")
+	}
+	about, ok := tester.AccessByRole(ui.RoleButton, "关于")
+	if !ok {
+		t.Fatal("about navigation item is missing")
+	}
+	if absFloat(selector.Y-about.Bounds.Y) > 0.5 {
+		t.Fatalf("selection indicator settled at %.1f, about item at %.1f", selector.Y, about.Bounds.Y)
 	}
 }
 

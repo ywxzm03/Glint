@@ -23,11 +23,23 @@ var (
 		Enter:     &ui.Motion{Y: 6, Opacity: 0},
 		Exit:      &ui.Motion{Y: -4, Opacity: 0},
 	}
-	settingsNavTransition = ui.ElementTransition{
+	settingsNavSelectorAnimation = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.08},
+	}
+	settingsNavSelectorTransition = ui.ElementTransition{
+		Animation: &settingsNavSelectorAnimation,
+		Position:  true,
+	}
+	settingsNavContentTransition = ui.ElementTransition{
 		Duration: 160 * time.Millisecond,
 		Ease:     ui.EaseOut,
 		Colors:   true,
 	}
+)
+
+const (
+	settingsNavItemHeight = 34
+	settingsNavItemGap    = 2
 )
 
 func (m *Model) SettingsView(c *ui.Context) {
@@ -114,25 +126,32 @@ func (m *Model) settingsRail(c *ui.Context, d design) {
 			ui.Text(c, "Glint").FontSize(14).FontWeight(600).TextColor(d.text)
 		})
 		ui.Box(c).Height(22).Shrink(0)
-		ui.Column(c).Gap(2).Children(func() {
+		ui.Column(c).Grow(1).FillWidth().Gap(settingsNavItemGap).Children(func() {
+			selector := ui.Box(c).Key("settings-nav-selector").Label("settings-nav-selector").
+				Absolute().Left(0).Right(0).Height(settingsNavItemHeight)
+			if m.Section == SectionAbout {
+				selector = selector.Bottom(0)
+			} else {
+				selector = selector.Top(settingsNavSelectorTop(m.Section))
+			}
+			selector.Radius(7).Background(d.surface).IgnoreInput(true).ZIndex(-1).
+				Transition(settingsNavSelectorTransition)
 			m.navItem(c, d, SectionGeneral, "通用", iconGeneral)
 			m.navItem(c, d, SectionServices, "服务", iconServices)
 			m.navItem(c, d, SectionOCR, "OCR", iconOCR)
 			m.navItem(c, d, SectionShortcuts, "快捷键", iconCommand)
+			ui.Spacer(c)
+			m.navItem(c, d, SectionAbout, "关于", iconAbout)
 		})
-		ui.Spacer(c)
-		m.navItem(c, d, SectionAbout, "关于", iconAbout)
 	})
 }
 
 func (m *Model) navItem(c *ui.Context, d design, section Section, label string, icon *ui.SVG) {
 	selected := m.Section == section
 	button := ui.ButtonBase(c.Key(fmt.Sprintf("nav-%d", section))).
-		FillWidth().Height(34).Padding(8, 6).Radius(7).Label(label).
-		Transition(settingsNavTransition)
-	if selected {
-		button = button.Background(d.surface).TextColor(d.text)
-	} else if button.Hovered() {
+		FillWidth().Height(settingsNavItemHeight).Padding(8, 6).Radius(7).Label(label).
+		Transition(settingsNavContentTransition)
+	if !selected && button.Hovered() {
 		button = button.Background(d.surfaceHover).TextColor(d.text)
 	} else {
 		button = button.TextColor(d.muted)
@@ -143,10 +162,10 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 			if selected {
 				color = d.accent
 			}
-			ui.Icon(c, icon).Size(16, 16).TextColor(color).Transition(settingsNavTransition)
+			ui.Icon(c, icon).Size(16, 16).TextColor(color).Transition(settingsNavContentTransition)
 			ui.Text(c, label).FontSize(12).FontWeight(map[bool]int{true: 600, false: 500}[selected]).
 				TextColor(map[bool]ui.Color{true: d.text, false: d.secondary}[selected]).
-				Transition(settingsNavTransition)
+				Transition(settingsNavContentTransition)
 		})
 	})
 	if button.Clicked() {
@@ -154,12 +173,16 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 	}
 }
 
-func settingsSectionScrolls(section Section) bool {
+func settingsNavSelectorTop(section Section) float32 {
 	switch section {
-	case SectionServices, SectionOCR, SectionAbout:
-		return true
+	case SectionServices:
+		return settingsNavItemHeight + settingsNavItemGap
+	case SectionOCR:
+		return 2 * (settingsNavItemHeight + settingsNavItemGap)
+	case SectionShortcuts:
+		return 3 * (settingsNavItemHeight + settingsNavItemGap)
 	default:
-		return false
+		return 0
 	}
 }
 
