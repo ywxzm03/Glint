@@ -34,6 +34,12 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
+func anchorTranslationSurface(window *mygo.Window) {
+	mygo.RunOnMain(func() {
+		darwin.AnchorMetalSurface(window.NativeHandle())
+	})
+}
+
 func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, error) {
 	system, err := darwin.NewSystemWithProfile(profileDir)
 	if err != nil {

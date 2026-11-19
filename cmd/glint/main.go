@@ -44,12 +44,13 @@ type appWindow struct {
 
 	shortcutChords []string
 
-	resizeMu       sync.Mutex
-	resizeAnimator *preview.WindowHeightAnimator
-	resizeRunning  bool
-	resizeStop     chan struct{}
-	resizeHeight   int
-	resizeOrigin   windowResizeOrigin
+	resizeMu          sync.Mutex
+	resizeAnimator    *preview.WindowHeightAnimator
+	resizeRunning     bool
+	resizeStop        chan struct{}
+	resizeHeight      int
+	resizeFrameHeight int
+	resizeOrigin      windowResizeOrigin
 }
 
 type windowResizeOrigin struct {
@@ -212,19 +213,7 @@ func (a *appWindow) ready() {
 		DisableFullScreen: true,
 		AlwaysOnTop:       true,
 		BackgroundColor:   "#131416",
-		Content: ui.View(func(c *ui.Context) {
-			if c.Shortcut(ui.Cmd, ui.KeyComma) {
-				a.translate.Hide()
-				a.showSettings()
-			}
-			if c.Shortcut(0, ui.KeyEscape) {
-				if a.workflow != nil {
-					a.workflow.Cancel()
-				}
-				a.translate.Hide()
-			}
-			a.model.TranslationView(c)
-		}),
+		Content:           ui.View(a.renderTranslation),
 	})
 	a.translate.OnBlur(func() {
 		if !a.model.Pinned {
@@ -245,6 +234,22 @@ func (a *appWindow) ready() {
 		return
 	}
 	a.showSettings()
+}
+
+func (a *appWindow) renderTranslation(c *ui.Context) {
+	_, height := c.Size()
+	a.resizeFrameHeight = int(math.Round(float64(height)))
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		a.translate.Hide()
+		a.showSettings()
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		if a.workflow != nil {
+			a.workflow.Cancel()
+		}
+		a.translate.Hide()
+	}
+	a.model.TranslationView(c)
 }
 
 func (a *appWindow) installMenu() {
@@ -464,6 +469,7 @@ func (a *appWindow) resetTranslationSize() {
 	a.resizeOrigin.Reset()
 	a.resizeMu.Unlock()
 	if a.translate != nil {
+		anchorTranslationSurface(a.translate)
 		a.translate.SetContentSize(preview.TranslationWidth, preview.TranslationHeight)
 	}
 }
@@ -492,9 +498,14 @@ func (a *appWindow) animateTranslationSize(stop <-chan struct{}) {
 			done := false
 			mygo.RunOnMain(func() {
 				a.resizeMu.Lock()
-				defer a.resizeMu.Unlock()
 				if a.resizeStop != stop || a.translate == nil {
+					a.resizeMu.Unlock()
 					done = true
+					return
+				}
+				bounds := a.translate.ContentBounds()
+				if a.resizeFrameHeight > 0 && a.resizeFrameHeight != bounds.Height && a.translate.IsVisible() {
+					a.resizeMu.Unlock()
 					return
 				}
 				if a.resizeAnimator == nil {
@@ -502,21 +513,21 @@ func (a *appWindow) animateTranslationSize(stop <-chan struct{}) {
 				}
 				target := a.model.TranslationWindowHeight(now)
 				a.resizeAnimator.SetTarget(target, now)
-				a.resizeAnimator.Advance(now)
-				height := int(math.Round(a.resizeAnimator.Current()))
-				if height != a.resizeHeight {
+				height := min(preview.TranslationMaxHeight, int(math.Round(a.resizeAnimator.Current())))
+				resizing := height != a.resizeHeight
+				if resizing {
 					a.resizeHeight = height
-					bounds := a.translate.ContentBounds()
-					a.translate.SetContentBounds(a.resizeOrigin.Apply(
-						bounds,
-						preview.TranslationWidth,
-						height,
-					))
+					bounds = a.resizeOrigin.Apply(bounds, preview.TranslationWidth, height)
 				}
 				done = !a.model.StreamingActive(now) && a.resizeAnimator.Settled()
 				if done {
 					a.resizeStop = nil
 					a.resizeRunning = false
+				}
+				a.resizeMu.Unlock()
+				if resizing {
+					anchorTranslationSurface(a.translate)
+					a.translate.SetContentBounds(bounds)
 				}
 			})
 			if done {
