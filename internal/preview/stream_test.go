@@ -243,7 +243,7 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 }
 
 func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
-	if resultChevronSize < 15 {
+	if resultChevronSize < 17 {
 		t.Fatalf("result chevron size = %d, want a larger icon", resultChevronSize)
 	}
 	model := NewModel()
@@ -482,6 +482,72 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	tester.Frame()
 	if resizes <= resizesBeforeExpand {
 		t.Fatal("expand did not request a window resize")
+	}
+}
+
+func TestCollapsingAResultKeepsCardWidthsStable(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: strings.Repeat("Long translated content. ", 40)},
+			},
+			{
+				ServiceID: "zhipu", ServiceName: "智谱翻译", State: "succeeded",
+				Output: &domain.Translation{Text: "Sibling translation"},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+
+	deepl, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("DeepL result is missing")
+	}
+	zhipu, ok := tester.Find("translation-result-zhipu")
+	if !ok {
+		t.Fatal("Zhipu result is missing")
+	}
+	deeplX, deeplWidth := deepl.X, deepl.W
+	zhipuVisible := zhipu.W > 0
+	zhipuX, zhipuWidth, zhipuHeight := zhipu.X, zhipu.W, zhipu.H
+
+	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+		t.Fatal(err)
+	}
+	for elapsed := 20 * time.Millisecond; elapsed <= 320*time.Millisecond; elapsed += 20 * time.Millisecond {
+		tester.Advance(20 * time.Millisecond)
+		tester.Frame()
+
+		deepl, ok = tester.Find("translation-result-deepl")
+		if !ok {
+			t.Fatal("DeepL result disappeared during collapse")
+		}
+		zhipu, ok = tester.Find("translation-result-zhipu")
+		if !ok {
+			t.Fatal("Zhipu result disappeared during collapse")
+		}
+		if absFloat(deepl.W-deeplWidth) > 0.5 {
+			t.Fatalf("collapsing DeepL changed its width from %.1f to %.1f after %s", deeplWidth, deepl.W, elapsed)
+		}
+		if absFloat(deepl.X-deeplX) > 0.5 {
+			t.Fatalf("collapsing DeepL moved its left edge from %.1f to %.1f after %s", deeplX, deepl.X, elapsed)
+		}
+		if zhipuVisible {
+			if absFloat(zhipu.W-zhipuWidth) > 0.5 {
+				t.Fatalf("collapsing DeepL changed the sibling width from %.1f to %.1f after %s", zhipuWidth, zhipu.W, elapsed)
+			}
+			if absFloat(zhipu.X-zhipuX) > 0.5 {
+				t.Fatalf("collapsing DeepL moved the sibling left edge from %.1f to %.1f after %s", zhipuX, zhipu.X, elapsed)
+			}
+			if absFloat(zhipu.H-zhipuHeight) > 0.5 {
+				t.Fatalf("collapsing DeepL changed the sibling height from %.1f to %.1f after %s", zhipuHeight, zhipu.H, elapsed)
+			}
+		}
 	}
 }
 

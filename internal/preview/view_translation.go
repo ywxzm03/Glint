@@ -13,16 +13,12 @@ var (
 	translationSpring = ui.Animation{
 		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
 	}
-	translationCardTransition = ui.ElementTransition{
+	servicePreviewTransition = ui.ElementTransition{
 		Animation: &translationSpring,
-		Size:      true,
+		Height:    true,
 		Position:  true,
 		Enter:     &ui.Motion{Y: 7, Opacity: 0, Scale: 0.985},
 		Exit:      &ui.Motion{Y: 4, Opacity: 0, Scale: 0.99},
-	}
-	translationChevronTransition = ui.ElementTransition{
-		Duration: 150 * time.Millisecond,
-		Ease:     ui.EaseOut,
 	}
 )
 
@@ -211,7 +207,7 @@ func (m *Model) servicePreviewCard(c *ui.Context, d design, service domain.Servi
 		Label("translation-service-preview-"+service.ID).
 		FillWidth().Height(servicePreviewHeight).Shrink(0).PaddingX(10).Gap(8).
 		AlignItems(ui.Center).Radius(9).Background(d.surface).Border(1, d.divider).
-		Transition(translationCardTransition).Children(func() {
+		Transition(servicePreviewTransition).Children(func() {
 		providerMark(c, service.Name, 22)
 		ui.Text(c, service.Name).FontSize(13).FontWeight(560).TextColor(d.text)
 		ui.Spacer(c)
@@ -249,26 +245,25 @@ func (m *Model) resultCard(
 	copyable bool,
 ) {
 	collapsed := m.collapsedResults[id]
+	open := !collapsed
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
 		FillWidth().Shrink(0).Padding(5, 10).Gap(3).Radius(9).Clip().
-		Background(d.surface).Transition(translationCardTransition)
-	if collapsed {
-		card = card.Height(collapsedResultHeight)
-	}
+		Background(d.surface)
 	if preferred {
 		card = card.Border(1, d.accent.Alpha(0.48))
 	} else {
 		card = card.Border(1, d.divider)
 	}
 	card.Children(func() {
-		header := ui.ButtonBase(c.Key("translation-result-toggle-" + id)).
-			Label("translation-result-toggle-" + id).FillWidth().Height(resultHeaderHeight).PaddingX(0).Gap(8).
+		parts := ui.CollapsibleBase(c.Key("translation-result-toggle-"+id), &open)
+		header := parts.Trigger.Label("translation-result-toggle-" + id).
+			FillWidth().Height(resultHeaderHeight).PaddingX(0).Gap(8).
 			AlignItems(ui.Center).Radius(6)
-		if header.Clicked() {
+		if header.Changed() {
 			if m.collapsedResults == nil {
 				m.collapsedResults = make(map[string]bool)
 			}
-			m.collapsedResults[id] = !m.collapsedResults[id]
+			m.collapsedResults[id] = !open
 			if m.OnLayoutResize != nil {
 				m.OnLayoutResize()
 			}
@@ -280,36 +275,35 @@ func (m *Model) resultCard(
 				activityDots(c, d, id)
 			}
 			ui.Spacer(c)
-			rotation := float32(90)
-			if collapsed {
-				rotation = 0
-			}
 			ui.Icon(c, resultChevron).Size(resultChevronSize, resultChevronSize).TextColor(d.secondary).
-				Rotate(rotation).Transition(translationChevronTransition)
+				Rotate(90 * parts.Progress())
 		})
-		if collapsed || text == "" {
-			return
-		} else if len(reveal) > 0 {
-			ui.RichText(c, reveal...).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
-		} else {
-			ui.Text(c, text).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
-		}
-		if !copyable {
+		if text == "" {
 			return
 		}
-		ui.Row(c).FillWidth().Height(resultCopyFooterHeight).AlignItems(ui.Center).Children(func() {
-			button := ui.ButtonBase(c.Key("copy-"+id)).Size(resultCopyFooterHeight, resultCopyFooterHeight).
-				Radius(5).Label("复制 " + provider + " 译文")
-			if button.Hovered() {
-				button = button.Background(d.surfaceHover)
+		parts.Panel(func() {
+			if len(reveal) > 0 {
+				ui.RichText(c, reveal...).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
+			} else {
+				ui.Text(c, text).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
 			}
-			if button.Clicked() {
-				c.Services().WriteClipboard(text)
+			if !copyable {
+				return
 			}
-			button.Children(func() {
-				ui.Icon(c, iconCopy).Size(14, 14).TextColor(d.secondary)
+			ui.Row(c).FillWidth().Height(resultCopyFooterHeight).AlignItems(ui.Center).Children(func() {
+				button := ui.ButtonBase(c.Key("copy-"+id)).Size(resultCopyFooterHeight, resultCopyFooterHeight).
+					Radius(5).Label("复制 " + provider + " 译文")
+				if button.Hovered() {
+					button = button.Background(d.surfaceHover)
+				}
+				if button.Clicked() {
+					c.Services().WriteClipboard(text)
+				}
+				button.Children(func() {
+					ui.Icon(c, iconCopy).Size(14, 14).TextColor(d.secondary)
+				})
+				ui.Spacer(c)
 			})
-			ui.Spacer(c)
 		})
 	})
 	m.observeResultHeight(id, card.Bounds().H, c)

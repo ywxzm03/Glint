@@ -25,7 +25,7 @@ const (
 	resultHeaderHeight     = 26
 	collapsedResultHeight  = 42
 	resultChromeHeight     = 176
-	resultChevronSize      = 15
+	resultChevronSize      = 17
 	resultCopyFooterHeight = 22
 	servicePreviewHeight   = 42
 )
@@ -176,12 +176,12 @@ func (m *Model) TranslationWindowHeight(now time.Time) int {
 			if index > 0 {
 				resultHeight += 6
 			}
-			if m.collapsedResults[result.ServiceID] {
-				resultHeight += collapsedResultHeight
-				continue
-			}
 			if measured := m.resultHeights[result.ServiceID]; measured > 0 {
 				resultHeight += int(math.Ceil(float64(measured)))
+				continue
+			}
+			if m.collapsedResults[result.ServiceID] {
+				resultHeight += collapsedResultHeight
 				continue
 			}
 			estimated := estimatedResultCardHeight(resultTextAt(result, m.streams, now))
