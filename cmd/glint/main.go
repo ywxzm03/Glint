@@ -42,7 +42,16 @@ type appWindow struct {
 	configMu sync.RWMutex
 	config   settings.Config
 
-	shortcutChords []string
+	shortcutChords  []string
+	shortcutCapture bool
+	menuInput       *mygo.MenuItem
+	menuSelection   *mygo.MenuItem
+	menuScreenshot  *mygo.MenuItem
+	menuOCR         *mygo.MenuItem
+	trayInput       *mygo.MenuItem
+	traySelection   *mygo.MenuItem
+	trayScreenshot  *mygo.MenuItem
+	trayOCR         *mygo.MenuItem
 
 	resizeMu          sync.Mutex
 	resizeAnimator    *preview.WindowHeightAnimator
@@ -184,6 +193,8 @@ func (a *appWindow) ready() {
 	a.model.OnDeleteService = a.deleteService
 	a.model.OnLoadServiceSecrets = a.loadServiceSecrets
 	a.model.OnValidateService = a.startServiceValidation
+	a.model.OnShortcutCapture = a.setShortcutCapture
+	a.model.OnShortcutCaptureReady = a.scheduleShortcutCommit
 
 	a.settings = mygo.NewWindow(mygo.WindowOptions{
 		Title:                "Glint",
@@ -262,13 +273,37 @@ func (a *appWindow) renderTranslation(c *ui.Context) {
 }
 
 func (a *appWindow) installMenu() {
+	input := &mygo.MenuItem{
+		Label:       "输入翻译",
+		Accelerator: a.currentConfig().Hotkeys.Input,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() },
+	}
+	selection := &mygo.MenuItem{
+		Label:       "划词翻译",
+		Accelerator: a.currentConfig().Hotkeys.Selection,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() },
+	}
+	screenshot := &mygo.MenuItem{
+		Label:       "截图翻译",
+		Accelerator: a.currentConfig().Hotkeys.Screenshot,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() },
+	}
+	ocr := &mygo.MenuItem{
+		Label:       "截图 OCR",
+		Accelerator: a.currentConfig().Hotkeys.OCR,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() },
+	}
+	a.menuInput = input
+	a.menuSelection = selection
+	a.menuScreenshot = screenshot
+	a.menuOCR = ocr
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Glint", Submenu: []*mygo.MenuItem{
 			{Label: "设置…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.showSettings() }},
-			{Label: "输入翻译", Accelerator: "Alt+A", Click: func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() }},
-			{Label: "划词翻译", Accelerator: "Alt+D", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() }},
-			{Label: "截图翻译", Accelerator: "Alt+S", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() }},
-			{Label: "截图 OCR", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() }},
+			input,
+			selection,
+			screenshot,
+			ocr,
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},
@@ -278,6 +313,30 @@ func (a *appWindow) installMenu() {
 }
 
 func (a *appWindow) installTray() {
+	input := &mygo.MenuItem{
+		Label:       "输入翻译",
+		Accelerator: a.currentConfig().Hotkeys.Input,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() },
+	}
+	selection := &mygo.MenuItem{
+		Label:       "划词翻译",
+		Accelerator: a.currentConfig().Hotkeys.Selection,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() },
+	}
+	screenshot := &mygo.MenuItem{
+		Label:       "截图翻译",
+		Accelerator: a.currentConfig().Hotkeys.Screenshot,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() },
+	}
+	ocr := &mygo.MenuItem{
+		Label:       "截图 OCR",
+		Accelerator: a.currentConfig().Hotkeys.OCR,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() },
+	}
+	a.trayInput = input
+	a.traySelection = selection
+	a.trayScreenshot = screenshot
+	a.trayOCR = ocr
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:             "glint",
 		Icon:           trayIcon(),
@@ -285,10 +344,10 @@ func (a *appWindow) installTray() {
 		ToolTip:        "Glint",
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showSettings() }},
-			{Label: "输入翻译", Accelerator: "Alt+A", Click: func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() }},
-			{Label: "划词翻译", Accelerator: "Alt+D", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() }},
-			{Label: "截图翻译", Accelerator: "Alt+S", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() }},
-			{Label: "截图 OCR", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() }},
+			input,
+			selection,
+			screenshot,
+			ocr,
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}),
@@ -301,7 +360,7 @@ func (a *appWindow) installTray() {
 }
 
 func (a *appWindow) registerShortcuts() {
-	if a.workflow == nil {
+	if a.workflow == nil || a.shortcutCapture {
 		return
 	}
 	cfg := a.currentConfig()
@@ -329,11 +388,56 @@ func (a *appWindow) registerShortcuts() {
 }
 
 func (a *appWindow) reloadShortcuts() {
+	a.unregisterShortcuts()
+	a.registerShortcuts()
+}
+
+func (a *appWindow) unregisterShortcuts() {
 	for _, chord := range a.shortcutChords {
 		mygo.GlobalShortcut.Unregister(chord)
 	}
 	a.shortcutChords = nil
-	a.registerShortcuts()
+}
+
+func (a *appWindow) setShortcutCapture(active bool) {
+	a.shortcutCapture = active
+	if active {
+		a.unregisterShortcuts()
+		return
+	}
+	a.reloadShortcuts()
+}
+
+func (a *appWindow) scheduleShortcutCommit(readyAt time.Time) {
+	delay := time.Until(readyAt)
+	if delay < 0 {
+		delay = 0
+	}
+	time.AfterFunc(delay, func() {
+		a.settings.Update(func() {
+			a.model.FinishShortcutCaptureIfReady(time.Now())
+		})
+	})
+}
+
+func (a *appWindow) refreshShortcutLabels(hotkeys settings.Hotkeys) {
+	for _, item := range []struct {
+		menu *mygo.MenuItem
+		tray *mygo.MenuItem
+		key  string
+	}{
+		{a.menuInput, a.trayInput, hotkeys.Input},
+		{a.menuSelection, a.traySelection, hotkeys.Selection},
+		{a.menuScreenshot, a.trayScreenshot, hotkeys.Screenshot},
+		{a.menuOCR, a.trayOCR, hotkeys.OCR},
+	} {
+		if item.menu != nil {
+			item.menu.SetAccelerator(item.key)
+		}
+		if item.tray != nil {
+			item.tray.SetAccelerator(item.key)
+		}
+	}
 }
 
 func (a *appWindow) showSettings() {
@@ -606,7 +710,10 @@ func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error
 	}
 	a.setConfig(saved)
 	if previous.Hotkeys != saved.Hotkeys {
-		a.reloadShortcuts()
+		a.refreshShortcutLabels(saved.Hotkeys)
+		if !a.shortcutCapture {
+			a.reloadShortcuts()
+		}
 	}
 	return saved, nil
 }

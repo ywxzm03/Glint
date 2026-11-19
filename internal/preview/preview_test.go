@@ -154,6 +154,71 @@ func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	}
 }
 
+func TestThemeSelectionSlidesAndResizes(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	selector, ok := tester.Find("theme-selector")
+	if !ok {
+		t.Fatal("theme selector is missing its selection indicator")
+	}
+	dark, ok := tester.AccessByRole(ui.RoleButton, "深色")
+	if !ok {
+		t.Fatal("dark theme option is missing")
+	}
+	if absFloat(selector.X-dark.Bounds.X) > 0.5 || absFloat(selector.W-dark.Bounds.W) > 0.5 {
+		t.Fatalf("theme selector = %+v, dark option = %+v", selector, dark.Bounds)
+	}
+	system, ok := tester.AccessByRole(ui.RoleButton, "跟随系统")
+	if !ok {
+		t.Fatal("system theme option is missing")
+	}
+	if err := tester.Click("跟随系统"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(80 * time.Millisecond)
+	middle, ok := tester.Find("theme-selector")
+	if !ok {
+		t.Fatal("theme selector disappeared while moving")
+	}
+	if middle.X <= selector.X || middle.X >= system.Bounds.X {
+		t.Fatalf("theme selector at 80ms = %.1f, start = %.1f, end = %.1f",
+			middle.X, selector.X, system.Bounds.X)
+	}
+	tester.Advance(200 * time.Millisecond)
+	settled, ok := tester.Find("theme-selector")
+	if !ok {
+		t.Fatal("theme selector did not settle")
+	}
+	if absFloat(settled.X-system.Bounds.X) > 0.5 || absFloat(settled.W-system.Bounds.W) > 0.5 {
+		t.Fatalf("theme selector settled at %+v, system option = %+v", settled, system.Bounds)
+	}
+}
+
+func TestSettingsHeadingsShareContentOrigin(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	general, ok := tester.AccessByRole(ui.RoleHeading, "通用")
+	if !ok {
+		t.Fatal("general heading is missing")
+	}
+	for _, section := range []string{"服务", "OCR"} {
+		if err := tester.Click(section); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(260 * time.Millisecond)
+		heading, ok := tester.AccessByRole(ui.RoleHeading, section)
+		if !ok {
+			t.Fatalf("%s heading is missing", section)
+		}
+		if absFloat(heading.Bounds.X-general.Bounds.X) > 0.5 ||
+			absFloat(heading.Bounds.Y-general.Bounds.Y) > 0.5 {
+			t.Fatalf("%s heading = %+v, general heading = %+v", section, heading.Bounds, general.Bounds)
+		}
+	}
+}
+
 func TestTranslationComposerUsesTallerInput(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)

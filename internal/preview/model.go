@@ -95,12 +95,18 @@ type Model struct {
 	OnDeleteService          func(string) (settings.Config, error)
 	OnLoadServiceSecrets     func(domain.ServiceInstance) (map[string]string, error)
 	OnValidateService        func(domain.ServiceInstance, map[string]string, int)
+	OnShortcutCapture        func(bool)
+	OnShortcutCaptureReady   func(time.Time)
 
 	addingService          bool
 	serviceValidationToken int
 	serviceBaseline        domain.ServiceInstance
 	secretBaseline         map[string]string
 	servicePersisted       bool
+	shortcutCapture        shortcutTarget
+	shortcutCandidate      string
+	shortcutReadyAt        time.Time
+	shortcutError          string
 }
 
 type resultLayout struct {

@@ -2,7 +2,6 @@ package preview
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -33,12 +32,26 @@ var (
 		Ease:     ui.EaseOut,
 		Colors:   true,
 	}
+	themeSelectorAnimation = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.06},
+	}
+	themeSelectorTransition = ui.ElementTransition{
+		Animation: &themeSelectorAnimation,
+		Position:  true,
+		Size:      true,
+	}
 )
 
 const (
 	settingsNavItemHeight = 34
 	settingsNavItemGap    = 2
+	themeSelectorPadding  = 2
+	themeSelectorGap      = 2
+	themeSelectorHeight   = 27
+	themeOptionHeight     = 21
 )
+
+var themeOptionWidths = [...]float32{42, 42, 64}
 
 func (m *Model) SettingsView(c *ui.Context) {
 	theme, d := m.theme()
@@ -95,18 +108,14 @@ func (m *Model) settingsPageScrolls() bool {
 }
 
 func (m *Model) settingsContent(c *ui.Context, d design) {
-	if m.Section == SectionServices {
-		ui.Column(c).Fill().Padding(16, 18, 16, 16).Children(func() {
-			m.servicesPage(c, d)
-		})
-		return
-	}
 	ui.Column(c).Fill().Padding(30, 30, 26, 30).Gap(14).Children(func() {
 		switch m.Section {
 		case SectionOCR:
 			m.ocrPage(c, d)
 		case SectionAbout:
 			m.aboutPage(c, d)
+		case SectionServices:
+			m.servicesPage(c, d)
 		default:
 			m.generalPage(c, d)
 		}
@@ -207,9 +216,9 @@ func (m *Model) generalPage(c *ui.Context, d design) {
 
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "快捷键")
-		m.shortcutRow(c, d, "划词翻译", "翻译当前选中的文字", "⌥", keyName(m.Config.Hotkeys.Selection))
-		m.shortcutRow(c, d, "截图翻译", "框选屏幕区域并翻译", "⌥", keyName(m.Config.Hotkeys.Screenshot))
-		m.shortcutRow(c, d, "输入翻译", "打开输入翻译窗口", "⌥", keyName(m.Config.Hotkeys.Input))
+		m.shortcutRow(c, d, shortcutSelection, "划词翻译", "翻译当前选中的文字", m.Config.Hotkeys.Selection)
+		m.shortcutRow(c, d, shortcutScreenshot, "截图翻译", "框选屏幕区域并翻译", m.Config.Hotkeys.Screenshot)
+		m.shortcutRow(c, d, shortcutInput, "输入翻译", "打开输入翻译窗口", m.Config.Hotkeys.Input)
 	})
 
 	ui.Divider(c).Background(d.divider)
@@ -236,7 +245,7 @@ func (m *Model) ocrPage(c *ui.Context, d design) {
 	m.pageHeader(c, d, "OCR")
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "截图识别")
-		m.hotkeyInputRow(c, d, "全局快捷键", &m.Config.Hotkeys.OCR)
+		m.shortcutRow(c, d, shortcutOCR, "快捷键", "按下后框选屏幕区域识别文字", m.Config.Hotkeys.OCR)
 	})
 	ui.Divider(c).Background(d.divider)
 	ui.Column(c).Gap(2).Children(func() {
@@ -261,21 +270,60 @@ func (m *Model) aboutPage(c *ui.Context, d design) {
 	})
 }
 
-func (m *Model) shortcutRow(c *ui.Context, d design, name, detail, modifier, key string) {
+func (m *Model) shortcutRow(
+	c *ui.Context,
+	d design,
+	target shortcutTarget,
+	name string,
+	detail string,
+	chord string,
+) {
 	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
 			ui.Text(c, name).FontSize(12).FontWeight(520).TextColor(d.text)
 			ui.Text(c, detail).FontSize(10).TextColor(d.muted)
 		})
-		keycap(c, d, modifier+" "+key)
+		label := shortcutDisplay(chord)
+		recording := m.shortcutCapture == target
+		if recording {
+			label = "请按快捷键"
+		}
+		button := ui.ButtonBase(c).Key("shortcut-capture-"+shortcutTargetName(target)).
+			Label("设置"+name+"快捷键").
+			MinWidth(76).Height(24).PaddingX(7).Radius(6).
+			Background(d.surface).Border(1, map[bool]ui.Color{true: d.accent, false: d.border}[recording]).
+			HandleInput(func(event ui.InputEvent) bool {
+				return m.CaptureShortcut(event)
+			})
+		if button.Hovered() {
+			button.Background(d.surfaceHover)
+		}
+		button.Children(func() {
+			ui.Text(c, label).FontSize(10).FontWeight(600).
+				TextColor(map[bool]ui.Color{true: d.text, false: d.secondary}[recording])
+		})
+		if button.Clicked() && !recording {
+			m.beginShortcutCapture(target)
+		}
 	})
+	if m.shortcutCapture == target && m.shortcutError != "" {
+		ui.Text(c, m.shortcutError).FillWidth().FontSize(10).TextColor(d.accent)
+	}
 }
 
-func keycap(c *ui.Context, d design, label string) {
-	ui.Box(c).MinWidth(25).Height(24).PaddingX(7).Center().Background(d.surface).
-		Border(1, d.border).Radius(6).Children(func() {
-		ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(d.secondary)
-	})
+func shortcutTargetName(target shortcutTarget) string {
+	switch target {
+	case shortcutSelection:
+		return "selection"
+	case shortcutScreenshot:
+		return "screenshot"
+	case shortcutInput:
+		return "input"
+	case shortcutOCR:
+		return "ocr"
+	default:
+		return "none"
+	}
 }
 
 func (m *Model) configToggleRow(c *ui.Context, d design, name, detail string, on *bool) {
@@ -321,20 +369,33 @@ func (m *Model) themeSelector(c *ui.Context, d design) {
 	case "system":
 		selected = 2
 	}
-	group := ui.Row(c).Height(27).Padding(2).Gap(2).Radius(7).
+	groupWidth := float32(2*themeSelectorPadding + 2*themeSelectorGap)
+	for _, width := range themeOptionWidths {
+		groupWidth += width
+	}
+	group := ui.Row(c).Height(themeSelectorHeight).Width(groupWidth).
+		Padding(themeSelectorPadding).Gap(themeSelectorGap).Radius(7).
 		Background(d.rail).Border(1, d.divider)
 	group.Children(func() {
+		ui.Box(c).Key("theme-selector").Label("theme-selector").
+			Absolute().
+			Left(themeSelectorOffset(selected)).
+			Top(themeSelectorPadding).
+			Width(themeOptionWidths[selected]).
+			Height(themeOptionHeight).
+			Radius(5).
+			Background(d.elevated).
+			IgnoreInput(true).
+			ZIndex(-1).
+			Transition(themeSelectorTransition)
 		for i, label := range labels {
 			active := selected == i
-			button := ui.ButtonBase(c.Key(fmt.Sprintf("theme-%d", i))).Height(21).
-				PaddingX(8).Radius(5).Label(label)
-			if active {
-				button = button.Background(d.elevated).TextColor(d.text)
-			} else {
-				button = button.TextColor(d.muted)
-			}
+			button := ui.ButtonBase(c.Key(fmt.Sprintf("theme-%d", i))).
+				Width(themeOptionWidths[i]).Height(themeOptionHeight).
+				Radius(5).Label(label)
 			button.Children(func() {
-				ui.Text(c, label).FontSize(9).TextColor(map[bool]ui.Color{true: d.text, false: d.muted}[active])
+				ui.Text(c, label).FontSize(11).FontWeight(map[bool]int{true: 540, false: 500}[active]).
+					TextColor(map[bool]ui.Color{true: d.text, false: d.muted}[active])
 			})
 			if button.Clicked() {
 				m.Config.Theme = []string{"light", "dark", "system"}[i]
@@ -345,20 +406,10 @@ func (m *Model) themeSelector(c *ui.Context, d design) {
 	})
 }
 
-func (m *Model) hotkeyInputRow(c *ui.Context, d design, name string, value *string) {
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, name).Grow(1).FontSize(12).TextColor(d.text)
-		input := ui.TextInput(c, value).Width(145).Height(27).Label(name)
-		if input.Changed() {
-			m.savePreferences()
-		}
-	})
-}
-
-func keyName(chord string) string {
-	parts := strings.Split(chord, "+")
-	if len(parts) == 0 {
-		return ""
+func themeSelectorOffset(index int) float32 {
+	offset := float32(themeSelectorPadding)
+	for i := 0; i < index; i++ {
+		offset += themeOptionWidths[i] + themeSelectorGap
 	}
-	return strings.ToUpper(parts[len(parts)-1])
+	return offset
 }
