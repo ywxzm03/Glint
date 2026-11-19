@@ -360,6 +360,7 @@ func (a *appWindow) openInputTranslation() {
 	a.model.ResetTask()
 	a.showTranslation()
 	a.begin(domain.Intent{Action: domain.InputTranslate})
+	a.startTranslationResizeAnimation()
 }
 
 func (a *appWindow) openSelectionTranslation() {

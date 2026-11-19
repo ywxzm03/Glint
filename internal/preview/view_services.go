@@ -73,6 +73,17 @@ func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
 	return services
 }
 
+func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
+	var services []domain.ServiceInstance
+	for _, service := range m.Config.Services {
+		definition, ok := catalog.Definition(service.ProviderID)
+		if ok && definition.Category == "translate" && service.Enabled {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
 func (m *Model) providerRow(c *ui.Context, d design, service domain.ServiceInstance) {
 	row := ui.Row(c).FillWidth().Height(46).Padding(6, 10).Gap(10).
 		AlignItems(ui.Center).Radius(7).Label(service.Name)

@@ -304,6 +304,113 @@ func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
 	}
 }
 
+func TestExpandedResultCardContainsItsEntireText(t *testing.T) {
+	model := NewModel()
+	text := strings.Repeat("美丽的日落渐渐沉入地平线，天空染上柔和的金色。远处海面泛着微光，世界变得安静而温暖。", 12)
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: text},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	tester.Frame()
+
+	card, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("result card is missing")
+	}
+	content, ok := tester.Find(text)
+	if !ok {
+		t.Fatal("result text is missing")
+	}
+	if content.Y+content.H > card.Y+card.H {
+		t.Fatalf("result text bottom = %.1f, card bottom = %.1f; text overflows into the next provider",
+			content.Y+content.H, card.Y+card.H)
+	}
+}
+
+func TestFinishedResultCopiesFromItsFooter(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: "Finished translation"},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.SetClipboard("before")
+	tester.Frame()
+	if err := tester.Click("复制 DeepL 译文"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.Clipboard(); got != "Finished translation" {
+		t.Fatalf("clipboard = %q, want finished translation", got)
+	}
+	if tester.HasText("已复制") {
+		t.Fatal("copying should not add a toast that can disturb the translation panel")
+	}
+}
+
+func TestStreamingResultHasNoCopyAction(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "streaming", PartialText: "Still arriving"},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	if _, ok := tester.Find("复制 DeepL 译文"); ok {
+		t.Fatal("streaming result should not offer copy before completion")
+	}
+}
+
+func TestTranslationViewPreviewsEnabledServicesBeforeQuery(t *testing.T) {
+	model := NewModel()
+	model.Config.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: true},
+		{ID: "disabled", ProviderID: "deepl", Name: "停用服务", Enabled: false},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	tester.Frame()
+
+	last, ok := tester.Find("translation-service-preview-zhipu")
+	if !ok {
+		t.Fatal("enabled service preview is missing")
+	}
+	if tester.HasText("停用服务") {
+		t.Fatal("disabled translation service should not appear in the initial preview")
+	}
+	height := model.TranslationWindowHeight(tester.Now())
+	if absFloat(float32(height)-(last.Y+last.H)) > 12.5 {
+		t.Fatalf("translation window height = %d, last service bottom = %.1f; want only the normal bottom inset",
+			height, last.Y+last.H)
+	}
+}
+
+func TestTranslationComposerHasNoPlaceholder(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	if tester.HasText("输入或粘贴需要翻译的文字") {
+		t.Fatal("translation composer should not render placeholder text")
+	}
+}
+
 func TestFirstResultHeaderStaysFixedWhenTranslationWindowGrows(t *testing.T) {
 	model := NewModel()
 	text := "Short response"
@@ -352,6 +459,7 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	expandedHeight := model.TranslationWindowHeight(tester.Now())
+	resizesBeforeCollapse := resizes
 
 	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
 		t.Fatal(err)
@@ -362,17 +470,18 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	if collapsedHeight >= expandedHeight {
 		t.Fatalf("collapsed window height = %d, expanded = %d; want a shorter window", collapsedHeight, expandedHeight)
 	}
-	if resizes != 1 {
-		t.Fatalf("collapse requested %d window resizes, want 1", resizes)
+	if resizes <= resizesBeforeCollapse {
+		t.Fatal("collapse did not request a window resize")
 	}
+	resizesBeforeExpand := resizes
 
 	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Advance(400 * time.Millisecond)
 	tester.Frame()
-	if resizes != 2 {
-		t.Fatalf("expand requested %d total window resizes, want 2", resizes)
+	if resizes <= resizesBeforeExpand {
+		t.Fatal("expand did not request a window resize")
 	}
 }
 

@@ -14,18 +14,20 @@ import (
 )
 
 const (
-	SettingsWidth         = 680
-	SettingsHeight        = 480
-	TranslationWidth      = 400
-	TranslationHeight     = 293
-	TranslationMaxHeight  = 560
-	settingsRailWidth     = 184
-	settingsTopPadding    = 34
-	composerBaseHeight    = 96
-	resultHeaderHeight    = 26
-	collapsedResultHeight = 42
-	resultChromeHeight    = 176
-	resultChevronSize     = 15
+	SettingsWidth          = 680
+	SettingsHeight         = 480
+	TranslationWidth       = 400
+	TranslationHeight      = 293
+	TranslationMaxHeight   = 560
+	settingsRailWidth      = 184
+	settingsTopPadding     = 34
+	composerBaseHeight     = 96
+	resultHeaderHeight     = 26
+	collapsedResultHeight  = 42
+	resultChromeHeight     = 176
+	resultChevronSize      = 15
+	resultCopyFooterHeight = 22
+	servicePreviewHeight   = 42
 )
 
 type Mode uint8
@@ -65,6 +67,7 @@ type Model struct {
 	resultsScrollActivity  scrollActivity
 	composerScrollActivity scrollActivity
 	collapsedResults       map[string]bool
+	resultHeights          map[string]float32
 
 	Config                   settings.Config
 	AddingService            bool
@@ -120,6 +123,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		m.streamQuery = task.Ref.QueryID
 		m.resultsScroll = ui.ScrollState{}
 		m.collapsedResults = make(map[string]bool)
+		m.resultHeights = make(map[string]float32)
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -152,6 +156,7 @@ func (m *Model) ResetTask() {
 	m.streamQuery = ""
 	m.resultsScroll = ui.ScrollState{}
 	m.collapsedResults = nil
+	m.resultHeights = nil
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
@@ -175,8 +180,20 @@ func (m *Model) TranslationWindowHeight(now time.Time) int {
 				resultHeight += collapsedResultHeight
 				continue
 			}
-			resultHeight += estimatedResultCardHeight(resultTextAt(result, m.streams, now))
+			if measured := m.resultHeights[result.ServiceID]; measured > 0 {
+				resultHeight += int(math.Ceil(float64(measured)))
+				continue
+			}
+			estimated := estimatedResultCardHeight(resultTextAt(result, m.streams, now))
+			if result.State == "succeeded" && result.Output != nil && resultTextAt(result, m.streams, now) != "" {
+				estimated += resultCopyFooterHeight + 3
+			}
+			resultHeight += estimated
 		}
+		return min(resultChromeHeight+composerExtra+resultHeight, TranslationMaxHeight)
+	}
+	if services := m.enabledTranslationServices(); len(services) > 0 {
+		resultHeight := 8 + len(services)*servicePreviewHeight + max(0, len(services)-1)*6
 		return min(resultChromeHeight+composerExtra+resultHeight, TranslationMaxHeight)
 	}
 	return min(TranslationHeight+composerExtra, TranslationMaxHeight)
@@ -197,6 +214,23 @@ func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
 	hadHeight := m.composerHeight > 0
 	m.composerHeight = height
 	if hadHeight && m.OnLayoutResize != nil {
+		m.OnLayoutResize()
+	}
+}
+
+func (m *Model) observeResultHeight(id string, height float32, c *ui.Context) {
+	if height <= 0 {
+		c.AnimationFrame()
+		return
+	}
+	if m.resultHeights == nil {
+		m.resultHeights = make(map[string]float32)
+	}
+	if absFloat64(float64(m.resultHeights[id]-height)) < 0.5 {
+		return
+	}
+	m.resultHeights[id] = height
+	if m.OnLayoutResize != nil {
 		m.OnLayoutResize()
 	}
 }
