@@ -34,7 +34,7 @@ func (m *Model) TranslationView(c *ui.Context) {
 	c.SetTheme(theme)
 	c.Root().Background(d.background)
 
-	ui.Column(c).Fill().Padding(12, 12, 10, 12).Children(func() {
+	ui.Column(c).Fill().Padding(translationTopPadding, 12, translationBottomPadding, 12).Children(func() {
 		m.translationHeader(c, d)
 		m.translationComposer(c, d)
 		m.languageBar(c, d)
@@ -50,7 +50,7 @@ func (m *Model) TranslationView(c *ui.Context) {
 }
 
 func (m *Model) translationHeader(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(24).Gap(8).AlignItems(ui.Center).
+	ui.Row(c).FillWidth().Height(translationHeaderHeight).Gap(8).AlignItems(ui.Center).
 		DragWindow().Children(func() {
 		pin := toolbarButtonSized(c, d, "固定窗口", iconPin, m.Pinned, 12, 19.5).
 			TextColor(d.toolbarIcon).Translate(-2, -3.5)
@@ -82,7 +82,7 @@ func toolbarButtonSized(c *ui.Context, d design, label string, icon *ui.SVG, sel
 
 func (m *Model) translationComposer(c *ui.Context, d design) {
 	composer := ui.Column(c).Key("translation-input-shell").Label("translation-input-shell").
-		FillWidth().Shrink(0).MarginY(1).Padding(9).
+		FillWidth().Shrink(0).MarginY(composerMarginY).Padding(9).
 		Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
 		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).FillWidth().Lines(4, 9).
 			AutoFocus().FontSize(13).FixedLineHeight(19).
@@ -131,7 +131,7 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 }
 
 func (m *Model) languageBar(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(34).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(translationLanguageHeight).Gap(6).AlignItems(ui.Center).Children(func() {
 		languageButton(c, d, "自动检测", "源语言")
 		swap := toolbarButton(c, d, "交换语言", iconSwap, false)
 		if swap.Clicked() {
@@ -190,7 +190,17 @@ func (m *Model) translationResultsScroll(c *ui.Context, d design, children func(
 		return false
 	})
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(children)
+		stack := ui.Column(c).FillWidth().Gap(resultListGap).PaddingY(resultListPaddingY).Children(children)
+		if m.Task != nil && len(m.Task.Results) > 0 {
+			for _, result := range m.Task.Results {
+				if m.resultLayouts[result.ServiceID].opening {
+					_, windowHeight := c.Size()
+					overflow := max(0, m.translationNaturalHeight(c.Now())-TranslationMaxHeight)
+					stack.MaxHeight(max(0, windowHeight+float32(overflow-m.translationChromeHeight())))
+					break
+				}
+			}
+		}
 	})
 }
 
@@ -244,15 +254,15 @@ func (m *Model) resultCard(
 	active bool,
 	copyable bool,
 ) {
-	collapsed := m.collapsedResults[id]
-	open := !collapsed
+	layout := m.resultLayouts[id]
+	open := !layout.collapsed
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
-		FillWidth().Shrink(0).Padding(5, 10).Gap(3).Radius(9).Clip().
+		FillWidth().Shrink(0).Padding(resultCardPaddingY, 10).Gap(resultBodyGap).Radius(9).Clip().
 		Background(d.surface)
 	if preferred {
-		card = card.Border(1, d.accent.Alpha(0.48))
+		card = card.Border(resultCardBorder, d.accent.Alpha(0.48))
 	} else {
-		card = card.Border(1, d.divider)
+		card = card.Border(resultCardBorder, d.divider)
 	}
 	card.Children(func() {
 		parts := ui.CollapsibleBase(c.Key("translation-result-toggle-"+id), &open)
@@ -260,13 +270,8 @@ func (m *Model) resultCard(
 			FillWidth().Height(resultHeaderHeight).PaddingX(0).Gap(8).
 			AlignItems(ui.Center).Radius(6)
 		if header.Changed() {
-			if m.collapsedResults == nil {
-				m.collapsedResults = make(map[string]bool)
-			}
-			m.collapsedResults[id] = !open
-			if m.OnLayoutResize != nil {
-				m.OnLayoutResize()
-			}
+			layout.collapsed = !open
+			layout.opening = open && text != ""
 		}
 		header.Children(func() {
 			providerMark(c, provider, 22)
@@ -279,9 +284,11 @@ func (m *Model) resultCard(
 				Rotate(90 * parts.Progress())
 		})
 		if text == "" {
+			layout.expandedHeight = resultHeaderOnlyHeight
+			layout.opening = false
 			return
 		}
-		parts.Panel(func() {
+		panel := parts.Panel(func() {
 			if len(reveal) > 0 {
 				ui.RichText(c, reveal...).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
 			} else {
@@ -305,8 +312,22 @@ func (m *Model) resultCard(
 				ui.Spacer(c)
 			})
 		})
+		if panel.Valid() {
+			if height := panel.LayoutBounds().H; height > 0 {
+				layout.expandedHeight = resultHeaderOnlyHeight + resultBodyGap + height
+			} else {
+				c.AnimationFrame()
+			}
+		}
+		if layout.opening && parts.Progress() == 1 {
+			_, windowHeight := c.Size()
+			layout.opening = windowHeight < float32(m.TranslationWindowHeight(c.Now()))
+		}
 	})
-	m.observeResultHeight(id, card.Bounds().H, c)
+	if layout.opening {
+		card.Shrink(1).MinHeight(resultHeaderOnlyHeight)
+	}
+	m.setResultLayout(id, layout)
 }
 
 func activityDots(c *ui.Context, d design, id string) {

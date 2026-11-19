@@ -14,20 +14,29 @@ import (
 )
 
 const (
-	SettingsWidth          = 680
-	SettingsHeight         = 480
-	TranslationWidth       = 400
-	TranslationHeight      = 293
-	TranslationMaxHeight   = 560
-	settingsRailWidth      = 184
-	settingsTopPadding     = 34
-	composerBaseHeight     = 96
-	resultHeaderHeight     = 26
-	collapsedResultHeight  = 42
-	resultChromeHeight     = 176
-	resultChevronSize      = 17
-	resultCopyFooterHeight = 22
-	servicePreviewHeight   = 42
+	SettingsWidth             = 680
+	SettingsHeight            = 480
+	TranslationWidth          = 400
+	TranslationHeight         = 293
+	TranslationMaxHeight      = 560
+	settingsRailWidth         = 184
+	settingsTopPadding        = 34
+	translationTopPadding     = 12
+	translationBottomPadding  = 8
+	translationHeaderHeight   = 24
+	translationLanguageHeight = 34
+	composerBaseHeight        = 96
+	composerMarginY           = 1
+	resultHeaderHeight        = 26
+	resultCardPaddingY        = 5
+	resultCardBorder          = 1
+	resultHeaderOnlyHeight    = resultHeaderHeight + 2*(resultCardPaddingY+resultCardBorder)
+	resultBodyGap             = 3
+	resultListPaddingY        = 4
+	resultListGap             = 6
+	resultChevronSize         = 17
+	resultCopyFooterHeight    = 22
+	servicePreviewHeight      = 42
 )
 
 type Mode uint8
@@ -66,8 +75,7 @@ type Model struct {
 	resultsScroll          ui.ScrollState
 	resultsScrollActivity  scrollActivity
 	composerScrollActivity scrollActivity
-	collapsedResults       map[string]bool
-	resultHeights          map[string]float32
+	resultLayouts          map[string]resultLayout
 
 	Config                   settings.Config
 	AddingService            bool
@@ -92,6 +100,12 @@ type Model struct {
 	serviceBaseline        domain.ServiceInstance
 	secretBaseline         map[string]string
 	servicePersisted       bool
+}
+
+type resultLayout struct {
+	expandedHeight float32
+	collapsed      bool
+	opening        bool
 }
 
 func NewModel() *Model {
@@ -122,8 +136,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
 		m.resultsScroll = ui.ScrollState{}
-		m.collapsedResults = make(map[string]bool)
-		m.resultHeights = make(map[string]float32)
+		m.resultLayouts = nil
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -155,8 +168,7 @@ func (m *Model) ResetTask() {
 	m.streams = nil
 	m.streamQuery = ""
 	m.resultsScroll = ui.ScrollState{}
-	m.collapsedResults = nil
-	m.resultHeights = nil
+	m.resultLayouts = nil
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
@@ -169,34 +181,44 @@ func (m *Model) StreamingActive(now time.Time) bool {
 }
 
 func (m *Model) TranslationWindowHeight(now time.Time) int {
-	composerExtra := max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
+	return min(m.translationNaturalHeight(now), TranslationMaxHeight)
+}
+
+func (m *Model) translationChromeHeight() int {
+	composerHeight := max(composerBaseHeight, int(math.Ceil(float64(m.composerHeight))))
+	return translationTopPadding + translationHeaderHeight + composerHeight + 2*composerMarginY + translationLanguageHeight + translationBottomPadding
+}
+
+func (m *Model) translationNaturalHeight(now time.Time) int {
+	chrome := m.translationChromeHeight()
 	if m.Task != nil && len(m.Task.Results) > 0 {
-		resultHeight := 8
+		resultHeight := 2 * resultListPaddingY
 		for index, result := range m.Task.Results {
 			if index > 0 {
-				resultHeight += 6
+				resultHeight += resultListGap
 			}
-			if measured := m.resultHeights[result.ServiceID]; measured > 0 {
-				resultHeight += int(math.Ceil(float64(measured)))
+			layout := m.resultLayouts[result.ServiceID]
+			if layout.collapsed {
+				resultHeight += resultHeaderOnlyHeight
 				continue
 			}
-			if m.collapsedResults[result.ServiceID] {
-				resultHeight += collapsedResultHeight
+			if layout.expandedHeight > 0 {
+				resultHeight += int(math.Ceil(float64(layout.expandedHeight)))
 				continue
 			}
-			estimated := estimatedResultCardHeight(resultTextAt(result, m.streams, now))
-			if result.State == "succeeded" && result.Output != nil && resultTextAt(result, m.streams, now) != "" {
-				estimated += resultCopyFooterHeight + 3
+			text := resultTextAt(result, m.streams, now)
+			estimated := estimatedResultCardHeight(text)
+			if result.State == "succeeded" && result.Output != nil && text != "" {
+				estimated += resultCopyFooterHeight
 			}
 			resultHeight += estimated
 		}
-		return min(resultChromeHeight+composerExtra+resultHeight, TranslationMaxHeight)
+		return chrome + resultHeight
 	}
 	if services := m.enabledTranslationServices(); len(services) > 0 {
-		resultHeight := 8 + len(services)*servicePreviewHeight + max(0, len(services)-1)*6
-		return min(resultChromeHeight+composerExtra+resultHeight, TranslationMaxHeight)
+		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
 	}
-	return min(TranslationHeight+composerExtra, TranslationMaxHeight)
+	return TranslationHeight + max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
 }
 
 func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
@@ -218,19 +240,16 @@ func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
 	}
 }
 
-func (m *Model) observeResultHeight(id string, height float32, c *ui.Context) {
-	if height <= 0 {
-		c.AnimationFrame()
+func (m *Model) setResultLayout(id string, layout resultLayout) {
+	previous := m.resultLayouts[id]
+	if layout == previous {
 		return
 	}
-	if m.resultHeights == nil {
-		m.resultHeights = make(map[string]float32)
+	if m.resultLayouts == nil {
+		m.resultLayouts = make(map[string]resultLayout)
 	}
-	if absFloat64(float64(m.resultHeights[id]-height)) < 0.5 {
-		return
-	}
-	m.resultHeights[id] = height
-	if m.OnLayoutResize != nil {
+	m.resultLayouts[id] = layout
+	if m.OnLayoutResize != nil && (previous.collapsed != layout.collapsed || previous.expandedHeight != layout.expandedHeight) {
 		m.OnLayoutResize()
 	}
 }
@@ -280,7 +299,7 @@ func resultTextAt(result domain.ServiceResult, streams map[string]*StreamingText
 
 func estimatedResultCardHeight(text string) int {
 	if text == "" {
-		return 44
+		return resultHeaderOnlyHeight
 	}
 	const unitsPerLine = 60
 	lines := 0
@@ -296,5 +315,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return max(60, 42+lines*18)
+	return resultHeaderOnlyHeight + resultBodyGap + lines*18
 }

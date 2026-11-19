@@ -2,6 +2,7 @@ package preview
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -485,7 +486,7 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	}
 }
 
-func TestCollapsingAResultKeepsCardWidthsStable(t *testing.T) {
+func TestTogglingAResultKeepsOtherTranslationControlsIntact(t *testing.T) {
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
 		Action: domain.InputTranslate,
@@ -493,7 +494,7 @@ func TestCollapsingAResultKeepsCardWidthsStable(t *testing.T) {
 		Results: []domain.ServiceResult{
 			{
 				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
-				Output: &domain.Translation{Text: strings.Repeat("Long translated content. ", 40)},
+				Output: &domain.Translation{Text: strings.Repeat("Long translated content. ", 16)},
 			},
 			{
 				ServiceID: "zhipu", ServiceName: "智谱翻译", State: "succeeded",
@@ -503,49 +504,40 @@ func TestCollapsingAResultKeepsCardWidthsStable(t *testing.T) {
 	}
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
-
-	deepl, ok := tester.Find("translation-result-deepl")
-	if !ok {
-		t.Fatal("DeepL result is missing")
+	tester.Frame()
+	startHeight := model.TranslationWindowHeight(tester.Now())
+	tester.SetSize(TranslationWidth, startHeight)
+	fixed := []string{"translation-input-shell", "源语言", "目标语言", "translation-result-toggle-deepl"}
+	labels := append(fixed, "translation-result-toggle-zhipu", "Sibling translation", "复制 智谱翻译 译文")
+	baseline := make(map[string]ui.Rect, len(labels))
+	for _, label := range labels {
+		bounds, ok := tester.Find(label)
+		if !ok || bounds.W <= 0 || bounds.H <= 0 {
+			t.Fatalf("%q is not visible at the start of the test: %+v", label, bounds)
+		}
+		baseline[label] = bounds
 	}
-	zhipu, ok := tester.Find("translation-result-zhipu")
-	if !ok {
-		t.Fatal("Zhipu result is missing")
-	}
-	deeplX, deeplWidth := deepl.X, deepl.W
-	zhipuVisible := zhipu.W > 0
-	zhipuX, zhipuWidth, zhipuHeight := zhipu.X, zhipu.W, zhipu.H
-
-	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
-		t.Fatal(err)
-	}
-	for elapsed := 20 * time.Millisecond; elapsed <= 320*time.Millisecond; elapsed += 20 * time.Millisecond {
-		tester.Advance(20 * time.Millisecond)
-		tester.Frame()
-
-		deepl, ok = tester.Find("translation-result-deepl")
-		if !ok {
-			t.Fatal("DeepL result disappeared during collapse")
+	animator := NewWindowHeightAnimator(startHeight, tester.Now())
+	for _, action := range []string{"collapse", "expand"} {
+		if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+			t.Fatal(err)
 		}
-		zhipu, ok = tester.Find("translation-result-zhipu")
-		if !ok {
-			t.Fatal("Zhipu result disappeared during collapse")
-		}
-		if absFloat(deepl.W-deeplWidth) > 0.5 {
-			t.Fatalf("collapsing DeepL changed its width from %.1f to %.1f after %s", deeplWidth, deepl.W, elapsed)
-		}
-		if absFloat(deepl.X-deeplX) > 0.5 {
-			t.Fatalf("collapsing DeepL moved its left edge from %.1f to %.1f after %s", deeplX, deepl.X, elapsed)
-		}
-		if zhipuVisible {
-			if absFloat(zhipu.W-zhipuWidth) > 0.5 {
-				t.Fatalf("collapsing DeepL changed the sibling width from %.1f to %.1f after %s", zhipuWidth, zhipu.W, elapsed)
+		for elapsed := 16 * time.Millisecond; elapsed <= 600*time.Millisecond; elapsed += 16 * time.Millisecond {
+			tester.Advance(16 * time.Millisecond)
+			animator.SetTarget(model.TranslationWindowHeight(tester.Now()), tester.Now())
+			animator.Advance(tester.Now())
+			tester.SetSize(TranslationWidth, int(math.Round(animator.Current())))
+			for _, label := range labels {
+				got, ok := tester.Find(label)
+				want := baseline[label]
+				if !ok || absFloat(got.X-want.X) > 0.5 || absFloat(got.W-want.W) > 0.5 || absFloat(got.H-want.H) > 0.5 {
+					t.Fatalf("%s at %s resized or clipped %q: before %+v, after %+v", action, elapsed, label, want, got)
+				}
 			}
-			if absFloat(zhipu.X-zhipuX) > 0.5 {
-				t.Fatalf("collapsing DeepL moved the sibling left edge from %.1f to %.1f after %s", zhipuX, zhipu.X, elapsed)
-			}
-			if absFloat(zhipu.H-zhipuHeight) > 0.5 {
-				t.Fatalf("collapsing DeepL changed the sibling height from %.1f to %.1f after %s", zhipuHeight, zhipu.H, elapsed)
+			for _, label := range fixed {
+				if got, _ := tester.Find(label); absFloat(got.Y-baseline[label].Y) > 0.5 {
+					t.Fatalf("%s at %s moved %q vertically: before %+v, after %+v", action, elapsed, label, baseline[label], got)
+				}
 			}
 		}
 	}
