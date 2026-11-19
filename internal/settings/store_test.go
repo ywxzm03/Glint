@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -55,6 +56,68 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 	if loaded.Theme != "light" || loaded.OCRAutoCopy {
 		t.Fatalf("loaded config = %+v", loaded)
+	}
+}
+
+func TestStorePersistsDocumentedOCRAutoCopyField(t *testing.T) {
+	dir := t.TempDir()
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.OCRAutoCopy = false
+	if _, err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(data, &values); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := values["ocr_auto_copy"]; !ok {
+		t.Fatal("config is missing the documented ocr_auto_copy field")
+	}
+	if _, ok := values["ocrauto_copy"]; ok {
+		t.Fatal("config contains the obsolete ocrauto_copy field")
+	}
+}
+
+func TestStoreMigratesLegacyOCRAutoCopyField(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	const legacy = `{
+		"schema_version": 1,
+		"revision": 4,
+		"hotkeys": {"input": "Alt+A", "selection": "Alt+D", "screenshot": "Alt+S", "ocr": ""},
+		"services": [],
+		"default_target": "zh-Hans",
+		"preferred_translation_service_id": "",
+		"keep_translation_paragraphs": true,
+		"theme": "dark",
+		"ocr_service_id": "",
+		"ocr_language": "auto",
+		"keep_ocr_paragraphs": true,
+		"ocrauto_copy": false
+	}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OCRAutoCopy {
+		t.Fatal("legacy OCR auto-copy setting was not preserved")
 	}
 }
 

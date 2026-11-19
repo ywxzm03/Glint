@@ -86,6 +86,61 @@ func TestPipelineRejectsBlankOCR(t *testing.T) {
 	}
 }
 
+func TestPipelineDoesNotStartSelectionWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	area := &fakeArea{}
+	pipeline := &Pipeline{
+		Area: area,
+		Recognizer: func(string) (Recognizer, error) {
+			return &fakeRecognizer{}, nil
+		},
+	}
+
+	_, err := pipeline.Run(
+		ctx,
+		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
+		"auto",
+		nil,
+	)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if area.selectCalls != 0 || area.captureCalls != 0 {
+		t.Fatal("selection started after the task was canceled")
+	}
+}
+
+func TestPipelineDropsCapturedImageWhenCanceledBeforeOCR(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	recognizer := &fakeRecognizer{}
+	area := &fakeArea{
+		image: domain.Image{PNG: []byte("png"), Width: 320, Height: 256},
+		afterCapture: func() {
+			cancel()
+		},
+	}
+	pipeline := &Pipeline{
+		Area: area,
+		Recognizer: func(string) (Recognizer, error) {
+			return recognizer, nil
+		},
+	}
+
+	_, err := pipeline.Run(
+		ctx,
+		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
+		"ja",
+		nil,
+	)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if recognizer.calls != 0 {
+		t.Fatalf("recognizer calls = %d, want 0", recognizer.calls)
+	}
+}
+
 func TestFormatText(t *testing.T) {
 	input := "\r\n first line \r\n\r\n第二行\rthird line\r\n\r\n"
 	if got := FormatText(input, true); got != "first line \n\n第二行\nthird line" {
@@ -101,6 +156,7 @@ type fakeArea struct {
 	err          error
 	selectCalls  int
 	captureCalls int
+	afterCapture func()
 }
 
 func (f *fakeArea) SelectRegion(context.Context) (domain.Region, error) {
@@ -110,6 +166,9 @@ func (f *fakeArea) SelectRegion(context.Context) (domain.Region, error) {
 
 func (f *fakeArea) CaptureRegion(context.Context, domain.Region) (domain.Image, error) {
 	f.captureCalls++
+	if f.afterCapture != nil {
+		f.afterCapture()
+	}
 	return f.image, f.err
 }
 
@@ -117,6 +176,7 @@ type fakeRecognizer struct {
 	request domain.OCRRequest
 	result  domain.OCRResult
 	err     error
+	calls   int
 }
 
 func (f *fakeRecognizer) Recognize(
@@ -124,6 +184,7 @@ func (f *fakeRecognizer) Recognize(
 	req domain.OCRRequest,
 	_ domain.ServiceInstance,
 ) (domain.OCRResult, error) {
+	f.calls++
 	f.request = req
 	return f.result, f.err
 }

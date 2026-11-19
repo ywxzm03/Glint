@@ -773,6 +773,24 @@ func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 	}
 }
 
+func TestServiceEditorDropsUndefinedProviderOptions(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, ok := catalog.Definition("volcengine-ocr")
+	if !ok {
+		t.Fatal("missing Volcengine OCR definition")
+	}
+	model.beginNewService(definition)
+	model.ServiceDraft.Options["region"] = json.RawMessage(`"cn-north-1"`)
+
+	if err := model.persistService(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := model.Config.Services[0].Options["region"]; ok {
+		t.Fatal("undefined provider option was persisted")
+	}
+}
+
 func TestServiceValidationButtonReportsSuccess(t *testing.T) {
 	model := NewModel()
 	definition, ok := catalog.Definition("deepl")

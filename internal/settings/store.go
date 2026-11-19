@@ -40,7 +40,7 @@ type Config struct {
 	OCRServiceID                  string                   `json:"ocr_service_id"`
 	OCRLanguage                   string                   `json:"ocr_language"`
 	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
-	OCRAutoCopy                   bool                     `json:"ocrauto_copy"`
+	OCRAutoCopy                   bool                     `json:"ocr_auto_copy"`
 }
 
 func DefaultConfig() Config {
@@ -153,6 +153,10 @@ func decodeConfig(data []byte) (Config, error) {
 	if header.SchemaVersion > DefaultConfig().SchemaVersion {
 		return Config{}, ErrUnsupportedSchema
 	}
+	data, err := migrateLegacyFields(data)
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg := DefaultConfig()
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -170,6 +174,26 @@ func decodeConfig(data []byte) (Config, error) {
 		return Config{}, ErrUnsupportedSchema
 	}
 	return cfg, nil
+}
+
+func migrateLegacyFields(data []byte) ([]byte, error) {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(data, &values); err != nil {
+		return nil, fmt.Errorf("decode settings fields: %w", err)
+	}
+	legacy, ok := values["ocrauto_copy"]
+	if !ok {
+		return data, nil
+	}
+	if _, exists := values["ocr_auto_copy"]; !exists {
+		values["ocr_auto_copy"] = legacy
+	}
+	delete(values, "ocrauto_copy")
+	migrated, err := json.Marshal(values)
+	if err != nil {
+		return nil, fmt.Errorf("migrate settings fields: %w", err)
+	}
+	return migrated, nil
 }
 
 func requireEOF(decoder *json.Decoder) error {

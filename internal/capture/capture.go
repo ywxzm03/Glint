@@ -50,6 +50,9 @@ func (p *Pipeline) Run(
 	language string,
 	onRecognize func(),
 ) (domain.OCRResult, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.OCRResult{}, err
+	}
 	if !service.Enabled {
 		return domain.OCRResult{}, &Error{Code: "ocr_unavailable", Message: "选中的 OCR 服务未启用"}
 	}
@@ -57,8 +60,14 @@ func (p *Pipeline) Run(
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return domain.OCRResult{}, err
+	}
 	region, err := p.Area.SelectRegion(ctx)
 	if err != nil {
+		return domain.OCRResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return domain.OCRResult{}, err
 	}
 	if region.Width <= 0 || region.Height <= 0 {
@@ -68,11 +77,20 @@ func (p *Pipeline) Run(
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return domain.OCRResult{}, err
+	}
 	if image.Width <= 0 || image.Height <= 0 || len(image.PNG) == 0 {
 		return domain.OCRResult{}, &Error{Code: "capture_failed", Message: "没有取得完整截图"}
 	}
+	if err := ctx.Err(); err != nil {
+		return domain.OCRResult{}, err
+	}
 	if onRecognize != nil {
 		onRecognize()
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.OCRResult{}, err
 	}
 	result, err := recognizer.Recognize(
 		ctx,

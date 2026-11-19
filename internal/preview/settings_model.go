@@ -220,13 +220,13 @@ func (m *Model) serviceFromEditor() (domain.ServiceInstance, error) {
 		return domain.ServiceInstance{}, errors.New("未知服务")
 	}
 	service := cloneService(*m.ServiceDraft)
+	service.Options = make(map[string]json.RawMessage, len(definition.Fields))
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
 		}
 		value, exists := m.ServiceOptions[field.Key]
 		if !exists || value == "" {
-			delete(service.Options, field.Key)
 			continue
 		}
 		raw, err := optionRaw(field.Kind, value)
