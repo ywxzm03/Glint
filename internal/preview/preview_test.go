@@ -48,6 +48,55 @@ func TestOCRPageOmitsProviderLanguageSetting(t *testing.T) {
 	}
 }
 
+func TestSettingsPagesOmitPreferredServiceSelectors(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true, Options: map[string]json.RawMessage{}},
+		{
+			ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Name: "火山 OCR", Enabled: true,
+			Options: map[string]json.RawMessage{},
+		},
+	}
+	cfg.PreferredTranslationServiceID = "deepl"
+	cfg.OCRServiceID = "volcengine-ocr"
+	model.SetConfig(cfg)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if tester.HasText("首选服务") {
+		t.Fatal("general settings should not expose a preferred translation service")
+	}
+	if err := tester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	if tester.HasText("首选识别服务") || tester.HasText("首选服务") {
+		t.Fatal("OCR settings should not expose a preferred OCR service")
+	}
+}
+
+func TestSettingsSwitchesUseCompactServiceStyle(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	assertCompactSwitch := func(label string) {
+		t.Helper()
+		toggle, ok := tester.AccessByRole(ui.RoleSwitch, label)
+		if !ok {
+			t.Fatalf("%q switch is missing", label)
+		}
+		if toggle.Bounds.W > 32 || toggle.Bounds.H > 18 {
+			t.Fatalf("%q switch = %+v, want at most 32x18", label, toggle.Bounds)
+		}
+	}
+
+	assertCompactSwitch("保留原文分段")
+	if err := tester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	assertCompactSwitch("保留段落结构")
+	assertCompactSwitch("自动复制结果")
+}
+
 func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)

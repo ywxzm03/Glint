@@ -216,7 +216,6 @@ func (m *Model) generalPage(c *ui.Context, d design) {
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "翻译")
 		m.languageRow(c, d)
-		m.preferredServiceRow(c, d)
 		m.configToggleRow(c, d, "保留原文分段", "翻译时保留换行和段落",
 			&m.Config.KeepTranslationParagraphs)
 	})
@@ -238,7 +237,6 @@ func (m *Model) ocrPage(c *ui.Context, d design) {
 	ui.Column(c).Gap(2).Children(func() {
 		m.sectionTitle(c, d, "截图识别")
 		m.hotkeyInputRow(c, d, "全局快捷键", &m.Config.Hotkeys.OCR)
-		m.ocrServiceRow(c, d)
 	})
 	ui.Divider(c).Background(d.divider)
 	ui.Column(c).Gap(2).Children(func() {
@@ -280,37 +278,13 @@ func keycap(c *ui.Context, d design, label string) {
 	})
 }
 
-func (m *Model) valueRow(c *ui.Context, d design, name, detail, value string) {
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
-			ui.Text(c, name).FontSize(12).TextColor(d.text)
-			ui.Text(c, detail).FontSize(10).TextColor(d.muted)
-		})
-		ui.Row(c).Height(25).PaddingX(8).Gap(5).Radius(6).Background(d.surface).
-			AlignItems(ui.Center).Children(func() {
-			ui.Text(c, value).FontSize(10).TextColor(d.secondary)
-			ui.Icon(c, iconChevron).Size(10, 10).TextColor(d.muted).Rotate(90)
-		})
-	})
-}
-
-func (m *Model) toggleRow(c *ui.Context, d design, name, detail string, on *bool) {
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
-			ui.Text(c, name).FontSize(12).TextColor(d.text)
-			ui.Text(c, detail).FontSize(10).TextColor(d.muted)
-		})
-		ui.Switch(c, on).Label(name)
-	})
-}
-
 func (m *Model) configToggleRow(c *ui.Context, d design, name, detail string, on *bool) {
 	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
 			ui.Text(c, name).FontSize(12).TextColor(d.text)
 			ui.Text(c, detail).FontSize(10).TextColor(d.muted)
 		})
-		toggle := ui.Switch(c, on).Label(name)
+		toggle := compactSwitch(c, d, on, "settings-toggle-"+name, name)
 		if toggle.Changed() {
 			m.savePreferences()
 		}
@@ -334,38 +308,6 @@ func (m *Model) languageRow(c *ui.Context, d design) {
 					break
 				}
 			}
-		}
-	})
-}
-
-func (m *Model) preferredServiceRow(c *ui.Context, d design) {
-	services := m.servicesByCategory("translate")
-	if len(services) == 0 {
-		m.valueRow(c, d, "首选服务", "", "未配置")
-		return
-	}
-	labels := make([]string, 0, len(services))
-	current := "未指定"
-	for _, service := range services {
-		label := service.Name
-		if service.ID == m.Config.PreferredTranslationServiceID {
-			current = label
-		}
-		labels = append(labels, label)
-	}
-	labels = append([]string{"未指定"}, labels...)
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "首选服务").Grow(1).FontSize(12).TextColor(d.text)
-		selector := ui.Select(c, &current, labels).Width(170).Height(27).Label("首选服务")
-		if selector.Changed() {
-			m.Config.PreferredTranslationServiceID = ""
-			for _, service := range services {
-				if service.Name == current {
-					m.Config.PreferredTranslationServiceID = service.ID
-					break
-				}
-			}
-			m.savePreferences()
 		}
 	})
 }
@@ -413,63 +355,10 @@ func (m *Model) hotkeyInputRow(c *ui.Context, d design, name string, value *stri
 	})
 }
 
-func (m *Model) ocrServiceRow(c *ui.Context, d design) {
-	services := m.servicesByCategory("ocr")
-	if len(services) == 0 {
-		m.valueRow(c, d, "首选识别服务", "", "未配置")
-		return
-	}
-	labels := make([]string, 0, len(services))
-	current := services[0].Name
-	for _, service := range services {
-		labels = append(labels, service.Name)
-		if service.ID == m.Config.OCRServiceID {
-			current = service.Name
-		}
-	}
-	ui.Row(c).FillWidth().Height(36).Padding(1, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "首选识别服务").Grow(1).FontSize(12).TextColor(d.text)
-		selector := ui.Select(c, &current, labels).Width(170).Height(27).Label("首选识别服务")
-		if selector.Changed() {
-			for _, service := range services {
-				if service.Name == current {
-					m.Config.OCRServiceID = service.ID
-					m.savePreferences()
-					break
-				}
-			}
-		}
-	})
-}
-
 func keyName(chord string) string {
 	parts := strings.Split(chord, "+")
 	if len(parts) == 0 {
 		return ""
 	}
 	return strings.ToUpper(parts[len(parts)-1])
-}
-
-func (m *Model) segmented(c *ui.Context, d design, selected *int, labels []string) {
-	group := ui.Row(c).Height(27).Padding(2).Gap(2).Radius(7).
-		Background(d.rail).Border(1, d.divider)
-	group.Children(func() {
-		for i, label := range labels {
-			active := *selected == i
-			button := ui.ButtonBase(c.Key(fmt.Sprintf("segment-%d", i))).Height(21).
-				PaddingX(8).Radius(5).Label(label)
-			if active {
-				button = button.Background(d.elevated).TextColor(d.text)
-			} else {
-				button = button.TextColor(d.muted)
-			}
-			button.Children(func() {
-				ui.Text(c, label).FontSize(9).TextColor(map[bool]ui.Color{true: d.text, false: d.muted}[active])
-			})
-			if button.Clicked() {
-				*selected = i
-				m.Dark = i != 0
-			}
-		}
-	})
 }
