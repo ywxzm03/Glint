@@ -193,6 +193,25 @@ func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
 	}
 }
 
+func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
+	model := preview.NewModel()
+	model.PrepareInputTranslation()
+	model.Config.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: true},
+	}
+	now := time.Unix(20, 0)
+	app := &appWindow{model: model}
+
+	height := app.translationResetHeight(now)
+	if height != model.TranslationWindowHeight(now) {
+		t.Fatalf("translation reset height = %d, settled height = %d", height, model.TranslationWindowHeight(now))
+	}
+	if height >= preview.TranslationHeight {
+		t.Fatalf("translation reset height = %d, want the compact service layout below %d", height, preview.TranslationHeight)
+	}
+}
+
 func TestAppDeactivationOnlyHidesUnpinnedTranslation(t *testing.T) {
 	window := &fakeTranslationWindow{visible: true}
 	hideUnpinnedTranslation(window, false)

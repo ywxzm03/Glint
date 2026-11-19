@@ -467,6 +467,7 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 }
 
 func (a *appWindow) resetTranslationSize() {
+	height := a.translationResetHeight(time.Now())
 	a.resizeMu.Lock()
 	if a.resizeStop != nil {
 		close(a.resizeStop)
@@ -474,13 +475,20 @@ func (a *appWindow) resetTranslationSize() {
 	}
 	a.resizeRunning = false
 	a.resizeAnimator = nil
-	a.resizeHeight = preview.TranslationHeight
+	a.resizeHeight = height
 	a.resizeOrigin.Reset()
 	a.resizeMu.Unlock()
 	if a.translate != nil {
 		anchorTranslationSurface(a.translate)
-		a.translate.SetContentSize(preview.TranslationWidth, preview.TranslationHeight)
+		a.translate.SetContentSize(preview.TranslationWidth, height)
 	}
+}
+
+func (a *appWindow) translationResetHeight(now time.Time) int {
+	if a.model == nil {
+		return preview.TranslationHeight
+	}
+	return a.model.TranslationWindowHeight(now)
 }
 
 func (a *appWindow) startTranslationResizeAnimation() {
