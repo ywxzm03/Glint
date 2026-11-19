@@ -236,7 +236,7 @@ func TestSettingsNavigationSelectionTracksAboutWhenWindowResizes(t *testing.T) {
 	}
 }
 
-func TestAddServicePageListsOnlyInitialProviders(t *testing.T) {
+func TestServiceCatalogOpensProviderAndReturnsToCatalog(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	if err := tester.Click("服务"); err != nil {
@@ -245,51 +245,10 @@ func TestAddServicePageListsOnlyInitialProviders(t *testing.T) {
 	if err := tester.Click("添加服务"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"DeepL", "智谱翻译"} {
-		if !tester.HasText(name) {
-			t.Errorf("missing initial provider %q", name)
+	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
+		if _, ok := tester.AccessByRole(ui.RoleButton, name); !ok {
+			t.Errorf("provider %q should be available directly from the catalog", name)
 		}
-	}
-	if err := tester.Click("OCR 服务"); err != nil {
-		t.Fatal(err)
-	}
-	if !tester.HasText("火山 OCR") {
-		t.Error("missing initial provider \"火山 OCR\"")
-	}
-	for _, name := range []string{"OpenAI", "macOS 系统翻译", "macOS 离线识别"} {
-		if tester.HasText(name) {
-			t.Errorf("out-of-scope provider %q is still listed", name)
-		}
-	}
-}
-
-func TestAddServicePageFiltersCategoriesAndOpensSelectedProvider(t *testing.T) {
-	model := NewModel()
-	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-	if err := tester.Click("服务"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("添加服务"); err != nil {
-		t.Fatal(err)
-	}
-	if !tester.HasText("高精度文本翻译") {
-		t.Fatal("DeepL provider summary is missing")
-	}
-	translateTab, translateOK := tester.Find("翻译服务")
-	ocrTab, ocrOK := tester.Find("OCR 服务")
-	t.Logf("tabs: translate=%+v ocr=%+v", translateTab, ocrTab)
-	if !translateOK || !ocrOK || translateTab.X == ocrTab.X {
-		t.Fatal("service category tabs should occupy separate halves")
-	}
-
-	if err := tester.Click("OCR 服务"); err != nil {
-		t.Fatal(err)
-	}
-	if tester.HasText("高精度文本翻译") {
-		t.Fatal("translation providers should leave the OCR catalog")
-	}
-	if !tester.HasText("截图多语言文字识别") {
-		t.Fatal("Volcengine OCR provider summary is missing")
 	}
 	if err := tester.Click("火山 OCR"); err != nil {
 		t.Fatal(err)
@@ -297,35 +256,20 @@ func TestAddServicePageFiltersCategoriesAndOpensSelectedProvider(t *testing.T) {
 	if !tester.HasText("Access Key") || !tester.HasText("Secret Key") {
 		t.Fatal("selecting Volcengine OCR should open its configuration form")
 	}
-}
-
-func TestAddServicePageUsesACompactHeaderAndRows(t *testing.T) {
-	model := NewModel()
-	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-	if err := tester.Click("服务"); err != nil {
+	if err := tester.Click("返回"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("添加服务"); err != nil {
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "添加服务"); !ok {
+		t.Fatal("back from a new draft should return to the catalog")
+	}
+	if model.ServiceDraft != nil || len(model.Config.Services) != 0 {
+		t.Fatal("leaving an unsaved provider should discard the draft")
+	}
+	if err := tester.Click("返回"); err != nil {
 		t.Fatal(err)
 	}
-
-	title, ok := tester.Find("添加服务")
-	if !ok {
-		t.Fatal("add-service title is missing")
-	}
-	translateTab, ok := tester.Find("翻译服务")
-	if !ok {
-		t.Fatal("translate category is missing")
-	}
-	if absFloat(translateTab.Y-title.Y) > 14 || translateTab.X <= title.X {
-		t.Fatalf("header title %+v and category selector %+v should share one compact row", title, translateTab)
-	}
-	row, ok := tester.Find("service-catalog-deepl")
-	if !ok {
-		t.Fatal("DeepL catalog row is missing")
-	}
-	if row.H > 46 {
-		t.Fatalf("DeepL row height = %.1f, want 46 or less", row.H)
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "服务"); !ok {
+		t.Fatal("back from the catalog should return to the services list")
 	}
 }
 
@@ -635,7 +579,7 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	model.SecretChanged["api_key"] = true
 	model.saveService()
 
-	if !model.ServiceEditing {
+	if model.ServiceDraft == nil {
 		t.Fatal("saving should keep the service editor open")
 	}
 	if got := model.SecretValues["api_key"]; got != "saved-secret" {
@@ -695,6 +639,12 @@ func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	if !ok || !field.Password {
 		t.Fatal("API key should start masked")
 	}
+	shell, shellOK := tester.Find("secret-field-api_key")
+	eye, eyeOK := tester.Find("显示 API Key")
+	if !shellOK || !eyeOK || eye.X < shell.X || eye.X+eye.W > shell.X+shell.W ||
+		eye.Y < shell.Y || eye.Y+eye.H > shell.Y+shell.H {
+		t.Fatalf("eye %+v should sit inside secret field %+v", eye, shell)
+	}
 	if err := tester.Click("显示 API Key"); err != nil {
 		t.Fatal(err)
 	}
@@ -714,7 +664,43 @@ func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	}
 }
 
-func TestServiceEditorUsesUnifiedControlsAndTracksUnsavedChanges(t *testing.T) {
+func TestServiceEditorFitsAlignedFieldsAtMinimumWindowSize(t *testing.T) {
+	for _, definition := range catalog.All() {
+		t.Run(definition.ID, func(t *testing.T) {
+			model := NewModel()
+			model.Section = SectionServices
+			model.beginNewService(definition)
+			tester := ui.NewTester(model.SettingsView, 620, 440)
+			name, hasName := tester.AccessByRole(ui.RoleTextField, "服务名称")
+			save, hasSave := tester.AccessByRole(ui.RoleButton, "保存")
+			verify, hasVerify := tester.AccessByRole(ui.RoleButton, "验证")
+			if !hasName || !hasSave || !hasVerify {
+				t.Fatal("editor is missing its name, save, or validation control")
+			}
+			if save.Bounds.Y != verify.Bounds.Y || save.Bounds.H != verify.Bounds.H || save.Bounds.W != verify.Bounds.W {
+				t.Fatalf("save %+v and validate %+v should align and have the same size", save.Bounds, verify.Bounds)
+			}
+			for _, field := range definition.Fields {
+				role := ui.RoleTextField
+				if field.Kind == "select" {
+					role = ui.RolePopUpButton
+				}
+				label, hasLabel := tester.AccessByRole(ui.RoleText, field.Label)
+				input, hasInput := tester.AccessByRole(role, field.Label)
+				if !hasLabel || !hasInput || input.Offscreen {
+					t.Fatalf("field %q should be visible at the minimum window size", field.Label)
+				}
+				if label.Bounds.X+label.Bounds.W > input.Bounds.X ||
+					label.Bounds.Y < input.Bounds.Y || label.Bounds.Y+label.Bounds.H > input.Bounds.Y+input.Bounds.H ||
+					absFloat(input.Bounds.X-name.Bounds.X) > 1 || input.Bounds.Y+input.Bounds.H > save.Bounds.Y {
+					t.Fatalf("field %q label %+v and control %+v are not aligned above the footer", field.Label, label.Bounds, input.Bounds)
+				}
+			}
+		})
+	}
+}
+
+func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	model := NewModel()
 	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
 		return map[string]string{"api_key": "saved-secret"}, nil
@@ -733,63 +719,57 @@ func TestServiceEditorUsesUnifiedControlsAndTracksUnsavedChanges(t *testing.T) {
 	model.Section = SectionServices
 	model.beginService(service)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-	tester.Frame()
-
-	titleCount := 0
-	for _, text := range tester.Texts() {
-		if text == "DeepL" {
-			titleCount++
+	assertSaveDisabled := func(want bool) {
+		t.Helper()
+		button, ok := tester.AccessByRole(ui.RoleButton, "保存")
+		if !ok || button.Disabled != want {
+			t.Fatalf("save button disabled = %t, want %t", button.Disabled, want)
 		}
 	}
-	if titleCount != 1 {
-		t.Fatalf("service title appears %d times, want one clear heading", titleCount)
-	}
-	validate, ok := tester.Find("验证")
+	assertSaveDisabled(true)
+	name, ok := tester.AccessByRole(ui.RoleTextField, "服务名称")
 	if !ok {
-		t.Fatal("verification button is missing")
+		t.Fatal("service name field is missing")
 	}
-	save, ok := tester.Find("保存")
-	if !ok {
-		t.Fatal("save button is missing")
+	tester.ClickAt(name.Bounds.X+name.Bounds.W/2, name.Bounds.Y+name.Bounds.H/2)
+	tester.Command("selectAll")
+	tester.Type("DeepL 主服务")
+	assertSaveDisabled(false)
+	tester.Command("selectAll")
+	tester.Type("DeepL")
+	assertSaveDisabled(true)
+	tester.Type(" Pro")
+	if err := tester.Click("保存"); err != nil {
+		t.Fatal(err)
 	}
-	if absFloat(validate.H-save.H) > 0.1 {
-		t.Fatalf("verification height = %.1f, save height = %.1f; want equal controls", validate.H, save.H)
+	if got := model.Config.Services[0].Name; got != "DeepL Pro" {
+		t.Fatalf("saved service name = %q", got)
 	}
-	shell, ok := tester.Find("secret-field-api_key")
-	if !ok {
-		t.Fatal("secret input shell is missing")
-	}
-	eye, ok := tester.Find("显示 API Key")
-	if !ok {
-		t.Fatal("secret visibility control is missing")
-	}
-	if eye.X < shell.X || eye.X+eye.W > shell.X+shell.W {
-		t.Fatalf("eye %+v should sit inside secret field %+v", eye, shell)
-	}
-	saveAccess, ok := tester.AccessByRole(ui.RoleButton, "保存")
-	if !ok || !saveAccess.Disabled {
-		t.Fatal("save should be disabled before the draft changes")
-	}
-	image := tester.Image()
-	backgroundX := int(save.X + save.W/2)
-	backgroundY := int(save.Y + 5)
-	red, _, _, _ := image.At(backgroundX, backgroundY).RGBA()
-	if red>>8 > 100 {
-		t.Fatal("disabled save button should use a quiet background instead of the accent color")
-	}
+	assertSaveDisabled(true)
+}
 
-	model.ServiceDraft.Name = "DeepL 主服务"
-	tester.Frame()
-	saveAccess, ok = tester.AccessByRole(ui.RoleButton, "保存")
-	if !ok || saveAccess.Disabled {
-		t.Fatal("save should enable after the draft changes")
-	}
+func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition("volcengine-ocr")
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 
-	model.ServiceDraft.Name = "DeepL"
-	tester.Frame()
-	saveAccess, ok = tester.AccessByRole(ui.RoleButton, "保存")
-	if !ok || !saveAccess.Disabled {
-		t.Fatal("save should be disabled when the draft returns to its saved values")
+	mode, ok := tester.AccessByRole(ui.RolePopUpButton, "识别模式")
+	if !ok || mode.Value != "文本块" {
+		t.Fatalf("OCR mode = %q, want the localized label for text_block", mode.Value)
+	}
+	tester.ClickAt(mode.Bounds.X+mode.Bounds.W/2, mode.Bounds.Y+mode.Bounds.H/2)
+	option, ok := tester.AccessByRole(ui.RoleOption, "通用")
+	if !ok {
+		t.Fatal("OCR mode picker is missing the general mode")
+	}
+	tester.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	if err := tester.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	if mode := optionText(model.Config.Services[0].Options["mode"]); mode != "default" {
+		t.Fatalf("saved OCR mode = %q, want default", mode)
 	}
 }
 
@@ -871,18 +851,22 @@ func TestServiceValidationSuccessDoesNotSaveDraft(t *testing.T) {
 
 func TestServiceEditorBackReturnsWithoutRenderingClearedDraft(t *testing.T) {
 	model := NewModel()
-	definition, ok := catalog.Definition("deepl")
-	if !ok {
-		t.Fatal("missing DeepL definition")
-	}
 	model.Section = SectionServices
-	model.beginNewService(definition)
+	model.Config.Services = []domain.ServiceInstance{
+		{ID: "production-deepl", ProviderID: "deepl", Name: "DeepL Pro", Enabled: true},
+	}
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 
+	if _, ok := tester.AccessByRole(ui.RoleButton, "DeepL Pro"); !ok {
+		t.Fatal("configured service row should be a focusable action")
+	}
+	if err := tester.Click("DeepL Pro"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tester.Click("返回"); err != nil {
 		t.Fatal(err)
 	}
-	if model.ServiceEditing || model.ServiceDraft != nil {
+	if model.ServiceDraft != nil {
 		t.Fatal("back should close the service editor")
 	}
 	if !tester.HasText("添加服务") {

@@ -23,6 +23,7 @@ type design struct {
 	accentQuiet  ui.Color
 	activity     ui.Color
 	success      ui.Color
+	errorText    ui.Color
 }
 
 func darkDesign() design {
@@ -43,6 +44,7 @@ func darkDesign() design {
 		accentQuiet:  ui.RGBA(157, 182, 213, 0.12),
 		activity:     ui.Hex("#FCBE03"),
 		success:      ui.Hex("#86B49A"),
+		errorText:    ui.Hex("#E19696"),
 	}
 }
 
@@ -64,6 +66,7 @@ func lightDesign() design {
 		accentQuiet:  ui.RGBA(95, 124, 149, 0.12),
 		activity:     ui.Hex("#B87900"),
 		success:      ui.Hex("#4F8062"),
+		errorText:    ui.Hex("#A84444"),
 	}
 }
 

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"glint/internal/domain"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,9 +86,6 @@ func settingsPageLabel(section Section) string {
 }
 
 func (m *Model) settingsPageScrolls() bool {
-	if m.Section == SectionServices {
-		return !m.ServiceEditing && !m.AddingService
-	}
 	switch m.Section {
 	case SectionOCR, SectionAbout:
 		return true
@@ -182,13 +177,16 @@ func settingsNavSelectorTop(section Section) float32 {
 func (m *Model) pageHeader(c *ui.Context, d design, title string, subtitles ...string) {
 	if len(subtitles) > 0 {
 		ui.Column(c).FillWidth().Height(50).Shrink(0).Gap(4).Children(func() {
-			ui.Text(c, title).Role(ui.RoleHeading).Level(1).
-				FontSize(19).FontWeight(650).TextColor(d.text)
+			settingsHeading(c, d, title)
 			ui.Text(c, subtitles[0]).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.muted)
 		})
 		return
 	}
-	ui.Text(c, title).FillWidth().Height(28).Role(ui.RoleHeading).Level(1).
+	settingsHeading(c, d, title).FillWidth().Height(28)
+}
+
+func settingsHeading(c *ui.Context, d design, title string) ui.Element {
+	return ui.Text(c, title).Role(ui.RoleHeading).Level(1).
 		FontSize(19).FontWeight(650).TextColor(d.text)
 }
 
@@ -335,7 +333,7 @@ func (m *Model) languageRow(c *ui.Context, d design) {
 }
 
 func (m *Model) preferredServiceRow(c *ui.Context, d design) {
-	services := m.translationServices()
+	services := m.servicesByCategory("translate")
 	if len(services) == 0 {
 		m.valueRow(c, d, "首选服务", "", "未配置")
 		return
@@ -364,10 +362,6 @@ func (m *Model) preferredServiceRow(c *ui.Context, d design) {
 			m.savePreferences()
 		}
 	})
-}
-
-func (m *Model) translationServices() []domain.ServiceInstance {
-	return m.servicesByCategory("translate")
 }
 
 func (m *Model) themeSelector(c *ui.Context, d design) {

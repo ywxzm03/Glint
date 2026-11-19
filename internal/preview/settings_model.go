@@ -32,9 +32,30 @@ func cloneService(source domain.ServiceInstance) domain.ServiceInstance {
 	return clone
 }
 
+func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
+	var services []domain.ServiceInstance
+	for _, service := range m.Config.Services {
+		definition, ok := catalog.Definition(service.ProviderID)
+		if ok && definition.Category == category {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
+func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
+	var services []domain.ServiceInstance
+	for _, service := range m.Config.Services {
+		definition, ok := catalog.Definition(service.ProviderID)
+		if ok && definition.Category == "translate" && service.Enabled {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
 func (m *Model) beginService(service domain.ServiceInstance) {
-	m.AddingService = false
-	m.ServiceEditing = true
+	m.addingService = false
 	m.ServiceDraft = ptr(cloneService(service))
 	m.serviceBaseline = cloneService(service)
 	m.secretBaseline = map[string]string{}
@@ -182,17 +203,15 @@ func (m *Model) deleteService() {
 }
 
 func (m *Model) closeServiceEditor() {
-	m.ServiceEditing = false
-	m.AddingService = false
+	m.addingService = false
 	m.ServiceDraft = nil
 	m.ServiceOptions = nil
 	m.SecretValues = nil
 	m.SecretVisible = nil
 	m.SecretChanged = nil
+	m.secretBaseline = nil
 	m.SettingsNotice = ""
 	m.invalidateServiceValidation()
-	m.ServiceValidationMessage = ""
-	m.ServiceValidationOK = false
 }
 
 func (m *Model) serviceFromEditor() (domain.ServiceInstance, error) {

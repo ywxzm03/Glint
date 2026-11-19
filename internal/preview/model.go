@@ -81,14 +81,11 @@ type Model struct {
 	resultLayouts          map[string]resultLayout
 
 	Config                   settings.Config
-	AddingService            bool
-	ServiceCategory          string
 	ServiceDraft             *domain.ServiceInstance
 	ServiceOptions           map[string]string
 	SecretValues             map[string]string
 	SecretVisible            map[string]bool
 	SecretChanged            map[string]bool
-	ServiceEditing           bool
 	SettingsNotice           string
 	ServiceValidating        bool
 	ServiceValidationMessage string
@@ -99,6 +96,7 @@ type Model struct {
 	OnLoadServiceSecrets     func(domain.ServiceInstance) (map[string]string, error)
 	OnValidateService        func(domain.ServiceInstance, map[string]string, int)
 
+	addingService          bool
 	serviceValidationToken int
 	serviceBaseline        domain.ServiceInstance
 	secretBaseline         map[string]string
@@ -113,10 +111,9 @@ type resultLayout struct {
 
 func NewModel() *Model {
 	return &Model{
-		Section:         SectionGeneral,
-		Dark:            true,
-		Config:          settings.DefaultConfig(),
-		ServiceCategory: "translate",
+		Section: SectionGeneral,
+		Dark:    true,
+		Config:  settings.DefaultConfig(),
 	}
 }
 
