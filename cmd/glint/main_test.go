@@ -107,6 +107,7 @@ type fakeTranslationWindow struct {
 	visible bool
 	centers int
 	shows   int
+	hides   int
 }
 
 func (w *fakeTranslationWindow) IsVisible() bool { return w.visible }
@@ -114,6 +115,10 @@ func (w *fakeTranslationWindow) Center()         { w.centers++ }
 func (w *fakeTranslationWindow) Show() {
 	w.shows++
 	w.visible = true
+}
+func (w *fakeTranslationWindow) Hide() {
+	w.hides++
+	w.visible = false
 }
 
 func (a *fakeSingleInstanceApplication) RequestSingleInstanceLock() bool {
@@ -185,6 +190,20 @@ func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
 	presentTranslation(window, true)
 	if window.centers != 0 || window.shows != 1 {
 		t.Fatalf("pinned translation presentation centered %d times and showed %d times", window.centers, window.shows)
+	}
+}
+
+func TestAppDeactivationOnlyHidesUnpinnedTranslation(t *testing.T) {
+	window := &fakeTranslationWindow{visible: true}
+	hideUnpinnedTranslation(window, false)
+	if window.hides != 1 || window.visible {
+		t.Fatalf("unpinned window hide count = %d, visible = %v", window.hides, window.visible)
+	}
+
+	window = &fakeTranslationWindow{visible: true}
+	hideUnpinnedTranslation(window, true)
+	if window.hides != 0 || !window.visible {
+		t.Fatalf("pinned window hide count = %d, visible = %v", window.hides, window.visible)
 	}
 }
 

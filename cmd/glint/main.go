@@ -107,6 +107,11 @@ func main() {
 			a.showSettings()
 		}
 	})
+	mygo.App.OnDidResignActive(func() {
+		if a.translate != nil {
+			hideUnpinnedTranslation(a.translate, a.model.Pinned)
+		}
+	})
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		if a.workflow != nil {
@@ -361,6 +366,16 @@ func presentTranslation(w translationPresenter, pinned bool) {
 		w.Center()
 	}
 	w.Show()
+}
+
+type hideableTranslationWindow interface {
+	Hide()
+}
+
+func hideUnpinnedTranslation(w hideableTranslationWindow, pinned bool) {
+	if !pinned {
+		w.Hide()
+	}
 }
 
 func (a *appWindow) openInputTranslation() {
