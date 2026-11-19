@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +16,7 @@ const (
 	activityDotStagger = 220 * time.Millisecond
 	activityDotPeriod  = 880 * time.Millisecond
 	activityDotPulse   = 520 * time.Millisecond
+	activityDotSize    = 7.5
 )
 
 type RevealSpan struct {
@@ -255,21 +257,28 @@ func (a *WindowHeightAnimator) Settled() bool {
 }
 
 func activityDotAlpha(now time.Time, index int) float32 {
+	_, pulse := activityDotPhase(now, index)
+	eased := 1 - (1-pulse)*(1-pulse)*(1-pulse)
+	return float32(0.2 + 0.8*eased)
+}
+
+func activityDotPhase(now time.Time, index int) (progress, pulse float64) {
 	offset := (now.UnixNano() - int64(time.Duration(index)*activityDotStagger)) %
 		int64(activityDotPeriod)
 	if offset < 0 {
 		offset += int64(activityDotPeriod)
 	}
-	progress := min(float64(offset)/float64(activityDotPulse), 1)
-	pulse := 1 - progress
-	eased := 1 - (1-pulse)*(1-pulse)*(1-pulse)
-	return float32(0.2 + 0.8*eased)
+	progress = min(float64(offset)/float64(activityDotPulse), 1)
+	return progress, 1 - progress
 }
 
 func activityDotMotion(now time.Time, index int) (pulse, lift, scale float32) {
-	pulse = (activityDotAlpha(now, index) - 0.2) / 0.8
-	lift = -1.4 * pulse
-	scale = 0.82 + 0.24*pulse
+	progress, phase := activityDotPhase(now, index)
+	pulse = float32(1 - (1-phase)*(1-phase)*(1-phase))
+	settle := float32(1 - progress)
+	rebound := float32(math.Sin(2*math.Pi*progress)) * settle
+	lift = -3 * pulse
+	scale = 0.82 + 0.32*pulse + 0.1*rebound
 	return pulse, lift, scale
 }
 

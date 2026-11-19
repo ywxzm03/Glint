@@ -57,7 +57,10 @@ type Model struct {
 	composerMeasureFrame bool
 	pendingPaste         string
 
-	resultsScroll ui.ScrollState
+	resultsScroll          ui.ScrollState
+	resultsScrollActivity  scrollActivity
+	composerScrollActivity scrollActivity
+	collapsedResults       map[string]bool
 
 	Config                   settings.Config
 	AddingService            bool
@@ -112,6 +115,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
 		m.resultsScroll = ui.ScrollState{}
+		m.collapsedResults = make(map[string]bool)
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -143,6 +147,7 @@ func (m *Model) ResetTask() {
 	m.streams = nil
 	m.streamQuery = ""
 	m.resultsScroll = ui.ScrollState{}
+	m.collapsedResults = nil
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
@@ -162,6 +167,10 @@ func (m *Model) TranslationWindowHeight(now time.Time) int {
 		for index, result := range m.Task.Results {
 			if index > 0 {
 				resultHeight += 6
+			}
+			if m.collapsedResults[result.ServiceID] {
+				resultHeight += 44
+				continue
 			}
 			resultHeight += estimatedResultCardHeight(resultTextAt(result, m.streams, now))
 		}
@@ -250,5 +259,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return max(60, 38+lines*16)
+	return max(62, 44+lines*18)
 }

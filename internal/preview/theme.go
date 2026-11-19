@@ -92,3 +92,24 @@ func (m *Model) theme() (*ui.Theme, design) {
 	t.TooltipDelay = 450 * time.Millisecond
 	return t, d
 }
+
+func translationScrollbarStyle(d design, visible bool) ui.ScrollbarStyle {
+	style := ui.ScrollbarStyle{
+		TrackWidth: 9,
+		ThumbWidth: 4,
+		Radius:     2,
+		MinLength:  22,
+		Track:      ui.RGBA(1, 1, 1, 0),
+		Thumb:      d.muted.Alpha(0.62),
+		Hover:      d.secondary.Alpha(0.76),
+		Active:     d.accent.Alpha(0.78),
+	}
+	if visible {
+		return style
+	}
+	hidden := ui.RGBA(1, 1, 1, 0)
+	style.Thumb = hidden
+	style.Hover = hidden
+	style.Active = hidden
+	return style
+}

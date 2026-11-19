@@ -135,6 +135,49 @@ func TestActivityDotsPulseInSequence(t *testing.T) {
 	}
 }
 
+func TestActivityDotsUseAnElasticMotion(t *testing.T) {
+	start := time.Unix(0, 0)
+	var minScale, maxScale, maxLift float32
+	minScale = 10
+	for offset := time.Duration(0); offset < activityDotPulse; offset += 10 * time.Millisecond {
+		_, lift, scale := activityDotMotion(start.Add(offset), 0)
+		minScale = min(minScale, scale)
+		maxScale = max(maxScale, scale)
+		maxLift = max(maxLift, absFloat(lift))
+	}
+	if minScale > 0.84 {
+		t.Fatalf("minimum activity scale = %.2f, want a visible contraction", minScale)
+	}
+	if maxScale < 1.18 {
+		t.Fatalf("maximum activity scale = %.2f, want an elastic overshoot", maxScale)
+	}
+	if maxLift < 2 {
+		t.Fatalf("maximum activity lift = %.2f, want a larger bounce", maxLift)
+	}
+}
+
+func TestActivityDotsAreLarger(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Phase:  "translate",
+		Results: []domain.ServiceResult{
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+
+	dot, ok := tester.Find("translation-activity-zhipu-dot-0")
+	if !ok {
+		t.Fatal("activity dot is missing")
+	}
+	if dot.W < 6 || dot.H < 6 {
+		t.Fatalf("activity dot size = %.1f × %.1f, want at least 6 × 6", dot.W, dot.H)
+	}
+}
+
 func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
@@ -195,6 +238,164 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 		if _, ok := tester.Find(fmt.Sprintf("translation-activity-zhipu-dot-%d", dot)); !ok {
 			t.Fatalf("activity dot %d should remain visible while text streams", dot)
 		}
+	}
+}
+
+func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: "Translated text"},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+
+	header, ok := tester.Find("translation-result-toggle-deepl")
+	if !ok {
+		t.Fatal("result header toggle is missing")
+	}
+	if header.H < 28 {
+		t.Fatalf("result header height = %.1f, want at least 28", header.H)
+	}
+	expanded, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("expanded result card is missing")
+	}
+	if !tester.HasText("Translated text") {
+		t.Fatal("results should be expanded by default")
+	}
+
+	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	collapsed, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("collapsed result card is missing")
+	}
+	if tester.HasText("Translated text") {
+		t.Fatal("collapsed result still shows its translation")
+	}
+	if collapsed.H >= expanded.H {
+		t.Fatalf("collapsed card height = %.1f, expanded = %.1f; want a shorter card", collapsed.H, expanded.H)
+	}
+
+	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	if !tester.HasText("Translated text") {
+		t.Fatal("expanded result does not show its translation again")
+	}
+}
+
+func TestFirstResultHeaderStaysFixedWhenTranslationWindowGrows(t *testing.T) {
+	model := NewModel()
+	text := "Short response"
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "running", PartialText: text},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	before, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("DeepL result is missing")
+	}
+
+	model.Task.Results[0].PartialText = strings.Repeat("Streaming output stays below the fixed top edge. ", 30)
+	tester.SetSize(TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	after, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("DeepL result disappeared after resizing")
+	}
+	if absFloat(after.Y-before.Y) > 0.5 {
+		t.Fatalf("first result moved from y %.1f to %.1f when the window grew", before.Y, after.Y)
+	}
+}
+
+func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: strings.Repeat("Long translated content. ", 80)},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	expandedHeight := model.TranslationWindowHeight(tester.Now())
+
+	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	collapsedHeight := model.TranslationWindowHeight(tester.Now())
+	if collapsedHeight >= expandedHeight {
+		t.Fatalf("collapsed window height = %d, expanded = %d; want a shorter window", collapsedHeight, expandedHeight)
+	}
+}
+
+func TestTranslationScrollbarsStayHiddenUntilTheirContainerScrolls(t *testing.T) {
+	model := NewModel()
+	model.Draft = strings.Repeat("composer line\n", 20)
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "running",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "running", PartialText: strings.Repeat("result line\n", 60)},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	if model.composerScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("composer scrollbar appeared before scrolling")
+	}
+	if model.resultsScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("result scrollbar appeared before scrolling")
+	}
+
+	tester.Wheel(100, 100, 0, 20)
+	tester.Frame()
+	if !model.composerScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("composer scrollbar did not appear while scrolling")
+	}
+
+	tester.Wheel(TranslationWidth/2, 300, 0, 20)
+	tester.Frame()
+	if !model.resultsScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("result scrollbar did not appear while scrolling")
+	}
+
+	tester.Advance(99 * time.Millisecond)
+	tester.Frame()
+	if !model.composerScrollActivity.VisibleAt(tester.Now()) ||
+		!model.resultsScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("scrollbars hid before the 100ms idle window ended")
+	}
+
+	tester.Advance(time.Millisecond)
+	tester.Frame()
+	if model.composerScrollActivity.VisibleAt(tester.Now()) ||
+		model.resultsScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("scrollbars did not hide after 100ms without scrolling")
 	}
 }
 

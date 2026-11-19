@@ -10,6 +10,8 @@ import (
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
+
+	"github.com/egoist/mygo"
 )
 
 func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
@@ -39,6 +41,19 @@ func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
 type fakeSingleInstanceApplication struct {
 	acquired bool
 	handler  func([]string, string)
+}
+
+type fakeTranslationWindow struct {
+	visible bool
+	centers int
+	shows   int
+}
+
+func (w *fakeTranslationWindow) IsVisible() bool { return w.visible }
+func (w *fakeTranslationWindow) Center()         { w.centers++ }
+func (w *fakeTranslationWindow) Show() {
+	w.shows++
+	w.visible = true
 }
 
 func (a *fakeSingleInstanceApplication) RequestSingleInstanceLock() bool {
@@ -74,6 +89,36 @@ func TestAcquireSingleInstanceStopsDuplicateLaunch(t *testing.T) {
 	}
 	if application.handler != nil {
 		t.Fatal("duplicate instance should not register a second-instance handler")
+	}
+}
+
+func TestTranslationResizeKeepsTheCapturedTopLeft(t *testing.T) {
+	var origin windowResizeOrigin
+	first := origin.Apply(mygo.Rectangle{X: 40, Y: 120, Width: 400, Height: 293}, 400, 360)
+	second := origin.Apply(mygo.Rectangle{X: 40, Y: 53, Width: 400, Height: 360}, 400, 500)
+
+	if first.X != 40 || first.Y != 120 {
+		t.Fatalf("first resize anchored at %d,%d", first.X, first.Y)
+	}
+	if second.X != 40 || second.Y != 120 {
+		t.Fatalf("later resize anchored at %d,%d, want the original top-left", second.X, second.Y)
+	}
+	if second.Width != 400 || second.Height != 500 {
+		t.Fatalf("resized bounds = %dx%d", second.Width, second.Height)
+	}
+}
+
+func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
+	window := &fakeTranslationWindow{visible: true}
+	presentTranslation(window)
+	if window.centers != 0 || window.shows != 1 {
+		t.Fatalf("visible translation presentation centered %d times and showed %d times", window.centers, window.shows)
+	}
+
+	window = &fakeTranslationWindow{}
+	presentTranslation(window)
+	if window.centers != 1 || window.shows != 1 {
+		t.Fatalf("hidden translation presentation centered %d times and showed %d times", window.centers, window.shows)
 	}
 }
 

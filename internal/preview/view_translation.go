@@ -20,10 +20,21 @@ var (
 		Enter:     &ui.Motion{Y: 7, Opacity: 0, Scale: 0.985},
 		Exit:      &ui.Motion{Y: 4, Opacity: 0, Scale: 0.99},
 	}
+	translationChevronTransition = ui.ElementTransition{
+		Duration: 150 * time.Millisecond,
+		Ease:     ui.EaseOut,
+	}
 )
 
 func (m *Model) TranslationView(c *ui.Context) {
+	now := c.Now()
+	composerScrolling := m.composerScrollActivity.VisibleAt(now)
+	resultsScrolling := m.resultsScrollActivity.VisibleAt(now)
+	if composerScrolling || resultsScrolling {
+		c.AnimationFrame()
+	}
 	theme, d := m.theme()
+	theme.ScrollbarStyle = translationScrollbarStyle(d, composerScrolling)
 	c.SetTheme(theme)
 	c.Root().Background(d.background)
 
@@ -78,6 +89,12 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 			AutoFocus().FontSize(13).FixedLineHeight(19).
 			TextColor(d.text).Placeholder("输入或粘贴需要翻译的文字").
 			PlaceholderColor(d.muted).Label("原文").
+			HandleInput(func(event ui.InputEvent) bool {
+				if event.Kind == ui.InputScroll {
+					m.composerScrollActivity.Touch(event.Time)
+				}
+				return false
+			}).
 			OnPaste(func(text string) bool {
 				if strings.TrimSpace(text) == "" {
 					return false
@@ -140,13 +157,22 @@ func languageButton(c *ui.Context, d design, label, accessibleLabel string) ui.E
 }
 
 func (m *Model) translationResults(c *ui.Context, d design) {
+	scrolling := m.resultsScrollActivity.VisibleAt(c.Now())
 	scroll := ui.Scroll(c).Key("translation-results-scroll").Label("翻译结果").
-		Fill().TrackScroll(&m.resultsScroll)
+		Fill().TrackScroll(&m.resultsScroll).
+		Scrollbars(scrolling).
+		ScrollbarStyle(translationScrollbarStyle(d, scrolling))
+	scroll.HandleInput(func(event ui.InputEvent) bool {
+		if event.Kind == ui.InputScroll {
+			m.resultsScrollActivity.Touch(event.Time)
+		}
+		return false
+	})
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {
 				if m.Task.Error != nil && len(m.Task.Results) == 0 {
-					resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false, false)
+					m.resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false, false)
 					return
 				}
 				for _, result := range m.Task.Results {
@@ -155,12 +181,12 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 					if streaming || active {
 						c.AnimationFrame()
 					}
-					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, active)
+					m.resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, active)
 				}
 				return
 			}
-			resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true, false)
-			resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false, false)
+			m.resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true, false)
+			m.resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false, false)
 		})
 	})
 }
@@ -183,7 +209,7 @@ func (m *Model) resultPresentation(
 	return stream.VisibleText(now), spans, !stream.Settled(now)
 }
 
-func resultCard(
+func (m *Model) resultCard(
 	c *ui.Context,
 	d design,
 	id string,
@@ -193,8 +219,13 @@ func resultCard(
 	preferred bool,
 	active bool,
 ) {
+	collapsed := m.collapsedResults[id]
+	height := estimatedResultCardHeight(text)
+	if collapsed {
+		height = 44
+	}
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
-		FillWidth().Height(float32(estimatedResultCardHeight(text))).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
+		FillWidth().Height(float32(height)).Shrink(0).Padding(6, 10).Gap(4).Radius(9).
 		Background(d.surface).Transition(translationCardTransition)
 	if preferred {
 		card = card.Border(1, d.accent.Alpha(0.48))
@@ -202,37 +233,52 @@ func resultCard(
 		card = card.Border(1, d.divider)
 	}
 	card.Children(func() {
-		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-			providerMark(c, provider, 19)
-			ui.Text(c, provider).FontSize(10).FontWeight(600).TextColor(d.secondary)
+		header := ui.ButtonBase(c.Key("translation-result-toggle-" + id)).
+			Label("translation-result-toggle-" + id).FillWidth().Height(28).PaddingX(0).Gap(8).
+			AlignItems(ui.Center).Radius(6)
+		if header.Clicked() {
+			if m.collapsedResults == nil {
+				m.collapsedResults = make(map[string]bool)
+			}
+			m.collapsedResults[id] = !m.collapsedResults[id]
+		}
+		header.Children(func() {
+			providerMark(c, provider, 23)
+			ui.Text(c, provider).FontSize(13).FontWeight(600).TextColor(d.text)
 			if active {
 				activityDots(c, d, id)
 			}
 			ui.Spacer(c)
 			if preferred {
-				ui.Text(c, "首选").FontSize(8).TextColor(d.accent)
+				ui.Text(c, "首选").FontSize(9).TextColor(d.accent)
 			}
+			rotation := float32(90)
+			if collapsed {
+				rotation = 0
+			}
+			ui.Icon(c, iconChevron).Size(11, 11).TextColor(d.muted).
+				Rotate(rotation).Transition(translationChevronTransition)
 		})
-		if text == "" {
+		if collapsed || text == "" {
 			return
 		} else if len(reveal) > 0 {
-			ui.RichText(c, reveal...).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
+			ui.RichText(c, reveal...).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
 			return
 		}
-		ui.Text(c, text).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
+		ui.Text(c, text).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
 	})
 }
 
 func activityDots(c *ui.Context, d design, id string) {
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Height(10).Children(func() {
+	ui.Row(c).Gap(2.5).AlignItems(ui.Center).Height(13).Children(func() {
 		for index := 0; index < activityDotCount; index++ {
 			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
 			_, lift, scale := activityDotMotion(c.Now(), index)
 			ui.Box(c).
 				Key(label).
 				Label(label).
-				Size(5, 5).
-				Radius(2.5).
+				Size(activityDotSize, activityDotSize).
+				Radius(activityDotSize/2).
 				Background(d.activity.Alpha(activityDotAlpha(c.Now(), index))).
 				Translate(0, lift).
 				Scale(scale, scale)

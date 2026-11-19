@@ -49,6 +49,23 @@ type appWindow struct {
 	resizeRunning  bool
 	resizeStop     chan struct{}
 	resizeHeight   int
+	resizeOrigin   windowResizeOrigin
+}
+
+type windowResizeOrigin struct {
+	x, y int
+	set  bool
+}
+
+func (o *windowResizeOrigin) Apply(bounds mygo.Rectangle, width, height int) mygo.Rectangle {
+	if !o.set {
+		o.x, o.y, o.set = bounds.X, bounds.Y, true
+	}
+	return mygo.Rectangle{X: o.x, Y: o.y, Width: width, Height: height}
+}
+
+func (o *windowResizeOrigin) Reset() {
+	*o = windowResizeOrigin{}
 }
 
 func main() {
@@ -321,8 +338,20 @@ func (a *appWindow) showTranslation() {
 	if a.settings != nil {
 		a.settings.Hide()
 	}
-	a.translate.Center()
-	a.translate.Show()
+	presentTranslation(a.translate)
+}
+
+type translationPresenter interface {
+	IsVisible() bool
+	Center()
+	Show()
+}
+
+func presentTranslation(w translationPresenter) {
+	if !w.IsVisible() {
+		w.Center()
+	}
+	w.Show()
 }
 
 func (a *appWindow) openInputTranslation() {
@@ -431,6 +460,7 @@ func (a *appWindow) resetTranslationSize() {
 	a.resizeRunning = false
 	a.resizeAnimator = nil
 	a.resizeHeight = preview.TranslationHeight
+	a.resizeOrigin.Reset()
 	a.resizeMu.Unlock()
 	if a.translate != nil {
 		a.translate.SetContentSize(preview.TranslationWidth, preview.TranslationHeight)
@@ -475,7 +505,12 @@ func (a *appWindow) animateTranslationSize(stop <-chan struct{}) {
 				height := int(math.Round(a.resizeAnimator.Current()))
 				if height != a.resizeHeight {
 					a.resizeHeight = height
-					a.translate.SetContentSize(preview.TranslationWidth, height)
+					bounds := a.translate.ContentBounds()
+					a.translate.SetContentBounds(a.resizeOrigin.Apply(
+						bounds,
+						preview.TranslationWidth,
+						height,
+					))
 				}
 				done = !a.model.StreamingActive(now) && a.resizeAnimator.Settled()
 				if done {
