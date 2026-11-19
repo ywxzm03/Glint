@@ -55,6 +55,44 @@ func TestInputTranslationAggregatesResults(t *testing.T) {
 	}
 }
 
+func TestTranslationResolvesAutomaticLanguagesAndHonorsAnExplicitTarget(t *testing.T) {
+	for _, test := range []struct {
+		name, source, target, wantSource, wantTarget string
+	}{
+		{"automatic source", "auto", "ja", "zh-Hans", "ja"},
+		{"automatic target for Chinese", "zh-Hant", "auto", "zh-Hant", "en"},
+		{"automatic target for Japanese", "ja", "auto", "ja", "zh-Hans"},
+		{"explicit Chinese target", "zh-Hans", "zh-Hans", "zh-Hans", "zh-Hans"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			done := make(chan domain.Event, 1)
+			coordinator := New(Config{
+				Options: func() QueryOptions {
+					return QueryOptions{DefaultTarget: "zh-Hans", Services: []domain.ServiceInstance{{ID: "one", Enabled: true}}}
+				},
+				Detector: fakeDetector{language: "zh-CN"},
+				Translators: func(domain.ServiceInstance) (Translator, error) {
+					return &fakeTranslator{results: map[string]result{"one": {translation: domain.Translation{Text: "Result"}}}}, nil
+				},
+				Emit: func(event domain.Event) {
+					if event.Kind == "task_done" {
+						done <- event
+					}
+				},
+			})
+			t.Cleanup(coordinator.Close)
+			coordinator.Begin(BeginCommand{Intent: domain.Intent{
+				Action: domain.InputTranslate, Text: "一段文本",
+				Languages: domain.LanguageChoice{Source: test.source, Target: test.target},
+			}})
+			task := waitTask(t, done).Task
+			if task.State != "succeeded" || task.Source != test.wantSource || task.Target != test.wantTarget {
+				t.Fatalf("task = %+v, want %s to %s", task, test.wantSource, test.wantTarget)
+			}
+		})
+	}
+}
+
 func TestEmptyInputTranslationStaysDraft(t *testing.T) {
 	events := make(chan domain.Event, 1)
 	coordinator := New(Config{

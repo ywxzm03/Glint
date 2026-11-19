@@ -47,6 +47,11 @@ func TestChatAdapterCompleteJSON(t *testing.T) {
 	if got.Model != "test-model" || got.Stream || len(got.Messages) != 2 {
 		t.Fatalf("request = %+v", got)
 	}
+	instructions := got.Messages[0]
+	if instructions.Role != "system" || !strings.Contains(instructions.Content, "Translate faithfully") ||
+		!strings.Contains(instructions.Content, "from en to zh-Hans") {
+		t.Fatalf("system message = %+v, want the custom prompt and selected translation direction", instructions)
+	}
 }
 
 func TestChatAdapterStreamsUTF8AcrossChunks(t *testing.T) {

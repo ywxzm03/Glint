@@ -102,7 +102,11 @@ func main() {
 
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.WhenReady(a.ready)
-	mygo.App.OnActivate(func(bool) { a.showSettings() })
+	mygo.App.OnActivate(func(bool) {
+		if a.translate == nil || !a.translate.IsVisible() {
+			a.showSettings()
+		}
+	})
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		if a.workflow != nil {
@@ -211,10 +215,10 @@ func (a *appWindow) ready() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		AlwaysOnTop:       true,
 		BackgroundColor:   "#131416",
 		Content:           ui.View(a.renderTranslation),
 	})
+	a.model.OnPinChange = a.translate.SetAlwaysOnTop
 	a.translate.OnBlur(func() {
 		if !a.model.Pinned {
 			a.translate.Hide()
@@ -343,7 +347,7 @@ func (a *appWindow) showTranslation() {
 	if a.settings != nil {
 		a.settings.Hide()
 	}
-	presentTranslation(a.translate)
+	presentTranslation(a.translate, a.model.Pinned)
 }
 
 type translationPresenter interface {
@@ -352,8 +356,8 @@ type translationPresenter interface {
 	Show()
 }
 
-func presentTranslation(w translationPresenter) {
-	if !w.IsVisible() {
+func presentTranslation(w translationPresenter, pinned bool) {
+	if !pinned && !w.IsVisible() {
 		w.Center()
 	}
 	w.Show()
@@ -364,7 +368,7 @@ func (a *appWindow) openInputTranslation() {
 	a.model.ShowDemo = false
 	a.model.ResetTask()
 	a.showTranslation()
-	a.begin(domain.Intent{Action: domain.InputTranslate})
+	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate}})
 	a.startTranslationResizeAnimation()
 }
 
@@ -377,7 +381,7 @@ func (a *appWindow) openSelectionTranslation() {
 	a.translate.Hide()
 	a.model.ShowDemo = false
 	a.model.ResetTask()
-	a.workflow.Begin(workflow.BeginCommand{
+	a.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
 		SelectionTarget: target,
 	})
@@ -399,62 +403,51 @@ func (a *appWindow) startScreenshot(action domain.Action) {
 	a.translate.Hide()
 	a.model.ShowDemo = false
 	a.model.ResetTask()
-	a.begin(domain.Intent{Action: action})
+	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
 }
 
-func (a *appWindow) begin(intent domain.Intent, commands ...workflow.BeginCommand) {
+func (a *appWindow) begin(command workflow.BeginCommand) {
 	if a.workflow == nil {
 		return
 	}
-	a.resetTranslationSize()
-	command := workflow.BeginCommand{Intent: intent}
-	if len(commands) > 0 {
-		command = commands[0]
+	if command.Intent.Action != domain.ScreenshotOCR {
+		command.Intent.Languages = a.model.TranslationLanguages()
 	}
+	a.resetTranslationSize()
 	a.workflow.Begin(command)
 }
 
 func (a *appWindow) submitInput(text string) {
 	a.model.ShowDemo = false
 	a.model.ResetTask()
-	a.begin(domain.Intent{Action: domain.InputTranslate, Text: text})
+	a.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate, Text: text}})
 }
 
 func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 	if a.workflow == nil {
 		return
 	}
-	if event.Kind == "delta" || event.Kind == "service_done" || event.Kind == "phase" {
-		snapshot := a.workflow.Snapshot()
-		if snapshot != nil {
-			a.translate.Update(func() {
-				a.model.SetTask(snapshot, time.Now())
-				if event.Kind == "phase" && event.Phase == "translate" &&
-					snapshot.Action != domain.InputTranslate {
-					a.model.Draft = snapshot.SourceText
-				}
-			})
-			a.startTranslationResizeAnimation()
-		}
-		if event.Kind == "phase" && event.Phase == "translate" {
-			a.showTranslation()
-		}
+	switch event.Kind {
+	case "phase", "delta", "service_done", "task_done":
+	default:
 		return
 	}
-	if event.Kind != "task_done" || event.Task == nil {
-		return
-	}
-	task := event.Task
 	a.translate.Update(func() {
+		task := a.workflow.Snapshot()
+		if task == nil || task.Ref != event.Ref {
+			return
+		}
 		a.model.SetTask(task, time.Now())
-		if task.Action != domain.InputTranslate && task.SourceText != "" {
+		if task.Action != domain.InputTranslate && task.SourceText != "" && (event.Phase == "translate" || event.Kind == "task_done") {
 			a.model.Draft = task.SourceText
 		}
+		a.startTranslationResizeAnimation()
+		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
+			if event.Phase == "translate" || event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
+				a.showTranslation()
+			}
+		}
 	})
-	a.startTranslationResizeAnimation()
-	if task.Action != domain.ScreenshotOCR {
-		a.showTranslation()
-	}
 }
 
 func (a *appWindow) resetTranslationSize() {

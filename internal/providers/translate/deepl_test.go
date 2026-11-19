@@ -24,7 +24,7 @@ func TestDeepLAdapter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if form.Get("text") != "Hello" || form.Get("target_lang") != "ZH-HANS" {
+		if form.Get("text") != "Hello" || form.Get("target_lang") != "ZH-HANS" || form.Has("source_lang") {
 			t.Errorf("form = %#v", form)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -45,5 +45,33 @@ func TestDeepLAdapter(t *testing.T) {
 	}
 	if result.Text != "你好" || result.Source != "en" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestDeepLAdapterUsesSupportedCodesForSelectedLanguages(t *testing.T) {
+	for _, pair := range []struct{ source, target, wantSource, wantTarget string }{
+		{"zh-Hant", "en", "ZH", "EN-US"},
+		{"zh-Hans", "pt", "ZH", "PT-PT"},
+		{"ar", "zh-Hant", "AR", "ZH-HANT"},
+	} {
+		t.Run(pair.source+"-to-"+pair.target, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := r.ParseForm(); err != nil {
+					t.Error(err)
+					return
+				}
+				if r.Form.Get("source_lang") != pair.wantSource || r.Form.Get("target_lang") != pair.wantTarget {
+					t.Errorf("language parameters = %v, want %s to %s", r.Form, pair.wantSource, pair.wantTarget)
+				}
+				_, _ = w.Write([]byte(`{"translations":[{"text":"Result"}]}`))
+			}))
+			defer server.Close()
+			_, err := NewDeepLAdapter(server.Client()).Translate(context.Background(),
+				domain.TranslateRequest{Text: "Example", Source: pair.source, Target: pair.target},
+				serviceWithOptions(t, map[string]any{"endpoint": server.URL}), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

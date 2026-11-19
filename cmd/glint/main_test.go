@@ -6,13 +6,73 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"glint/internal/domain"
+	"glint/internal/preview"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
+	"glint/internal/workflow"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
+
+type recordingTranslator struct {
+	requests chan domain.TranslateRequest
+}
+
+func (r recordingTranslator) Translate(_ context.Context, req domain.TranslateRequest, _ domain.ServiceInstance, _ func(string)) (domain.Translation, error) {
+	r.requests <- req
+	return domain.Translation{Text: "Übersetzt", Target: req.Target}, nil
+}
+
+func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
+	translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
+	a := &appWindow{model: preview.NewModel(), workflow: workflow.New(workflow.Config{
+		Options: func() workflow.QueryOptions {
+			return workflow.QueryOptions{Services: []domain.ServiceInstance{{ID: "one", Enabled: true}}}
+		},
+		Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
+	})}
+	t.Cleanup(a.workflow.Close)
+	a.model.OnSubmit = a.submitInput
+	a.model.Draft = "こんにちは"
+	tester := ui.NewTester(a.model.TranslationView, preview.TranslationWidth, preview.TranslationHeight)
+	if !tester.HasText("自动检测") || !tester.HasText("简体中文") {
+		t.Fatal("the language bar should start on automatic detection and simplified Chinese")
+	}
+	for _, choice := range []struct{ button, automatic, language string }{
+		{"源语言", "自动检测", "日语  Japanese"},
+		{"目标语言", "自动选择", "德语  German"},
+	} {
+		if err := tester.Click(choice.button); err != nil {
+			t.Fatal(err)
+		}
+		menu := tester.Menu()
+		if len(menu) != 15 || menu[0] != choice.automatic || menu[len(menu)-1] != "阿拉伯语  Arabic" {
+			t.Fatalf("%s menu = %q, want the automatic option and the 14 supported languages", choice.button, menu)
+		}
+		if menu[3] != "中文繁体  Traditional Chinese" {
+			t.Fatalf("%s menu = %q, want 中文繁体 in the supported language list", choice.button, menu)
+		}
+		if err := tester.ChooseMenuItem(choice.language); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tester.Click("原文"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	select {
+	case req := <-translator.requests:
+		if req.Text != "こんにちは" || req.Source != "ja" || req.Target != "de" {
+			t.Fatalf("provider request = %+v, want Japanese to German", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("selected languages did not reach the translation provider")
+	}
+}
 
 func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
 	definition, ok := catalog.Definition("zhipu")
@@ -110,15 +170,21 @@ func TestTranslationResizeKeepsTheCapturedTopLeft(t *testing.T) {
 
 func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
 	window := &fakeTranslationWindow{visible: true}
-	presentTranslation(window)
+	presentTranslation(window, false)
 	if window.centers != 0 || window.shows != 1 {
 		t.Fatalf("visible translation presentation centered %d times and showed %d times", window.centers, window.shows)
 	}
 
 	window = &fakeTranslationWindow{}
-	presentTranslation(window)
+	presentTranslation(window, false)
 	if window.centers != 1 || window.shows != 1 {
 		t.Fatalf("hidden translation presentation centered %d times and showed %d times", window.centers, window.shows)
+	}
+
+	window = &fakeTranslationWindow{}
+	presentTranslation(window, true)
+	if window.centers != 0 || window.shows != 1 {
+		t.Fatalf("pinned translation presentation centered %d times and showed %d times", window.centers, window.shows)
 	}
 }
 

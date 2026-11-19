@@ -114,13 +114,10 @@ func (a *ChatAdapter) Translate(
 	if strings.TrimSpace(model) == "" {
 		return domain.Translation{}, errors.New("chat model is empty")
 	}
-	if strings.TrimSpace(prompt) == "" {
-		prompt = defaultTranslationPrompt(req.Source, req.Target)
-	}
 	payload := chatRequest{
 		Model: model,
 		Messages: []chatMessage{
-			{Role: "system", Content: prompt},
+			{Role: "system", Content: translationPrompt(req.Source, req.Target, prompt)},
 			{Role: "user", Content: req.Text},
 		},
 		Stream: stream,
@@ -274,11 +271,15 @@ func chatText(response chatResponse) (string, error) {
 	return "", providers.NewError("invalid_response", "翻译服务没有返回有效结果", true)
 }
 
-func defaultTranslationPrompt(source, target string) string {
+func translationPrompt(source, target, custom string) string {
 	if source == "" || source == "auto" {
-		source = "自动检测的语言"
+		source = "the detected language"
 	}
-	return fmt.Sprintf("Translate from %s to %s. Return only the translated text and preserve paragraph breaks.", source, target)
+	direction := fmt.Sprintf("Translate from %s to %s.", source, target)
+	if custom = strings.TrimSpace(custom); custom != "" {
+		return custom + "\n\n" + direction
+	}
+	return direction + " Return only the translated text and preserve paragraph breaks."
 }
 
 func mapTransportError(err error) error {

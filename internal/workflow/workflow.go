@@ -291,16 +291,10 @@ func (c *Coordinator) translate(t *task, text string) {
 
 func (c *Coordinator) chooseLanguages(t *task, text string) (string, string, error) {
 	c.mu.Lock()
-	source := strings.TrimSpace(t.snapshot.Source)
-	target := strings.TrimSpace(t.snapshot.Target)
+	source := normalizeLanguage(t.snapshot.Source)
+	target := normalizeLanguage(t.snapshot.Target)
 	c.mu.Unlock()
-	if target == "" {
-		target = strings.TrimSpace(t.options.DefaultTarget)
-	}
-	if target == "" {
-		target = "zh-Hans"
-	}
-	if source == "" && c.config.Detector != nil {
+	if (source == "" || source == "auto") && c.config.Detector != nil {
 		detected, err := c.config.Detector.DetectLanguage(t.ctx, text)
 		if err != nil {
 			return "", "", err
@@ -310,8 +304,17 @@ func (c *Coordinator) chooseLanguages(t *task, text string) (string, string, err
 	if source == "" || source == "auto" || source == "und" {
 		return "", "", providers.NewError("language_unknown", "无法确定原文语言，请手动选择", false)
 	}
-	if source == target && strings.HasPrefix(source, "zh") {
-		target = "en"
+	if target == "" {
+		target = normalizeLanguage(t.options.DefaultTarget)
+		if target == "" || target == "zh-Hans" && strings.HasPrefix(source, "zh-") {
+			target = "auto"
+		}
+	}
+	if target == "auto" {
+		target = "zh-Hans"
+		if strings.HasPrefix(source, "zh-") {
+			target = "en"
+		}
 	}
 	return source, target, nil
 }
@@ -698,10 +701,11 @@ func queuedResults(
 }
 
 func normalizeLanguage(language string) string {
-	switch strings.ToLower(strings.ReplaceAll(language, "_", "-")) {
-	case "zh", "zh-cn", "zh-sg":
+	language = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(language), "_", "-"))
+	switch language {
+	case "zh", "zh-hans", "zh-cn", "zh-sg":
 		return "zh-Hans"
-	case "zh-tw", "zh-hk", "zh-mo":
+	case "zh-hant", "zh-tw", "zh-hk", "zh-mo":
 		return "zh-Hant"
 	default:
 		return language

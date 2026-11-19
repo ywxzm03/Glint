@@ -36,12 +36,20 @@ func (a *DeepLAdapter) Translate(
 	if !ok || endpoint == "" {
 		endpoint = "https://api-free.deepl.com/v2/translate"
 	}
-	form := url.Values{
-		"text":        {req.Text},
-		"target_lang": {strings.ToUpper(req.Target)},
+	target := strings.ToUpper(req.Target)
+	switch target {
+	case "EN":
+		target = "EN-US"
+	case "PT":
+		target = "PT-PT"
 	}
-	if req.Source != "" && req.Source != "auto" {
-		form.Set("source_lang", strings.ToUpper(req.Source))
+	form := url.Values{"text": {req.Text}, "target_lang": {target}}
+	switch source := strings.ToUpper(req.Source); source {
+	case "ZH-HANS", "ZH-HANT":
+		form.Set("source_lang", "ZH")
+	case "", "AUTO":
+	default:
+		form.Set("source_lang", source)
 	}
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
