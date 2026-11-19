@@ -37,7 +37,6 @@ const (
 	SectionGeneral Section = iota
 	SectionServices
 	SectionOCR
-	SectionShortcuts
 	SectionAbout
 )
 

@@ -24,13 +24,16 @@ func TestSettingsNavigation(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "通用"); !ok {
 		t.Fatal("settings should open on the general page")
 	}
-	for _, section := range []string{"服务", "OCR", "快捷键", "关于", "通用"} {
+	for _, section := range []string{"服务", "OCR", "关于", "通用"} {
 		if err := tester.Click(section); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := tester.AccessByRole(ui.RoleHeading, section); !ok {
 			t.Fatalf("clicking %q did not open its settings page", section)
 		}
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, "快捷键"); ok {
+		t.Fatal("dedicated shortcuts navigation should be removed")
 	}
 }
 

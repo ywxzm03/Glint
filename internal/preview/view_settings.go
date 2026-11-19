@@ -80,8 +80,6 @@ func settingsPageLabel(section Section) string {
 		return "services"
 	case SectionOCR:
 		return "ocr"
-	case SectionShortcuts:
-		return "shortcuts"
 	case SectionAbout:
 		return "about"
 	default:
@@ -108,8 +106,6 @@ func (m *Model) settingsContent(c *ui.Context, d design) {
 			m.servicesPage(c, d)
 		case SectionOCR:
 			m.ocrPage(c, d)
-		case SectionShortcuts:
-			m.shortcutsPage(c, d)
 		case SectionAbout:
 			m.aboutPage(c, d)
 		default:
@@ -139,7 +135,6 @@ func (m *Model) settingsRail(c *ui.Context, d design) {
 			m.navItem(c, d, SectionGeneral, "通用", iconGeneral)
 			m.navItem(c, d, SectionServices, "服务", iconServices)
 			m.navItem(c, d, SectionOCR, "OCR", iconOCR)
-			m.navItem(c, d, SectionShortcuts, "快捷键", iconCommand)
 			ui.Spacer(c)
 			m.navItem(c, d, SectionAbout, "关于", iconAbout)
 		})
@@ -179,8 +174,6 @@ func settingsNavSelectorTop(section Section) float32 {
 		return settingsNavItemHeight + settingsNavItemGap
 	case SectionOCR:
 		return 2 * (settingsNavItemHeight + settingsNavItemGap)
-	case SectionShortcuts:
-		return 3 * (settingsNavItemHeight + settingsNavItemGap)
 	default:
 		return 0
 	}
@@ -250,17 +243,6 @@ func (m *Model) ocrPage(c *ui.Context, d design) {
 			&m.Config.KeepOCRParagraphs)
 		m.configToggleRow(c, d, "自动复制结果", "识别完成后写入剪贴板",
 			&m.Config.OCRAutoCopy)
-	})
-}
-
-func (m *Model) shortcutsPage(c *ui.Context, d design) {
-	m.pageHeader(c, d, "快捷键")
-	ui.Column(c).Gap(2).Children(func() {
-		m.sectionTitle(c, d, "全局快捷键")
-		m.hotkeyInputRow(c, d, "划词翻译", &m.Config.Hotkeys.Selection)
-		m.hotkeyInputRow(c, d, "截图翻译", &m.Config.Hotkeys.Screenshot)
-		m.hotkeyInputRow(c, d, "输入翻译", &m.Config.Hotkeys.Input)
-		m.hotkeyInputRow(c, d, "截图 OCR", &m.Config.Hotkeys.OCR)
 	})
 }
 
