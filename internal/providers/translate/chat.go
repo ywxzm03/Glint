@@ -22,6 +22,8 @@ type Error = providers.Error
 
 type EmitFunc func(string)
 
+const defaultChatEndpoint = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+
 type Adapter interface {
 	Translate(
 		ctx context.Context,
@@ -85,16 +87,9 @@ func (a *ChatAdapter) Translate(
 	credentials map[string]string,
 	emit EmitFunc,
 ) (domain.Translation, error) {
-	endpoint, _, err := httpclient.Option[string](service, "endpoint")
+	endpoint, err := resolveChatEndpoint(service)
 	if err != nil {
 		return domain.Translation{}, err
-	}
-	endpoint = strings.TrimSpace(endpoint)
-	if endpoint == "" {
-		return domain.Translation{}, errors.New("chat endpoint is empty")
-	}
-	if _, err := url.ParseRequestURI(endpoint); err != nil {
-		return domain.Translation{}, fmt.Errorf("invalid chat endpoint: %w", err)
 	}
 	model, _, err := httpclient.Option[string](service, "model")
 	if err != nil {
@@ -162,6 +157,21 @@ func (a *ChatAdapter) Translate(
 		return domain.Translation{}, err
 	}
 	return domain.Translation{Text: text, Source: req.Source, Target: req.Target, Format: "plain"}, nil
+}
+
+func resolveChatEndpoint(service domain.ServiceInstance) (string, error) {
+	endpoint, _, err := httpclient.Option[string](service, "endpoint")
+	if err != nil {
+		return "", err
+	}
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		endpoint = defaultChatEndpoint
+	}
+	if _, err := url.ParseRequestURI(endpoint); err != nil {
+		return "", fmt.Errorf("invalid chat endpoint: %w", err)
+	}
+	return endpoint, nil
 }
 
 func readChatStream(body io.Reader, emit EmitFunc) (string, error) {

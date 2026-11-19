@@ -11,10 +11,6 @@ var definitions = map[string]domain.ProviderDefinition{
 	"deepl": {
 		ID: "deepl", Name: "DeepL", Category: "translate",
 		Fields: []domain.ProviderField{
-			{
-				Key: "endpoint", Label: "接口地址", Kind: "text", Required: true,
-				Default: rawString("https://api-free.deepl.com/v2/translate"),
-			},
 			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
 		},
 	},
@@ -22,14 +18,9 @@ var definitions = map[string]domain.ProviderDefinition{
 		ID: "zhipu", Name: "智谱翻译", Category: "translate",
 		Fields: []domain.ProviderField{
 			{
-				Key: "endpoint", Label: "接口地址", Kind: "text", Required: true,
-				Default: rawString("https://open.bigmodel.cn/api/paas/v4/chat/completions"),
-			},
-			{
 				Key: "model", Label: "模型", Kind: "text", Required: true,
 				Default: rawString("glm-4-flash"),
 			},
-			{Key: "prompt", Label: "翻译提示词", Kind: "text"},
 			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
 		},
 	},
@@ -38,10 +29,6 @@ var definitions = map[string]domain.ProviderDefinition{
 		Fields: []domain.ProviderField{
 			{Key: "access_key", Label: "Access Key", Kind: "password", Required: true, Secret: true},
 			{Key: "secret_key", Label: "Secret Key", Kind: "password", Required: true, Secret: true},
-			{
-				Key: "endpoint", Label: "接口地址", Kind: "text",
-				Default: rawString("https://visual.volcengineapi.com"),
-			},
 			{
 				Key: "mode", Label: "识别模式", Kind: "select", Default: rawString("text_block"),
 				Choices: []string{"default", "text_block"},

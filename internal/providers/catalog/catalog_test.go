@@ -29,9 +29,9 @@ func TestCatalogDescriptorsAreUsable(t *testing.T) {
 
 func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	tests := map[string][]string{
-		"deepl":          {"endpoint", "api_key"},
-		"zhipu":          {"endpoint", "model", "prompt", "api_key"},
-		"volcengine-ocr": {"access_key", "secret_key", "endpoint", "mode"},
+		"deepl":          {"api_key"},
+		"zhipu":          {"model", "api_key"},
+		"volcengine-ocr": {"access_key", "secret_key", "mode"},
 	}
 	for id, want := range tests {
 		definition, ok := Definition(id)
@@ -48,19 +48,12 @@ func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	}
 }
 
-func TestInitialProviderEndpointDefaults(t *testing.T) {
-	tests := map[string]string{
-		"deepl":          "https://api-free.deepl.com/v2/translate",
-		"zhipu":          "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-		"volcengine-ocr": "https://visual.volcengineapi.com",
-	}
-	for id, want := range tests {
-		definition, ok := Definition(id)
-		if !ok {
-			t.Fatalf("missing provider %q", id)
-		}
-		if got := fieldDefault(definition, "endpoint"); got != want {
-			t.Errorf("%s endpoint = %q, want %q", id, got, want)
+func TestInitialProviderDefinitionsOmitInfrastructureFields(t *testing.T) {
+	for _, definition := range All() {
+		for _, field := range definition.Fields {
+			if field.Key == "endpoint" || field.Key == "prompt" {
+				t.Errorf("%s should not expose %q", definition.ID, field.Key)
+			}
 		}
 	}
 }

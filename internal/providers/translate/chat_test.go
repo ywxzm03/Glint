@@ -12,6 +12,16 @@ import (
 	"glint/internal/domain"
 )
 
+func TestChatEndpointUsesBuiltInDefaultWhenNotConfigured(t *testing.T) {
+	endpoint, err := resolveChatEndpoint(serviceWithOptions(t, map[string]any{"model": "glm-4-flash"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if endpoint != "https://open.bigmodel.cn/api/paas/v4/chat/completions" {
+		t.Fatalf("endpoint = %q", endpoint)
+	}
+}
+
 func TestChatAdapterCompleteJSON(t *testing.T) {
 	var got chatRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

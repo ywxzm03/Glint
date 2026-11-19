@@ -24,6 +24,7 @@ type design struct {
 	activity     ui.Color
 	success      ui.Color
 	errorText    ui.Color
+	switchAccent ui.Color
 }
 
 func darkDesign() design {
@@ -45,6 +46,7 @@ func darkDesign() design {
 		activity:     ui.Hex("#FCBE03"),
 		success:      ui.Hex("#86B49A"),
 		errorText:    ui.Hex("#E19696"),
+		switchAccent: ui.Hex("#2F8BFF"),
 	}
 }
 
@@ -67,6 +69,7 @@ func lightDesign() design {
 		activity:     ui.Hex("#B87900"),
 		success:      ui.Hex("#4F8062"),
 		errorText:    ui.Hex("#A84444"),
+		switchAccent: ui.Hex("#0878F9"),
 	}
 }
 

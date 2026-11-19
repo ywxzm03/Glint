@@ -95,10 +95,14 @@ func (m *Model) settingsPageScrolls() bool {
 }
 
 func (m *Model) settingsContent(c *ui.Context, d design) {
+	if m.Section == SectionServices {
+		ui.Column(c).Fill().Padding(16, 18, 16, 16).Children(func() {
+			m.servicesPage(c, d)
+		})
+		return
+	}
 	ui.Column(c).Fill().Padding(30, 30, 26, 30).Gap(14).Children(func() {
 		switch m.Section {
-		case SectionServices:
-			m.servicesPage(c, d)
 		case SectionOCR:
 			m.ocrPage(c, d)
 		case SectionAbout:
@@ -160,6 +164,9 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 	})
 	if button.Clicked() {
 		m.Section = section
+		if section == SectionServices {
+			m.ensureServiceSelection()
+		}
 	}
 }
 

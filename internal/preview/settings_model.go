@@ -32,6 +32,23 @@ func cloneService(source domain.ServiceInstance) domain.ServiceInstance {
 	return clone
 }
 
+func serviceWithSupportedOptions(
+	service domain.ServiceInstance,
+	definition domain.ProviderDefinition,
+) domain.ServiceInstance {
+	supported := make(map[string]json.RawMessage, len(definition.Fields))
+	for _, field := range definition.Fields {
+		if field.Secret {
+			continue
+		}
+		if value, ok := service.Options[field.Key]; ok {
+			supported[field.Key] = append(json.RawMessage(nil), value...)
+		}
+	}
+	service.Options = supported
+	return service
+}
+
 func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
 	var services []domain.ServiceInstance
 	for _, service := range m.Config.Services {
@@ -41,6 +58,16 @@ func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
 		}
 	}
 	return services
+}
+
+func (m *Model) ensureServiceSelection() {
+	if m.ServiceDraft != nil {
+		return
+	}
+	for _, service := range m.Config.Services {
+		m.beginService(service)
+		return
+	}
 }
 
 func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
@@ -55,6 +82,8 @@ func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
 }
 
 func (m *Model) beginService(service domain.ServiceInstance) {
+	definition, _ := catalog.Definition(service.ProviderID)
+	service = serviceWithSupportedOptions(service, definition)
 	m.addingService = false
 	m.ServiceDraft = ptr(cloneService(service))
 	m.serviceBaseline = cloneService(service)
@@ -65,7 +94,6 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.SecretVisible = map[string]bool{}
 	m.SecretChanged = map[string]bool{}
 	m.invalidateServiceValidation()
-	definition, _ := catalog.Definition(service.ProviderID)
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
@@ -169,6 +197,11 @@ func (m *Model) deleteService() {
 		return
 	}
 	id := m.ServiceDraft.ID
+	if !m.servicePersisted {
+		m.closeServiceEditor()
+		m.ensureServiceSelection()
+		return
+	}
 	if m.OnDeleteService != nil {
 		saved, err := m.OnDeleteService(id)
 		if err != nil {
@@ -177,6 +210,7 @@ func (m *Model) deleteService() {
 		}
 		m.SetConfig(saved)
 		m.closeServiceEditor()
+		m.ensureServiceSelection()
 		return
 	}
 	services := m.Config.Services[:0]
@@ -200,6 +234,41 @@ func (m *Model) deleteService() {
 		m.Config.PreferredTranslationServiceID = ""
 	}
 	m.closeServiceEditor()
+	m.ensureServiceSelection()
+}
+
+func (m *Model) setServiceEnabled(id string, enabled bool) {
+	index := -1
+	for i, service := range m.Config.Services {
+		if service.ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return
+	}
+	service := cloneService(m.Config.Services[index])
+	service.Enabled = enabled
+	saved := cloneConfig(m.Config)
+	saved.Services[index] = service
+	if m.OnSaveService != nil {
+		next, err := m.OnSaveService(service, nil)
+		if err != nil {
+			m.SettingsNotice = err.Error()
+			return
+		}
+		saved = next
+	}
+	m.SetConfig(saved)
+	if m.ServiceDraft != nil && m.ServiceDraft.ID == id {
+		m.ServiceDraft.Enabled = enabled
+		if m.servicePersisted {
+			m.serviceBaseline.Enabled = enabled
+		}
+		m.invalidateServiceValidation()
+	}
+	m.SettingsNotice = ""
 }
 
 func (m *Model) closeServiceEditor() {
@@ -259,6 +328,8 @@ func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID stri
 		if service.ID != serviceID {
 			continue
 		}
+		definition, _ := catalog.Definition(service.ProviderID)
+		service = serviceWithSupportedOptions(service, definition)
 		m.ServiceDraft = ptr(cloneService(service))
 		m.serviceBaseline = cloneService(service)
 		break
