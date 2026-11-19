@@ -71,10 +71,11 @@ func toolbarButtonSized(c *ui.Context, d design, label string, icon *ui.SVG, sel
 }
 
 func (m *Model) translationComposer(c *ui.Context, d design) {
-	ui.Column(c).Key("translation-input-shell").Label("translation-input-shell").
-		FillWidth().Height(88).MarginY(1).Padding(9).
+	composer := ui.Column(c).Key("translation-input-shell").Label("translation-input-shell").
+		FillWidth().Shrink(0).MarginY(1).Padding(9).
 		Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
-		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).Fill().AutoFocus().FontSize(13).FixedLineHeight(19).
+		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).FillWidth().Lines(4, 9).
+			AutoFocus().FontSize(13).FixedLineHeight(19).
 			TextColor(d.text).Placeholder("输入或粘贴需要翻译的文字").
 			PlaceholderColor(d.muted).Label("原文")
 		input.OnTextKey(func(key ui.TextKey) bool {
@@ -93,6 +94,7 @@ func (m *Model) translationComposer(c *ui.Context, d design) {
 			return true
 		})
 	})
+	m.observeComposerHeight(composer.Bounds().H, c)
 }
 
 func (m *Model) languageBar(c *ui.Context, d design) {

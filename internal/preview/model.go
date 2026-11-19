@@ -2,6 +2,7 @@ package preview
 
 import (
 	"image"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,7 @@ const (
 	TranslationMaxHeight = 560
 	settingsRailWidth    = 184
 	settingsTopPadding   = 34
+	composerBaseHeight   = 88
 )
 
 type Mode uint8
@@ -48,8 +50,12 @@ type Model struct {
 	OnSubmit func(string)
 	Pinned   bool
 
-	streams     map[string]*StreamingText
-	streamQuery string
+	OnComposerResize func()
+
+	streams              map[string]*StreamingText
+	streamQuery          string
+	composerHeight       float32
+	composerMeasureFrame bool
 
 	resultsScroll ui.ScrollState
 	resultsFollow bool
@@ -153,17 +159,38 @@ func (m *Model) StreamingActive(now time.Time) bool {
 }
 
 func (m *Model) TranslationWindowHeight(now time.Time) int {
-	if m.Task == nil || len(m.Task.Results) == 0 {
-		return TranslationHeight
-	}
-	resultHeight := 8
-	for index, result := range m.Task.Results {
-		if index > 0 {
-			resultHeight += 6
+	composerExtra := max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
+	resultExtra := 0
+	if m.Task != nil && len(m.Task.Results) > 0 {
+		resultHeight := 8
+		for index, result := range m.Task.Results {
+			if index > 0 {
+				resultHeight += 6
+			}
+			resultHeight += estimatedResultCardHeight(resultTextAt(result, m.streams, now))
 		}
-		resultHeight += estimatedResultCardHeight(resultTextAt(result, m.streams, now))
+		resultExtra = max(0, 150+resultHeight-TranslationHeight)
 	}
-	return min(max(TranslationHeight, 150+resultHeight), TranslationMaxHeight)
+	return min(TranslationHeight+composerExtra+resultExtra, TranslationMaxHeight)
+}
+
+func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
+	if height <= 0 {
+		if !m.composerMeasureFrame {
+			m.composerMeasureFrame = true
+			c.AnimationFrame()
+		}
+		return
+	}
+	m.composerMeasureFrame = false
+	if absFloat64(float64(m.composerHeight-height)) < 0.5 {
+		return
+	}
+	hadHeight := m.composerHeight > 0
+	m.composerHeight = height
+	if hadHeight && m.OnComposerResize != nil {
+		m.OnComposerResize()
+	}
 }
 
 func (m *Model) Render(mode Mode) *image.RGBA {

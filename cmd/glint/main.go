@@ -149,6 +149,7 @@ func (a *appWindow) ready() {
 		})
 	}
 	a.model.OnSubmit = a.submitInput
+	a.model.OnComposerResize = a.startTranslationResizeAnimation
 	cfg := a.currentConfig()
 	a.model.SetConfig(cfg)
 	a.model.OnSavePreferences = a.savePreferences

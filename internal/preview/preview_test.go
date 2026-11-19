@@ -104,6 +104,67 @@ func TestTranslationComposerUsesTallerInput(t *testing.T) {
 	}
 }
 
+func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
+	emptyModel := NewModel()
+	emptyTester := ui.NewTester(emptyModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	emptyTester.Frame()
+	emptyTester.Frame()
+	empty, ok := emptyTester.Find("translation-input-shell")
+	if !ok {
+		t.Fatal("translation composer is missing")
+	}
+
+	grownModel := NewModel()
+	grownModel.Draft = strings.Repeat("需要自适应高度的输入内容，", 12)
+	grownTester := ui.NewTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	grownTester.Frame()
+	grownTester.Frame()
+	grown, ok := grownTester.Find("translation-input-shell")
+	if !ok {
+		t.Fatal("grown translation composer is missing")
+	}
+	if grown.H <= empty.H {
+		t.Fatalf("wrapped draft composer height = %.1f, empty height = %.1f", grown.H, empty.H)
+	}
+
+	cappedModel := NewModel()
+	cappedModel.Draft = strings.Repeat("需要滚动显示的输入内容，", 100)
+	cappedTester := ui.NewTester(cappedModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	cappedTester.Frame()
+	cappedTester.Frame()
+	capped, ok := cappedTester.Find("translation-input-shell")
+	if !ok {
+		t.Fatal("capped translation composer is missing")
+	}
+	if capped.H <= grown.H {
+		t.Fatalf("long draft composer height = %.1f, wrapped height = %.1f", capped.H, grown.H)
+	}
+	if capped.H > 192 {
+		t.Fatalf("composer height = %.1f, want scrolling after the input height cap", capped.H)
+	}
+}
+
+func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
+	emptyModel := NewModel()
+	emptyTester := ui.NewTester(emptyModel.TranslationView, TranslationWidth, TranslationHeight)
+	emptyTester.Frame()
+	emptyTester.Frame()
+	empty := emptyModel.TranslationWindowHeight(emptyTester.Now())
+
+	grownModel := NewModel()
+	grownModel.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
+	grownTester := ui.NewTester(grownModel.TranslationView, TranslationWidth, TranslationHeight)
+	grownTester.Frame()
+	grownTester.Frame()
+	grown := grownModel.TranslationWindowHeight(grownTester.Now())
+	if grown <= empty {
+		t.Fatalf("grown translation window height = %d, empty = %d", grown, empty)
+	}
+	if grown > TranslationMaxHeight {
+		t.Fatalf("translation window height = %d, exceeds %d", grown, TranslationMaxHeight)
+	}
+}
+
 func TestSettingsNavigationSelectionTracksAboutWhenWindowResizes(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight+80)
