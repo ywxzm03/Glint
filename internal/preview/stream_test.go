@@ -244,8 +244,9 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 }
 
 func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
-	if resultChevronSize < 17 {
-		t.Fatalf("result chevron size = %d, want a larger icon", resultChevronSize)
+	if resultChevronSize != 19 || servicePreviewChevronSize != 19 {
+		t.Fatalf("result chevron = %d, service preview chevron = %d, want both at 19",
+			resultChevronSize, servicePreviewChevronSize)
 	}
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{

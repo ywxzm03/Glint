@@ -34,7 +34,8 @@ const (
 	resultBodyGap             = 3
 	resultListPaddingY        = 4
 	resultListGap             = 6
-	resultChevronSize         = 17
+	resultChevronSize         = 19
+	servicePreviewChevronSize = 19
 	resultCopyFooterHeight    = 22
 	servicePreviewHeight      = 42
 )

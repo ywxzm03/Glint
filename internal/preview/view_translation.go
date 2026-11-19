@@ -196,7 +196,7 @@ func (m *Model) servicePreviewCard(c *ui.Context, d design, service domain.Servi
 		providerMark(c, service.Name, 22)
 		ui.Text(c, service.Name).FontSize(13).FontWeight(providerNameWeight).TextColor(d.text)
 		ui.Spacer(c)
-		ui.Icon(c, iconChevron).Size(12, 12).TextColor(d.secondary)
+		ui.Icon(c, resultChevron).Size(servicePreviewChevronSize, servicePreviewChevronSize).TextColor(d.secondary)
 	})
 }
 
