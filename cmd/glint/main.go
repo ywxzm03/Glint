@@ -268,6 +268,7 @@ func (a *appWindow) installMenu() {
 			{Label: "输入翻译", Accelerator: "Alt+A", Click: func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() }},
 			{Label: "划词翻译", Accelerator: "Alt+D", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() }},
 			{Label: "截图翻译", Accelerator: "Alt+S", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() }},
+			{Label: "截图 OCR", Click: func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() }},
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},
