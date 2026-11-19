@@ -29,3 +29,16 @@ func TestNormalizeDragClampsToDisplay(t *testing.T) {
 		t.Fatalf("region = %+v", region)
 	}
 }
+
+func TestSelectionRegionMapsContentOffsetBackToDisplay(t *testing.T) {
+	region := selectionRegion(
+		mygo.Rectangle{X: 100, Y: 40, Width: 400, Height: 300},
+		mygo.Rectangle{X: 100, Y: 68, Width: 400, Height: 272},
+		mygo.Point{X: 40, Y: 60},
+		mygo.Point{X: 140, Y: 100},
+	)
+
+	if region.X != 40 || region.Y != 88 || region.Width != 100 || region.Height != 40 {
+		t.Fatalf("region = %+v", region)
+	}
+}

@@ -19,6 +19,7 @@ type selectionState struct {
 	start    mygo.Point
 	end      mygo.Point
 	display  mygo.Display
+	content  mygo.Rectangle
 }
 
 type selectionRequest struct {
@@ -96,9 +97,16 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	o.state = selectionState{display: display}
 	o.mu.Unlock()
 
-	o.window.SetBounds(display.Bounds)
+	o.window.SetContentBounds(display.Bounds)
 	o.window.Update(func() {})
 	o.window.Show()
+	content := o.window.ContentBounds()
+
+	o.mu.Lock()
+	if o.request == req {
+		o.state.content = content
+	}
+	o.mu.Unlock()
 
 	stop := context.AfterFunc(requestCtx, func() {
 		o.cancelRequest(req.id)
@@ -216,6 +224,11 @@ func (o *SelectionOverlay) pointerUp(x, y float32) {
 		o.finishFor(req.id, selectionResult{err: errors.New("selected region is empty")})
 		return
 	}
+	content := state.content
+	if content.Width <= 0 || content.Height <= 0 {
+		content = state.display.Bounds
+	}
+	local = selectionRegion(state.display.Bounds, content, state.start, state.end)
 	o.finishFor(req.id, selectionResult{region: domain.Region{
 		DisplayID: strconv.FormatInt(state.display.ID, 10),
 		X:         float64(local.X),
@@ -223,6 +236,27 @@ func (o *SelectionOverlay) pointerUp(x, y float32) {
 		Width:     float64(local.Width),
 		Height:    float64(local.Height),
 	}})
+}
+
+func selectionRegion(
+	display mygo.Rectangle,
+	content mygo.Rectangle,
+	start mygo.Point,
+	end mygo.Point,
+) mygo.Rectangle {
+	local := normalizeDrag(start, end, mygo.Rectangle{
+		X:      0,
+		Y:      0,
+		Width:  content.Width,
+		Height: content.Height,
+	})
+	local.X += content.X - display.X
+	local.Y += content.Y - display.Y
+	local.X = max(0, min(local.X, display.Width))
+	local.Y = max(0, min(local.Y, display.Height))
+	local.Width = min(local.Width, display.Width-local.X)
+	local.Height = min(local.Height, display.Height-local.Y)
+	return local
 }
 
 func (o *SelectionOverlay) cancelRequest(id uint64) {

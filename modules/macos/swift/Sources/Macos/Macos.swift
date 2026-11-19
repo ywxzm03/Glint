@@ -11,13 +11,39 @@ func makeMacOS() throws -> any MacOS {
     NativeMacOS()
 }
 
-public func backingPixelRect(local: CGRect, screenFrame: CGRect, scale: CGFloat) -> CGRect {
-    CGRect(
-        x: (screenFrame.minX + local.minX) * scale,
-        y: (screenFrame.maxY - local.minY - local.height) * scale,
-        width: local.width * scale,
-        height: local.height * scale
+public struct CaptureGeometry {
+    public let sourceRect: CGRect
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+}
+
+public func captureGeometry(
+    local: CGRect,
+    screenFrame: CGRect,
+    scale: CGFloat
+) -> CaptureGeometry {
+    let appKitRect = CGRect(
+        x: screenFrame.minX + local.minX,
+        y: screenFrame.maxY - local.maxY,
+        width: local.width,
+        height: local.height
+    )
+    let backingRect = CGRect(
+        x: appKitRect.minX * scale,
+        y: appKitRect.minY * scale,
+        width: appKitRect.width * scale,
+        height: appKitRect.height * scale
     ).integral
+    return CaptureGeometry(
+        sourceRect: CGRect(
+            x: backingRect.minX / scale - screenFrame.minX,
+            y: screenFrame.maxY - backingRect.maxY / scale,
+            width: backingRect.width / scale,
+            height: backingRect.height / scale
+        ),
+        pixelWidth: Int(backingRect.width),
+        pixelHeight: Int(backingRect.height)
+    )
 }
 
 final class NativeMacOS: MacOS, @unchecked Sendable {
@@ -95,20 +121,27 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
             $0.owningApplication?.processID == currentPID
         }
         let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
-        let scale = NSScreen.screens.first(where: {
+        guard let screen = NSScreen.screens.first(where: {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
                 .uint32Value == region.displayID
-        })?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        }) else {
+            throw MacosError.captureFailed
+        }
         let localRect = CGRect(
             x: region.x,
             y: region.y,
             width: region.width,
             height: region.height
         )
+        let geometry = captureGeometry(
+            local: localRect,
+            screenFrame: screen.frame,
+            scale: screen.backingScaleFactor
+        )
         let configuration = SCStreamConfiguration()
-        configuration.sourceRect = localRect
-        configuration.width = Int((localRect.width * scale).rounded())
-        configuration.height = Int((localRect.height * scale).rounded())
+        configuration.sourceRect = geometry.sourceRect
+        configuration.width = geometry.pixelWidth
+        configuration.height = geometry.pixelHeight
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.showsCursor = false
         configuration.capturesAudio = false
