@@ -2,7 +2,7 @@ package preview
 
 import "time"
 
-const scrollIndicatorLifetime = 100 * time.Millisecond
+const scrollIndicatorLifetime = 10 * time.Millisecond
 
 type scrollActivity struct {
 	last time.Time

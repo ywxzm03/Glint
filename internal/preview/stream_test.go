@@ -427,18 +427,18 @@ func TestTranslationScrollbarsStayHiddenUntilTheirContainerScrolls(t *testing.T)
 		t.Fatal("result scrollbar did not appear while scrolling")
 	}
 
-	tester.Advance(99 * time.Millisecond)
+	tester.Advance(9 * time.Millisecond)
 	tester.Frame()
 	if !model.composerScrollActivity.VisibleAt(tester.Now()) ||
 		!model.resultsScrollActivity.VisibleAt(tester.Now()) {
-		t.Fatal("scrollbars hid before the 100ms idle window ended")
+		t.Fatal("scrollbars hid before the 10ms idle window ended")
 	}
 
 	tester.Advance(time.Millisecond)
 	tester.Frame()
 	if model.composerScrollActivity.VisibleAt(tester.Now()) ||
 		model.resultsScrollActivity.VisibleAt(tester.Now()) {
-		t.Fatal("scrollbars did not hide after 100ms without scrolling")
+		t.Fatal("scrollbars did not hide after 10ms without scrolling")
 	}
 }
 
