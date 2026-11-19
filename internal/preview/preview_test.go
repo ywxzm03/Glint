@@ -195,27 +195,45 @@ func TestThemeSelectionSlidesAndResizes(t *testing.T) {
 	}
 }
 
-func TestSettingsHeadingsShareContentOrigin(t *testing.T) {
+func TestServicesPagePreservesFullWidthAndShiftsDown(t *testing.T) {
 	model := NewModel()
+	cfg := model.Config
+	cfg.Services = []domain.ServiceInstance{{
+		ID:         "deepl",
+		ProviderID: "deepl",
+		Name:       "DeepL",
+		Enabled:    true,
+		Options:    map[string]json.RawMessage{},
+	}}
+	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	tester.Frame()
 	general, ok := tester.AccessByRole(ui.RoleHeading, "通用")
 	if !ok {
 		t.Fatal("general heading is missing")
 	}
-	for _, section := range []string{"服务", "OCR"} {
-		if err := tester.Click(section); err != nil {
-			t.Fatal(err)
-		}
-		tester.Advance(260 * time.Millisecond)
-		heading, ok := tester.AccessByRole(ui.RoleHeading, section)
-		if !ok {
-			t.Fatalf("%s heading is missing", section)
-		}
-		if absFloat(heading.Bounds.X-general.Bounds.X) > 0.5 ||
-			absFloat(heading.Bounds.Y-general.Bounds.Y) > 0.5 {
-			t.Fatalf("%s heading = %+v, general heading = %+v", section, heading.Bounds, general.Bounds)
-		}
+	if err := tester.Click("服务"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(260 * time.Millisecond)
+	heading, ok := tester.AccessByRole(ui.RoleHeading, "服务")
+	if !ok {
+		t.Fatal("services heading is missing")
+	}
+	list, ok := tester.Find("service-list-pane")
+	if !ok {
+		t.Fatal("service list pane is missing")
+	}
+	if absFloat(heading.Bounds.X-list.X) > 0.5 {
+		t.Fatalf("services heading x = %.1f, list x = %.1f", heading.Bounds.X, list.X)
+	}
+	if heading.Bounds.Y <= 18 || heading.Bounds.Y >= general.Bounds.Y {
+		t.Fatalf("services heading y = %.1f, want a small downward shift below 18 and above %.1f",
+			heading.Bounds.Y, general.Bounds.Y)
+	}
+	if list.X >= general.Bounds.X {
+		t.Fatalf("service content x = %.1f, should keep the original full-width origin before %.1f",
+			list.X, general.Bounds.X)
 	}
 }
 

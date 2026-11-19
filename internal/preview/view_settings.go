@@ -108,14 +108,18 @@ func (m *Model) settingsPageScrolls() bool {
 }
 
 func (m *Model) settingsContent(c *ui.Context, d design) {
+	if m.Section == SectionServices {
+		ui.Column(c).Fill().Padding(28, 16, 16, 16).Children(func() {
+			m.servicesPage(c, d)
+		})
+		return
+	}
 	ui.Column(c).Fill().Padding(30, 30, 26, 30).Gap(14).Children(func() {
 		switch m.Section {
 		case SectionOCR:
 			m.ocrPage(c, d)
 		case SectionAbout:
 			m.aboutPage(c, d)
-		case SectionServices:
-			m.servicesPage(c, d)
 		default:
 			m.generalPage(c, d)
 		}
@@ -172,6 +176,9 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 		})
 	})
 	if button.Clicked() {
+		if m.Section != section {
+			m.cancelShortcutCapture()
+		}
 		m.Section = section
 		if section == SectionServices {
 			m.ensureServiceSelection()
@@ -290,7 +297,7 @@ func (m *Model) shortcutRow(
 		}
 		button := ui.ButtonBase(c).Key("shortcut-capture-"+shortcutTargetName(target)).
 			Label("设置"+name+"快捷键").
-			MinWidth(76).Height(24).PaddingX(7).Radius(6).
+			MinWidth(56).Height(24).PaddingX(5).Radius(6).
 			Background(d.surface).Border(1, map[bool]ui.Color{true: d.accent, false: d.border}[recording]).
 			HandleInput(func(event ui.InputEvent) bool {
 				return m.CaptureShortcut(event)

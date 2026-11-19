@@ -84,6 +84,42 @@ func TestShortcutCaptureRejectsDuplicateCombination(t *testing.T) {
 	}
 }
 
+func TestShortcutCaptureStopsWhenLeavingSettingsPage(t *testing.T) {
+	model := NewModel()
+	var recording []bool
+	model.OnShortcutCapture = func(active bool) {
+		recording = append(recording, active)
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("设置划词翻译快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	if tester.HasText("请按快捷键") {
+		t.Fatal("switching settings pages should cancel shortcut recording")
+	}
+	want := []bool{true, false}
+	if len(recording) != len(want) || recording[0] != want[0] || recording[1] != want[1] {
+		t.Fatalf("shortcut recording changes = %v", recording)
+	}
+}
+
+func TestShortcutControlUsesCompactWidth(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	shortcut, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
+	if !ok {
+		t.Fatal("selection shortcut control is missing")
+	}
+	if shortcut.Bounds.W > 60 {
+		t.Fatalf("shortcut control width = %.1f, want at most 60", shortcut.Bounds.W)
+	}
+}
+
 func TestShortcutAcceleratorUsesPortableNames(t *testing.T) {
 	tests := []struct {
 		name string
