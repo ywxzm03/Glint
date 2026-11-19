@@ -3,6 +3,7 @@ package preview
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
@@ -11,6 +12,24 @@ import (
 )
 
 const appVersion = "v0.1.0"
+
+var (
+	settingsPageAnimation = ui.Animation{
+		Duration: 240 * time.Millisecond,
+		Ease:     ui.EaseOut,
+	}
+	settingsPageTransition = ui.ElementTransition{
+		Animation: &settingsPageAnimation,
+		Position:  true,
+		Enter:     &ui.Motion{Y: 6, Opacity: 0},
+		Exit:      &ui.Motion{Y: -4, Opacity: 0},
+	}
+	settingsNavTransition = ui.ElementTransition{
+		Duration: 160 * time.Millisecond,
+		Ease:     ui.EaseOut,
+		Colors:   true,
+	}
+)
 
 func (m *Model) SettingsView(c *ui.Context) {
 	theme, d := m.theme()
@@ -21,23 +40,41 @@ func (m *Model) SettingsView(c *ui.Context) {
 		m.settingsRail(c, d)
 		ui.Box(c).Width(1).Background(d.divider)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			if settingsSectionScrolls(m.Section) {
-				ui.Scroll(c).Fill().Children(func() {
-					m.settingsContent(c, d)
-				})
-			} else {
-				m.settingsContent(c, d)
-			}
+			m.settingsPage(c, d)
 		})
 	})
 }
 
-func settingsSectionScrolls(section Section) bool {
+func (m *Model) settingsPage(c *ui.Context, d design) {
+	label := "settings-page-" + settingsPageLabel(m.Section)
+	ui.Box(c).
+		Key(label).
+		Label(label).
+		Fill().
+		Transition(settingsPageTransition).
+		Children(func() {
+			if settingsSectionScrolls(m.Section) {
+				ui.Scroll(c).Fill().Children(func() {
+					m.settingsContent(c, d)
+				})
+				return
+			}
+			m.settingsContent(c, d)
+		})
+}
+
+func settingsPageLabel(section Section) string {
 	switch section {
-	case SectionServices, SectionOCR, SectionAbout:
-		return true
+	case SectionServices:
+		return "services"
+	case SectionOCR:
+		return "ocr"
+	case SectionShortcuts:
+		return "shortcuts"
+	case SectionAbout:
+		return "about"
 	default:
-		return false
+		return "general"
 	}
 }
 
@@ -80,7 +117,8 @@ func (m *Model) settingsRail(c *ui.Context, d design) {
 func (m *Model) navItem(c *ui.Context, d design, section Section, label string, icon *ui.SVG) {
 	selected := m.Section == section
 	button := ui.ButtonBase(c.Key(fmt.Sprintf("nav-%d", section))).
-		FillWidth().Height(34).Padding(8, 6).Radius(7).Label(label)
+		FillWidth().Height(34).Padding(8, 6).Radius(7).Label(label).
+		Transition(settingsNavTransition)
 	if selected {
 		button = button.Background(d.surface).TextColor(d.text)
 	} else if button.Hovered() {
@@ -94,13 +132,23 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 			if selected {
 				color = d.accent
 			}
-			ui.Icon(c, icon).Size(16, 16).TextColor(color)
+			ui.Icon(c, icon).Size(16, 16).TextColor(color).Transition(settingsNavTransition)
 			ui.Text(c, label).FontSize(12).FontWeight(map[bool]int{true: 600, false: 500}[selected]).
-				TextColor(map[bool]ui.Color{true: d.text, false: d.secondary}[selected])
+				TextColor(map[bool]ui.Color{true: d.text, false: d.secondary}[selected]).
+				Transition(settingsNavTransition)
 		})
 	})
 	if button.Clicked() {
 		m.Section = section
+	}
+}
+
+func settingsSectionScrolls(section Section) bool {
+	switch section {
+	case SectionServices, SectionOCR, SectionAbout:
+		return true
+	default:
+		return false
 	}
 }
 

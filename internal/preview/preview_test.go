@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
@@ -30,6 +31,38 @@ func TestSettingsNavigation(t *testing.T) {
 		if _, ok := tester.AccessByRole(ui.RoleHeading, section); !ok {
 			t.Fatalf("clicking %q did not open its settings page", section)
 		}
+	}
+}
+
+func TestSettingsPageEntersWithAFluidTranslation(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	if _, ok := tester.Find("settings-page-general"); !ok {
+		t.Fatal("current settings page is missing its stable animation identity")
+	}
+	if err := tester.Click("服务"); err != nil {
+		t.Fatal(err)
+	}
+	start, ok := tester.Find("settings-page-services")
+	if !ok {
+		t.Fatal("services page is missing after navigation")
+	}
+	tester.Advance(90 * time.Millisecond)
+	middle, ok := tester.Find("settings-page-services")
+	if !ok {
+		t.Fatal("services page disappeared while entering")
+	}
+	tester.Advance(180 * time.Millisecond)
+	settled, ok := tester.Find("settings-page-services")
+	if !ok {
+		t.Fatal("services page did not settle")
+	}
+	if middle.Y >= start.Y {
+		t.Fatalf("page Y at 90ms = %.1f, start = %.1f; want upward motion", middle.Y, start.Y)
+	}
+	if absFloat(settled.Y-middle.Y) < 0.1 {
+		t.Fatal("page should keep moving between 90ms and the settled frame")
 	}
 }
 
