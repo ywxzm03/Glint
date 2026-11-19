@@ -25,7 +25,10 @@ var definitions = map[string]domain.ProviderDefinition{
 				Key: "endpoint", Label: "接口地址", Kind: "text", Required: true,
 				Default: rawString("https://open.bigmodel.cn/api/paas/v4/chat/completions"),
 			},
-			{Key: "model", Label: "模型", Kind: "text", Required: true},
+			{
+				Key: "model", Label: "模型", Kind: "text", Required: true,
+				Default: rawString("glm-4-flash"),
+			},
 			{Key: "prompt", Label: "翻译提示词", Kind: "text"},
 			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
 		},
@@ -35,7 +38,6 @@ var definitions = map[string]domain.ProviderDefinition{
 		Fields: []domain.ProviderField{
 			{Key: "access_key", Label: "Access Key", Kind: "password", Required: true, Secret: true},
 			{Key: "secret_key", Label: "Secret Key", Kind: "password", Required: true, Secret: true},
-			{Key: "session_token", Label: "Session Token", Kind: "password", Secret: true},
 			{Key: "region", Label: "区域", Kind: "text", Default: rawString("cn-north-1")},
 			{
 				Key: "endpoint", Label: "接口地址", Kind: "text",

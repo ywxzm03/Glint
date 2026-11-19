@@ -59,7 +59,12 @@ func TestEmptyInputTranslationStaysDraft(t *testing.T) {
 	events := make(chan domain.Event, 1)
 	coordinator := New(Config{
 		Options: func() QueryOptions {
-			return QueryOptions{DefaultTarget: "zh-Hans"}
+			return QueryOptions{
+				Services: []domain.ServiceInstance{
+					{ID: "one", ProviderID: "fake", Name: "One", Enabled: true},
+				},
+				DefaultTarget: "zh-Hans",
+			}
 		},
 		Emit: func(event domain.Event) {
 			if event.Kind == "task_done" {
@@ -78,6 +83,9 @@ func TestEmptyInputTranslationStaysDraft(t *testing.T) {
 	snapshot := coordinator.Snapshot()
 	if snapshot == nil || snapshot.State != "running" || snapshot.Phase != "draft" {
 		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	if len(snapshot.Results) != 0 {
+		t.Fatalf("empty draft results = %+v", snapshot.Results)
 	}
 }
 

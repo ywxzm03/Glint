@@ -68,4 +68,6 @@ var (
 </svg>`))
 	iconSwap    = lineIcon(`<path d="M5 8h12l-3-3M19 16H7l3 3"/>`)
 	iconChevron = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
+	iconEye     = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
+	iconEyeOff  = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 )

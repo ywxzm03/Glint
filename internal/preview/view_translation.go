@@ -1,6 +1,23 @@
 package preview
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
+
+	"glint/internal/domain"
+
+	"github.com/egoist/mygo/ui"
+)
+
+var (
+	translationSpring = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 250 * time.Millisecond, Bounce: 0.06},
+	}
+	translationCardTransition = ui.ElementTransition{
+		Animation: &translationSpring,
+		Size:      true,
+		Position:  true,
+	}
+)
 
 func (m *Model) TranslationView(c *ui.Context) {
 	theme, d := m.theme()
@@ -11,7 +28,7 @@ func (m *Model) TranslationView(c *ui.Context) {
 		m.translationHeader(c, d)
 		m.translationComposer(c, d)
 		m.languageBar(c, d)
-		if m.Task != nil || m.ShowDemo {
+		if m.ShowDemo || (m.Task != nil && (len(m.Task.Results) > 0 || m.Task.Error != nil)) {
 			m.translationResults(c, d)
 		} else {
 			m.emptyTranslation(c, d)
@@ -103,33 +120,57 @@ func (m *Model) translationResults(c *ui.Context, d design) {
 		ui.Column(c).FillWidth().Gap(6).PaddingY(4).Children(func() {
 			if m.Task != nil {
 				if m.Task.Error != nil && len(m.Task.Results) == 0 {
-					resultCard(c, d, "Glint", m.Task.Error.Message, false)
+					resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false)
 					return
 				}
 				for _, result := range m.Task.Results {
-					text := result.PartialText
-					if result.Output != nil {
-						text = result.Output.Text
-					}
-					if result.Error != nil {
-						text = result.Error.Message
-					}
+					text, reveal, streaming := m.resultPresentation(result, c.Now(), d)
 					if text == "" {
 						text = "正在翻译…"
 					}
-					resultCard(c, d, result.ServiceName, text, result.Preferred)
+					if streaming {
+						c.AnimationFrame()
+					}
+					resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred)
 				}
 				return
 			}
-			resultCard(c, d, "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", true)
-			resultCard(c, d, "DeepL", "Design is not decoration. It makes complex things feel natural.", false)
+			resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true)
+			resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false)
 		})
 	})
 }
 
-func resultCard(c *ui.Context, d design, provider, text string, preferred bool) {
-	card := ui.Column(c).FillWidth().Height(60).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
-		Background(d.surface)
+func (m *Model) resultPresentation(
+	result domain.ServiceResult,
+	now time.Time,
+	d design,
+) (string, []ui.Span, bool) {
+	stream := m.streams[result.ServiceID]
+	if stream == nil {
+		return resultText(result), nil, false
+	}
+	reveal := stream.Reveal(now)
+	spans := make([]ui.Span, len(reveal))
+	for index, part := range reveal {
+		alpha := max(float32(0.004), part.Alpha)
+		spans[index] = ui.Span{Text: part.Text, Color: d.text.Alpha(alpha)}
+	}
+	return stream.VisibleText(now), spans, !stream.Settled(now)
+}
+
+func resultCard(
+	c *ui.Context,
+	d design,
+	id string,
+	provider string,
+	text string,
+	reveal []ui.Span,
+	preferred bool,
+) {
+	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
+		FillWidth().Height(float32(estimatedResultCardHeight(text))).Shrink(0).Padding(7, 9).Gap(4).Radius(9).
+		Background(d.surface).Transition(translationCardTransition)
 	if preferred {
 		card = card.Border(1, d.accent.Alpha(0.48))
 	} else {
@@ -144,7 +185,11 @@ func resultCard(c *ui.Context, d design, provider, text string, preferred bool) 
 				ui.Text(c, "首选").FontSize(8).TextColor(d.accent)
 			}
 		})
-		ui.Text(c, text).FontSize(11).FixedLineHeight(16).TextColor(d.text)
+		if len(reveal) > 0 {
+			ui.RichText(c, reveal...).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
+			return
+		}
+		ui.Text(c, text).FillWidth().FontSize(11).FixedLineHeight(16).TextColor(d.text)
 	})
 }
 

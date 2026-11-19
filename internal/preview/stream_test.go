@@ -1,0 +1,145 @@
+package preview
+
+import (
+	"testing"
+	"time"
+
+	"glint/internal/domain"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestStreamingTextKeepsRapidDeltasWithoutLossOrDuplication(t *testing.T) {
+	start := time.Unix(2, 0)
+	stream := NewStreamingText()
+	updates := []string{"流", "流式", "流式输", "流式输出", "流式输出会", "流式输出会逐渐稳定"}
+	for index, update := range updates {
+		stream.SetTarget(update, start.Add(time.Duration(index)*time.Millisecond))
+	}
+	stream.SetTarget(updates[len(updates)-1], start.Add(time.Second))
+
+	if got := stream.VisibleText(start.Add(time.Second)); got != updates[len(updates)-1] {
+		t.Fatalf("settled text = %q, want %q", got, updates[len(updates)-1])
+	}
+	if !stream.Settled(start.Add(time.Second)) {
+		t.Fatal("stream should settle after the final word fade")
+	}
+}
+
+func TestStreamingTextUsesTheObservedWordFadeWindow(t *testing.T) {
+	start := time.Unix(3, 0)
+	stream := NewStreamingText()
+	stream.SetTarget("one two", start)
+
+	initial := stream.Reveal(start)
+	if len(initial) == 0 || initial[0].Text != "one" || initial[0].Alpha != 0 {
+		t.Fatalf("initial reveal = %+v, want the first word at alpha 0", initial)
+	}
+	half := stream.Reveal(start.Add(streamWordFade / 2))
+	if len(half) == 0 || half[0].Alpha <= 0 || half[0].Alpha >= 1 {
+		t.Fatalf("halfway alpha = %+v, want a value between 0 and 1", half)
+	}
+	settled := stream.Reveal(start.Add(streamWordFade + streamBurstTime))
+	if settled[len(settled)-1].Alpha != 1 {
+		t.Fatalf("final alpha = %.3f, want 1", settled[len(settled)-1].Alpha)
+	}
+}
+
+func TestChineseRevealKeepsNaturalShortGroups(t *testing.T) {
+	parts := splitRevealParts("安静的界面，让内容呼吸")
+	if len(parts) > 6 {
+		t.Fatalf("parts = %#v, want short phrases instead of one part per rune", parts)
+	}
+	if parts[0] != "安静的" || parts[2] != "，" {
+		t.Fatalf("parts = %#v, want three-character pauses and separate punctuation", parts)
+	}
+}
+
+func TestStreamingTextFadesLateCharactersInsteadOfExtendingAFadedWord(t *testing.T) {
+	start := time.Unix(4, 0)
+	stream := NewStreamingText()
+	stream.SetTarget("hel", start)
+	stream.SetTarget("hello", start.Add(streamWordFade+time.Millisecond))
+
+	spans := stream.Reveal(start.Add(streamWordFade + time.Millisecond))
+	if len(spans) != 2 || spans[1].Text != "lo" || spans[1].Alpha != 0 {
+		t.Fatalf("late characters reveal = %+v, want a separate zero-alpha fade", spans)
+	}
+	if got := stream.VisibleText(start.Add(time.Second)); got != "hello" {
+		t.Fatalf("settled text = %q, want hello", got)
+	}
+}
+
+func TestTranslationViewProgressesFromPartialToCompleteText(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	model.SetTask(taskSnapshot("stream-query", "Design feels natural"), tester.Now())
+	tester.Frame()
+
+	if tester.HasText("Design feels natural") {
+		t.Fatal("the complete streamed sentence should not appear on the first frame")
+	}
+	if !tester.HasText("Design") {
+		t.Fatal("the first streamed word should appear immediately")
+	}
+	tester.Advance(time.Second)
+	if !tester.HasText("Design feels natural") {
+		t.Fatal("the complete streamed sentence should appear after the fade window")
+	}
+}
+
+func TestWindowHeightAnimatorMovesSmoothlyAndRetargets(t *testing.T) {
+	start := time.Unix(4, 0)
+	animator := NewWindowHeightAnimator(TranslationHeight, start)
+	animator.SetTarget(420, start.Add(10*time.Millisecond))
+
+	before := animator.Current()
+	animator.Advance(start.Add(40 * time.Millisecond))
+	first := animator.Current()
+	animator.SetTarget(500, start.Add(50*time.Millisecond))
+	animator.Advance(start.Add(80 * time.Millisecond))
+	second := animator.Current()
+
+	if first <= before || first >= 420 {
+		t.Fatalf("height after first advance = %.1f, want a value between %.1f and 420", first, before)
+	}
+	if second <= first || second >= 500 {
+		t.Fatalf("height after retarget = %.1f, want a value between %.1f and 500", second, first)
+	}
+	animator.Advance(start.Add(time.Second))
+	if got := animator.Current(); got < 499.5 {
+		t.Fatalf("settled height = %.1f, want about 500", got)
+	}
+}
+
+func TestSetTaskStartsANewStreamGeneration(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(5, 0)
+	model.SetTask(taskSnapshot("query-one", "first service response"), now)
+	model.SetTask(taskSnapshot("query-two", "second response"), now.Add(time.Second))
+
+	if model.streams == nil {
+		t.Fatal("model should keep stream state")
+	}
+	if len(model.streams) != 1 {
+		t.Fatalf("stream count = %d, want only the current query", len(model.streams))
+	}
+}
+
+func taskSnapshot(queryID, text string) *domain.TaskSnapshot {
+	return &domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef(queryID),
+		Action: domain.InputTranslate,
+		State:  "running",
+		Phase:  "translate",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID:   "zhipu",
+				ServiceName: "智谱翻译",
+				State:       "running",
+				PartialText: text,
+			},
+		},
+	}
+}

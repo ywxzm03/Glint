@@ -131,9 +131,6 @@ func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
 	if command.Intent.Action == domain.InputTranslate {
 		snapshot.SourceText = strings.TrimSpace(command.Intent.Text)
 	}
-	if isTranslation(command.Intent.Action) {
-		snapshot.Results = queuedResults(options.Services, options.PreferredServiceID)
-	}
 	next := &task{
 		ref:      ref,
 		snapshot: snapshot,
@@ -274,6 +271,7 @@ func (c *Coordinator) translate(t *task, text string) {
 		snapshot.Source = source
 		snapshot.Target = target
 		snapshot.Phase = "translate"
+		snapshot.Results = queuedResults(t.options.Services, t.options.PreferredServiceID)
 	}) {
 		return
 	}
@@ -669,12 +667,6 @@ func initialPhase(action domain.Action) string {
 	default:
 		return "draft"
 	}
-}
-
-func isTranslation(action domain.Action) bool {
-	return action == domain.InputTranslate ||
-		action == domain.SelectionTranslate ||
-		action == domain.ScreenshotTranslate
 }
 
 func hasTranslations(services []domain.ServiceInstance) bool {

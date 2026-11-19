@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"glint/internal/domain"
 	"glint/internal/settings"
 	"glint/internal/workflow"
 )
@@ -14,8 +15,10 @@ type runtimeServices struct {
 	Translators      workflow.TranslatorFactory
 	Detector         workflow.LanguageDetector
 	Output           workflow.OCROutput
+	ReadCredential   func(context.Context, string) (map[string]string, error)
 	WriteCredential  func(context.Context, string, map[string]string) error
 	DeleteCredential func(context.Context, string) error
+	ValidateService  func(context.Context, domain.ServiceInstance, map[string]string) error
 	Start            func()
 	Close            func()
 }

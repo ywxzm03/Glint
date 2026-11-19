@@ -3,9 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"net/http"
 	"strconv"
 	"sync"
@@ -24,10 +29,13 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/math/fixed"
 )
 
-func newRuntime(config settingsProvider) (*runtimeServices, error) {
-	system, err := darwin.NewSystem()
+func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, error) {
+	system, err := darwin.NewSystemWithProfile(profileDir)
 	if err != nil {
 		return nil, err
 	}
@@ -57,11 +65,21 @@ func newRuntime(config settingsProvider) (*runtimeServices, error) {
 		},
 		Detector: languageDetector{system: system},
 		Output:   output,
+		ReadCredential: func(ctx context.Context, ref string) (map[string]string, error) {
+			return system.ReadCredential(ctx, ref)
+		},
 		WriteCredential: func(ctx context.Context, ref string, values map[string]string) error {
 			return system.WriteCredential(ctx, ref, values)
 		},
 		DeleteCredential: func(ctx context.Context, ref string) error {
 			return system.DeleteCredential(ctx, ref)
+		},
+		ValidateService: func(
+			ctx context.Context,
+			service domain.ServiceInstance,
+			credentials map[string]string,
+		) error {
+			return validateServiceConnection(ctx, service, credentials, client)
 		},
 		Start: selector.Create,
 		Close: func() {
@@ -197,7 +215,7 @@ func translationAdapter(
 	case "deepl":
 		return translate.NewDeepLAdapter(client), nil
 	case "zhipu":
-		return translate.NewChatAdapter(client), nil
+		return translate.NewStreamingChatAdapter(client), nil
 	default:
 		return nil, fmt.Errorf("unsupported translation provider: %s", providerID)
 	}
@@ -213,9 +231,72 @@ func loadCredentials(
 	}
 	values, err := system.ReadCredential(ctx, ref)
 	if err != nil {
-		return nil, providers.NewError("credential_unavailable", "无法读取服务密钥", false)
+		return nil, providers.NewError("credential_unavailable", "服务密钥需要重新输入", false)
 	}
 	return values, nil
+}
+
+func validateServiceConnection(
+	ctx context.Context,
+	service domain.ServiceInstance,
+	credentials map[string]string,
+	client *http.Client,
+) error {
+	definition, ok := catalog.Definition(service.ProviderID)
+	if !ok {
+		return fmt.Errorf("未知服务: %s", service.ProviderID)
+	}
+	switch definition.Category {
+	case "translate":
+		adapter, err := translationAdapter(service.ProviderID, client)
+		if err != nil {
+			return err
+		}
+		_, err = adapter.Translate(
+			ctx,
+			domain.TranslateRequest{Text: "hello", Source: "auto", Target: "zh"},
+			service,
+			credentials,
+			nil,
+		)
+		return err
+	case "ocr":
+		if service.ProviderID != "volcengine-ocr" {
+			return fmt.Errorf("不支持验证 OCR 服务: %s", service.ProviderID)
+		}
+		sampleImage, err := validationOCRImage()
+		if err != nil {
+			return err
+		}
+		_, err = ocr.NewVolcengineOCRAdapter(client).Recognize(
+			ctx,
+			domain.OCRRequest{Image: sampleImage, Language: "auto"},
+			service,
+			credentials,
+		)
+		return err
+	default:
+		return fmt.Errorf("不支持验证服务类型: %s", definition.Category)
+	}
+}
+
+func validationOCRImage() (domain.Image, error) {
+	const size = 320
+	source := image.NewNRGBA(image.Rect(0, 0, size, size))
+	draw.Draw(source, source.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
+	drawer := &font.Drawer{
+		Dst:  source,
+		Src:  image.Black,
+		Face: basicfont.Face7x13,
+		Dot:  fixed.P(24, 164),
+	}
+	drawer.DrawString("GLINT VALIDATION")
+
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		return domain.Image{}, fmt.Errorf("encode validation image: %w", err)
+	}
+	return domain.Image{PNG: encoded.Bytes(), Width: size, Height: size}, nil
 }
 
 type languageDetector struct {

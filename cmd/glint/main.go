@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"glint/internal/domain"
 	"glint/internal/preview"
+	"glint/internal/profilelock"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 	"glint/internal/workflow"
@@ -32,6 +34,7 @@ type appWindow struct {
 	settings  *mygo.Window
 	translate *mygo.Window
 	tray      *mygo.Tray
+	profile   string
 	runtime   *runtimeServices
 	workflow  *workflow.Coordinator
 	store     *settings.Store
@@ -40,6 +43,12 @@ type appWindow struct {
 	config   settings.Config
 
 	shortcutChords []string
+
+	resizeMu       sync.Mutex
+	resizeAnimator *preview.WindowHeightAnimator
+	resizeRunning  bool
+	resizeStop     chan struct{}
+	resizeHeight   int
 }
 
 func main() {
@@ -52,8 +61,27 @@ func main() {
 		return
 	}
 
-	a := &appWindow{model: preview.NewModel()}
+	profileDir, err := profileDirectory()
+	if err != nil {
+		log.Printf("profile directory: %v", err)
+		return
+	}
 	mygo.App.SetName("Glint")
+	a := &appWindow{model: preview.NewModel(), profile: profileDir}
+	if !acquireSingleInstance(mygo.App, a.showSettings) {
+		return
+	}
+	instanceLock, err := profilelock.Acquire(filepath.Join(profileDir, "app.lock"))
+	if err != nil {
+		log.Printf("profile lock: %v", err)
+		return
+	}
+	if instanceLock == nil {
+		log.Printf("Glint is already running with this profile")
+		return
+	}
+	defer instanceLock.Close()
+
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) { a.showSettings() })
@@ -77,9 +105,32 @@ func main() {
 	}
 }
 
+func profileDirectory() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "Glint", "profiles", "default"), nil
+}
+
+type singleInstanceApplication interface {
+	RequestSingleInstanceLock() bool
+	OnSecondInstance(func(args []string, workingDir string)) func()
+}
+
+func acquireSingleInstance(application singleInstanceApplication, show func()) bool {
+	if !application.RequestSingleInstanceLock() {
+		return false
+	}
+	application.OnSecondInstance(func([]string, string) {
+		show()
+	})
+	return true
+}
+
 func (a *appWindow) ready() {
 	a.loadSettings()
-	runtimeServices, err := newRuntime(a.currentConfig)
+	runtimeServices, err := newRuntime(a.currentConfig, a.profile)
 	if err != nil {
 		log.Printf("platform runtime: %v", err)
 	} else {
@@ -103,6 +154,8 @@ func (a *appWindow) ready() {
 	a.model.OnSavePreferences = a.savePreferences
 	a.model.OnSaveService = a.saveService
 	a.model.OnDeleteService = a.deleteService
+	a.model.OnLoadServiceSecrets = a.loadServiceSecrets
+	a.model.OnValidateService = a.startServiceValidation
 
 	a.settings = mygo.NewWindow(mygo.WindowOptions{
 		Title:                "Glint",
@@ -274,7 +327,7 @@ func (a *appWindow) showTranslation() {
 func (a *appWindow) openInputTranslation() {
 	a.model.Draft = ""
 	a.model.ShowDemo = false
-	a.model.Task = nil
+	a.model.ResetTask()
 	a.showTranslation()
 	a.begin(domain.Intent{Action: domain.InputTranslate})
 }
@@ -287,7 +340,7 @@ func (a *appWindow) openSelectionTranslation() {
 	a.settings.Hide()
 	a.translate.Hide()
 	a.model.ShowDemo = false
-	a.model.Task = nil
+	a.model.ResetTask()
 	a.workflow.Begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
 		SelectionTarget: target,
@@ -309,7 +362,7 @@ func (a *appWindow) startScreenshot(action domain.Action) {
 	a.settings.Hide()
 	a.translate.Hide()
 	a.model.ShowDemo = false
-	a.model.Task = nil
+	a.model.ResetTask()
 	a.begin(domain.Intent{Action: action})
 }
 
@@ -317,6 +370,7 @@ func (a *appWindow) begin(intent domain.Intent, commands ...workflow.BeginComman
 	if a.workflow == nil {
 		return
 	}
+	a.resetTranslationSize()
 	command := workflow.BeginCommand{Intent: intent}
 	if len(commands) > 0 {
 		command = commands[0]
@@ -326,7 +380,7 @@ func (a *appWindow) begin(intent domain.Intent, commands ...workflow.BeginComman
 
 func (a *appWindow) submitInput(text string) {
 	a.model.ShowDemo = false
-	a.model.Task = nil
+	a.model.ResetTask()
 	a.begin(domain.Intent{Action: domain.InputTranslate, Text: text})
 }
 
@@ -338,12 +392,13 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 		snapshot := a.workflow.Snapshot()
 		if snapshot != nil {
 			a.translate.Update(func() {
-				a.model.Task = snapshot
+				a.model.SetTask(snapshot, time.Now())
 				if event.Kind == "phase" && event.Phase == "translate" &&
 					snapshot.Action != domain.InputTranslate {
 					a.model.Draft = snapshot.SourceText
 				}
 			})
+			a.startTranslationResizeAnimation()
 		}
 		if event.Kind == "phase" && event.Phase == "translate" {
 			a.showTranslation()
@@ -355,13 +410,82 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 	}
 	task := event.Task
 	a.translate.Update(func() {
-		a.model.Task = task
+		a.model.SetTask(task, time.Now())
 		if task.Action != domain.InputTranslate && task.SourceText != "" {
 			a.model.Draft = task.SourceText
 		}
 	})
+	a.startTranslationResizeAnimation()
 	if task.Action != domain.ScreenshotOCR {
 		a.showTranslation()
+	}
+}
+
+func (a *appWindow) resetTranslationSize() {
+	a.resizeMu.Lock()
+	if a.resizeStop != nil {
+		close(a.resizeStop)
+		a.resizeStop = nil
+	}
+	a.resizeRunning = false
+	a.resizeAnimator = nil
+	a.resizeHeight = preview.TranslationHeight
+	a.resizeMu.Unlock()
+	if a.translate != nil {
+		a.translate.SetContentSize(preview.TranslationWidth, preview.TranslationHeight)
+	}
+}
+
+func (a *appWindow) startTranslationResizeAnimation() {
+	a.resizeMu.Lock()
+	if a.translate == nil || a.resizeRunning {
+		a.resizeMu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	a.resizeStop = stop
+	a.resizeRunning = true
+	a.resizeMu.Unlock()
+	go a.animateTranslationSize(stop)
+}
+
+func (a *appWindow) animateTranslationSize(stop <-chan struct{}) {
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-ticker.C:
+			done := false
+			mygo.RunOnMain(func() {
+				a.resizeMu.Lock()
+				defer a.resizeMu.Unlock()
+				if a.resizeStop != stop || a.translate == nil {
+					done = true
+					return
+				}
+				if a.resizeAnimator == nil {
+					a.resizeAnimator = preview.NewWindowHeightAnimator(a.resizeHeight, now)
+				}
+				target := a.model.TranslationWindowHeight(now)
+				a.resizeAnimator.SetTarget(target, now)
+				a.resizeAnimator.Advance(now)
+				height := int(math.Round(a.resizeAnimator.Current()))
+				if height != a.resizeHeight {
+					a.resizeHeight = height
+					a.translate.SetContentSize(preview.TranslationWidth, height)
+				}
+				done = !a.model.StreamingActive(now) && a.resizeAnimator.Settled()
+				if done {
+					a.resizeStop = nil
+					a.resizeRunning = false
+				}
+			})
+			if done {
+				return
+			}
+		}
 	}
 }
 
@@ -373,13 +497,12 @@ func (a *appWindow) runtimeFrontmostPID() int32 {
 }
 
 func (a *appWindow) loadSettings() {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		log.Printf("settings directory: %v", err)
+	if a.profile == "" {
+		log.Printf("settings directory: profile is empty")
 		a.setConfig(settings.DefaultConfig())
 		return
 	}
-	store, err := settings.OpenStore(filepath.Join(dir, "Glint", "profiles", "default"))
+	store, err := settings.OpenStore(a.profile)
 	if err != nil {
 		log.Printf("open settings: %v", err)
 		a.setConfig(settings.DefaultConfig())
@@ -422,6 +545,48 @@ func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error
 	return saved, nil
 }
 
+func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (map[string]string, error) {
+	if service.SecretRef == "" {
+		return nil, nil
+	}
+	if a.runtime == nil || a.runtime.ReadCredential == nil {
+		return nil, errors.New("系统凭据服务不可用")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return a.runtime.ReadCredential(ctx, service.SecretRef)
+}
+
+func (a *appWindow) startServiceValidation(
+	service domain.ServiceInstance,
+	secrets map[string]string,
+	token int,
+) {
+	finish := func(err error) {
+		a.settings.Update(func() {
+			a.model.FinishServiceValidation(token, err)
+		})
+	}
+	definition, ok := catalog.Definition(service.ProviderID)
+	if !ok {
+		finish(errors.New("未知服务"))
+		return
+	}
+	if err := validateService(definition, service, secrets); err != nil {
+		finish(err)
+		return
+	}
+	if a.runtime == nil || a.runtime.ValidateService == nil {
+		finish(errors.New("服务验证不可用"))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		finish(a.runtime.ValidateService(ctx, service, secrets))
+	}()
+}
+
 func (a *appWindow) saveService(
 	service domain.ServiceInstance,
 	secrets map[string]string,
@@ -436,34 +601,51 @@ func (a *appWindow) saveService(
 			values[key] = value
 		}
 	}
-	if err := validateService(definition, service, values); err != nil {
-		return settings.Config{}, err
-	}
 
 	cfg := cloneSettings(a.currentConfig())
 	oldRef := ""
 	replaced := false
+	serviceIndex := -1
 	for i := range cfg.Services {
 		if cfg.Services[i].ID != service.ID {
 			continue
 		}
 		oldRef = cfg.Services[i].SecretRef
-		cfg.Services[i] = service
+		serviceIndex = i
 		replaced = true
 		break
 	}
-	if !replaced {
+	if len(values) == 0 && oldRef != "" {
+		service.SecretRef = oldRef
+	}
+	if err := validateService(definition, service, values); err != nil {
+		return settings.Config{}, err
+	}
+	if replaced {
+		cfg.Services[serviceIndex] = service
+	} else {
 		cfg.Services = append(cfg.Services, service)
 	}
 
 	newRef := ""
 	if len(values) > 0 {
-		if a.runtime == nil || a.runtime.WriteCredential == nil {
+		if a.runtime == nil ||
+			a.runtime.WriteCredential == nil ||
+			a.runtime.ReadCredential == nil {
 			return settings.Config{}, errors.New("系统凭据服务不可用")
 		}
 		newRef = fmt.Sprintf("services/%s/%d", service.ID, time.Now().UnixNano())
-		if err := a.runtime.WriteCredential(context.Background(), newRef, values); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := a.runtime.WriteCredential(ctx, newRef, values); err != nil {
 			return settings.Config{}, errors.New("无法写入系统凭据")
+		}
+		stored, err := a.runtime.ReadCredential(ctx, newRef)
+		if err != nil || !credentialValuesMatch(definition, values, stored) {
+			if a.runtime.DeleteCredential != nil {
+				_ = a.runtime.DeleteCredential(ctx, newRef)
+			}
+			return settings.Config{}, errors.New("无法读取系统凭据")
 		}
 		for i := range cfg.Services {
 			if cfg.Services[i].ID == service.ID {
@@ -485,7 +667,8 @@ func (a *appWindow) saveService(
 		}
 		return settings.Config{}, err
 	}
-	if oldRef != "" && oldRef != newRef && a.runtime != nil {
+	if oldRef != "" && oldRef != newRef && a.runtime != nil &&
+		!configReferencesSecret(saved, oldRef) {
 		_ = a.runtime.DeleteCredential(context.Background(), oldRef)
 	}
 	a.setConfig(saved)
@@ -518,10 +701,40 @@ func (a *appWindow) deleteService(id string) (settings.Config, error) {
 		return settings.Config{}, err
 	}
 	if secretRef != "" && a.runtime != nil {
-		_ = a.runtime.DeleteCredential(context.Background(), secretRef)
+		if !configReferencesSecret(saved, secretRef) {
+			_ = a.runtime.DeleteCredential(context.Background(), secretRef)
+		}
 	}
 	a.setConfig(saved)
 	return saved, nil
+}
+
+func credentialValuesMatch(
+	definition domain.ProviderDefinition,
+	expected map[string]string,
+	actual map[string]string,
+) bool {
+	for _, field := range definition.Fields {
+		if !field.Secret || expected[field.Key] == "" {
+			continue
+		}
+		if actual[field.Key] != expected[field.Key] {
+			return false
+		}
+	}
+	return true
+}
+
+func configReferencesSecret(cfg settings.Config, ref string) bool {
+	if ref == "" {
+		return false
+	}
+	for _, service := range cfg.Services {
+		if service.SecretRef == ref {
+			return true
+		}
+	}
+	return false
 }
 
 func validateService(

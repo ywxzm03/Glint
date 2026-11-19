@@ -276,14 +276,11 @@ func signVolcengine(req *http.Request, body []byte, credentials map[string]strin
 	bodyHash := sha256Hex(body)
 	req.Header.Set("X-Date", date)
 	req.Header.Set("X-Content-Sha256", bodyHash)
-	if token := credentials["session_token"]; token != "" {
-		req.Header.Set("X-Security-Token", token)
-	}
-	signedHeaders := signedHeaderNames(req.Header)
+	signedHeaders := signedHeaderNames()
 	canonicalHeaders := canonicalHeaders(req, signedHeaders)
 	canonicalRequest := strings.Join([]string{
 		req.Method,
-		req.URL.EscapedPath(),
+		canonicalURI(req.URL),
 		normalizeQuery(req.URL.Query()),
 		canonicalHeaders,
 		strings.Join(signedHeaders, ";"),
@@ -305,11 +302,16 @@ func signVolcengine(req *http.Request, body []byte, credentials map[string]strin
 		", SignedHeaders="+strings.Join(signedHeaders, ";")+", Signature="+signature)
 }
 
-func signedHeaderNames(headers http.Header) []string {
-	names := []string{"content-type", "host", "x-content-sha256", "x-date"}
-	if headers.Get("X-Security-Token") != "" {
-		names = append(names, "x-security-token")
+func canonicalURI(u *url.URL) string {
+	path := u.EscapedPath()
+	if path == "" {
+		return "/"
 	}
+	return path
+}
+
+func signedHeaderNames() []string {
+	names := []string{"content-type", "host", "x-content-sha256", "x-date"}
 	sort.Strings(names)
 	return names
 }

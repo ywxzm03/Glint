@@ -83,6 +83,38 @@ func TestChatAdapterStreamsUTF8AcrossChunks(t *testing.T) {
 	}
 }
 
+func TestStreamingChatAdapterStreamsByDefault(t *testing.T) {
+	var got chatRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	adapter := NewStreamingChatAdapter(server.Client())
+	result, err := adapter.Translate(
+		context.Background(),
+		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
+		serviceWithOptions(t, map[string]any{
+			"endpoint": server.URL,
+			"model":    "test-model",
+		}),
+		map[string]string{"api_key": "secret"},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stream || result.Text != "你好" {
+		t.Fatalf("request = %+v, result = %+v", got, result)
+	}
+}
+
 func TestChatAdapterRejectsTruncatedStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

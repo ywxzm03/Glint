@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"glint/internal/domain"
 )
@@ -76,6 +77,33 @@ func TestVolcengineOCRRequestAndResponse(t *testing.T) {
 	if bounds == nil || bounds.X != 0.0625 || bounds.Y != 10.0/256.0 ||
 		bounds.Width != 0.625 || bounds.Height != 30.0/256.0 {
 		t.Fatalf("bounds = %+v", bounds)
+	}
+}
+
+func TestVolcengineAuthorizationUsesRootPathWithoutExplicitPath(t *testing.T) {
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"https://visual.volcengineapi.com?Action=MultiLanguageOCR&Version=2022-08-31",
+		strings.NewReader("hello"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = req.URL.Host
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	signVolcengine(
+		req,
+		[]byte("hello"),
+		map[string]string{"access_key": "AKLTEXAMPLE", "secret_key": "SECRET"},
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	)
+
+	const want = "HMAC-SHA256 Credential=AKLTEXAMPLE/20260101/cn-north-1/cv/request, " +
+		"SignedHeaders=content-type;host;x-content-sha256;x-date, " +
+		"Signature=a51d001c41328c1361c6785aa9e4556b89fe1455768e54581d3034bd514f4e0c"
+	if got := req.Header.Get("Authorization"); got != want {
+		t.Fatalf("authorization = %q, want %q", got, want)
 	}
 }
 

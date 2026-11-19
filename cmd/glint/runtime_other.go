@@ -4,6 +4,6 @@ package main
 
 import "errors"
 
-func newRuntime(settingsProvider) (*runtimeServices, error) {
+func newRuntime(settingsProvider, string) (*runtimeServices, error) {
 	return nil, errors.New("Glint currently requires macOS")
 }

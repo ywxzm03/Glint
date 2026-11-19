@@ -151,7 +151,7 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
         guard update == errSecItemNotFound else {
             throw MacosError.credential
         }
-        var insert = query
+        var insert = baseKeychainQuery(service: service, account: account)
         insert[kSecValueData as String] = data
         guard SecItemAdd(insert as CFDictionary, nil) == errSecSuccess else {
             throw MacosError.credential
@@ -159,8 +159,9 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
     }
 
     func deleteCredential(service: String, account: String) async throws {
+        let query = baseKeychainQuery(service: service, account: account)
         let status = SecItemDelete(
-            baseKeychainQuery(service: service, account: account) as CFDictionary
+            query as CFDictionary
         )
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw MacosError.credential

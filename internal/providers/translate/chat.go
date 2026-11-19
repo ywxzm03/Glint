@@ -66,11 +66,16 @@ type chatResponse struct {
 }
 
 type ChatAdapter struct {
-	client *http.Client
+	client        *http.Client
+	defaultStream bool
 }
 
 func NewChatAdapter(client *http.Client) *ChatAdapter {
 	return &ChatAdapter{client: httpclient.NoRedirect(client)}
+}
+
+func NewStreamingChatAdapter(client *http.Client) *ChatAdapter {
+	return &ChatAdapter{client: httpclient.NoRedirect(client), defaultStream: true}
 }
 
 func (a *ChatAdapter) Translate(
@@ -99,9 +104,12 @@ func (a *ChatAdapter) Translate(
 	if err != nil {
 		return domain.Translation{}, err
 	}
-	stream, _, err := httpclient.Option[bool](service, "stream")
+	stream, configuredStream, err := httpclient.Option[bool](service, "stream")
 	if err != nil {
 		return domain.Translation{}, err
+	}
+	if !configuredStream {
+		stream = a.defaultStream
 	}
 	if strings.TrimSpace(model) == "" {
 		return domain.Translation{}, errors.New("chat model is empty")

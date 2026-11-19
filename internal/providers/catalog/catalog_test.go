@@ -32,7 +32,7 @@ func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	tests := map[string][]string{
 		"deepl":          {"endpoint", "api_key"},
 		"zhipu":          {"endpoint", "model", "prompt", "api_key"},
-		"volcengine-ocr": {"access_key", "secret_key", "session_token", "region", "endpoint", "mode"},
+		"volcengine-ocr": {"access_key", "secret_key", "region", "endpoint", "mode"},
 	}
 	for id, want := range tests {
 		definition, ok := Definition(id)
@@ -63,6 +63,16 @@ func TestInitialProviderEndpointDefaults(t *testing.T) {
 		if got := fieldDefault(definition, "endpoint"); got != want {
 			t.Errorf("%s endpoint = %q, want %q", id, got, want)
 		}
+	}
+}
+
+func TestZhipuDefaultsToGLM4Flash(t *testing.T) {
+	definition, ok := Definition("zhipu")
+	if !ok {
+		t.Fatal("missing Zhipu definition")
+	}
+	if got := fieldDefault(definition, "model"); got != "glm-4-flash" {
+		t.Fatalf("Zhipu model = %q, want %q", got, "glm-4-flash")
 	}
 }
 

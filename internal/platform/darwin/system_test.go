@@ -4,6 +4,10 @@ package darwin
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"glint/internal/domain"
@@ -41,8 +45,9 @@ func TestMapsNativePermissionError(t *testing.T) {
 }
 
 type fakeNative struct {
-	region       macos.Region
-	selectionErr error
+	region             macos.Region
+	selectionErr       error
+	credentialServices []string
 }
 
 func (f *fakeNative) Permissions() macos.Permissions {
@@ -74,18 +79,183 @@ func (f *fakeNative) DetectLanguage(context.Context, string) (string, error) {
 	return "zh-Hans", nil
 }
 
-func (f *fakeNative) ReadCredential(context.Context, string, string) ([]byte, error) {
+func (f *fakeNative) ReadCredential(_ context.Context, service, _ string) ([]byte, error) {
+	f.credentialServices = append(f.credentialServices, service)
 	return []byte(`{"api_key":"secret"}`), nil
 }
 
-func (f *fakeNative) WriteCredential(context.Context, string, string, []byte) error {
+func (f *fakeNative) WriteCredential(_ context.Context, service, _ string, _ []byte) error {
+	f.credentialServices = append(f.credentialServices, service)
 	return nil
 }
 
-func (f *fakeNative) DeleteCredential(context.Context, string, string) error {
+func (f *fakeNative) DeleteCredential(_ context.Context, service, _ string) error {
+	f.credentialServices = append(f.credentialServices, service)
 	return nil
 }
 
 func (f *fakeNative) Close() error {
 	return nil
+}
+
+func TestCredentialOperationsUseVersionedService(t *testing.T) {
+	native := &fakeNative{}
+	system := NewSystemFrom(native)
+
+	if _, err := system.ReadCredential(context.Background(), "services/zhipu/live"); err != nil {
+		t.Fatal(err)
+	}
+	if err := system.WriteCredential(context.Background(), "services/zhipu/live", map[string]string{
+		"api_key": "secret",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := system.DeleteCredential(context.Background(), "services/zhipu/live"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"Glint.credentials.v2", "Glint.credentials.v2", "Glint.credentials.v2"}
+	if len(native.credentialServices) != len(want) {
+		t.Fatalf("credential services = %#v, want %#v", native.credentialServices, want)
+	}
+	for i := range want {
+		if native.credentialServices[i] != want[i] {
+			t.Fatalf("credential services = %#v, want %#v", native.credentialServices, want)
+		}
+	}
+}
+
+func TestUnstableSignatureUsesLocalCredentialStore(t *testing.T) {
+	tests := []struct {
+		name string
+		info string
+		want bool
+	}{
+		{
+			name: "ad hoc",
+			info: "CodeDirectory flags=0x2(adhoc)\nSignature=adhoc\nTeamIdentifier=not set",
+			want: true,
+		},
+		{
+			name: "unsigned",
+			info: "code object is not signed at all",
+			want: true,
+		},
+		{
+			name: "developer signed",
+			info: "CodeDirectory flags=0x0(none)\nSignature=Developer ID Application\nTeamIdentifier=ABCDE12345",
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unstableCodeSignature(tt.info); got != tt.want {
+				t.Fatalf("unstableCodeSignature() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocalCredentialStoreAvoidsKeychain(t *testing.T) {
+	native := &fakeNative{}
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	system := newSystemWithCredentials(native, newFileCredentialStore(path))
+
+	if err := system.WriteCredential(context.Background(), "services/zhipu/dev", map[string]string{
+		"api_key": "secret",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	values, err := system.ReadCredential(context.Background(), "services/zhipu/dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["api_key"] != "secret" {
+		t.Fatalf("credential = %#v", values)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("credential file mode = %o, want 600", got)
+	}
+	if err := system.DeleteCredential(context.Background(), "services/zhipu/dev"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := system.ReadCredential(context.Background(), "services/zhipu/dev"); err == nil {
+		t.Fatal("deleted credential was readable")
+	}
+	if joined := strings.Join(native.credentialServices, ","); joined != "" {
+		t.Fatalf("development credentials unexpectedly used Keychain: %s", joined)
+	}
+}
+
+func TestLocalCredentialStoresDoNotLoseConcurrentWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	first := newFileCredentialStore(path)
+	second := newFileCredentialStore(path)
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var count sync.WaitGroup
+	count.Add(2)
+	for _, write := range []struct {
+		store credentialStore
+		ref   string
+		key   string
+	}{
+		{first, "services/zhipu/live", "api_key"},
+		{second, "services/volcengine-ocr/live", "access_key"},
+	} {
+		write := write
+		go func() {
+			defer count.Done()
+			<-start
+			errs <- write.store.Write(context.Background(), write.ref, []byte(`{"`+write.key+`":"secret"}`))
+		}()
+	}
+	close(start)
+	count.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, ref := range []string{"services/zhipu/live", "services/volcengine-ocr/live"} {
+		if _, err := first.Read(context.Background(), ref); err != nil {
+			t.Fatalf("credential %q was lost: %v", ref, err)
+		}
+	}
+}
+
+func TestDevelopmentCredentialStoreUsesProvidedProfileDirectory(t *testing.T) {
+	profileDir := t.TempDir()
+	store, err := newDevelopmentCredentialStore(profileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	system := newSystemWithCredentials(&fakeNative{}, store)
+	if err := system.WriteCredential(
+		context.Background(),
+		"services/zhipu/dev",
+		map[string]string{"api_key": "secret"},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(profileDir, "credentials.json")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("credential file was not written to the profile: %v", err)
+	}
+	values, err := system.ReadCredential(context.Background(), "services/zhipu/dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["api_key"] != "secret" {
+		t.Fatalf("credential = %#v", values)
+	}
 }

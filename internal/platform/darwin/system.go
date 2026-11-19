@@ -8,26 +8,54 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"glint/internal/domain"
 	"glint/modules/macos"
 )
 
+const credentialService = "Glint.credentials.v2"
+
 type System struct {
-	native macos.MacOS
+	native      macos.MacOS
+	credentials credentialStore
 }
 
 func NewSystem() (*System, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, fmt.Errorf("profile directory: %w", err)
+	}
+	return NewSystemWithProfile(filepath.Join(dir, "Glint", "profiles", "default"))
+}
+
+func NewSystemWithProfile(profileDir string) (*System, error) {
+	if profileDir == "" {
+		return nil, errors.New("profile directory is empty")
+	}
 	native, err := macos.NewMacOS()
 	if err != nil {
 		return nil, err
 	}
-	return &System{native: native}, nil
+	credentials, err := newSystemCredentialStore(native, profileDir)
+	if err != nil {
+		_ = native.Close()
+		return nil, err
+	}
+	return newSystemWithCredentials(native, credentials), nil
 }
 
 func NewSystemFrom(native macos.MacOS) *System {
-	return &System{native: native}
+	return newSystemWithCredentials(native, newKeychainCredentialStore(native))
+}
+
+func newSystemWithCredentials(native macos.MacOS, credentials credentialStore) *System {
+	return &System{native: native, credentials: credentials}
 }
 
 func (s *System) AccessibilityGranted() bool {
@@ -79,7 +107,7 @@ func (s *System) DetectLanguage(ctx context.Context, text string) (string, error
 }
 
 func (s *System) ReadCredential(ctx context.Context, ref string) (map[string]string, error) {
-	data, err := s.native.ReadCredential(ctx, "Glint", ref)
+	data, err := s.credentials.Read(ctx, ref)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -95,11 +123,11 @@ func (s *System) WriteCredential(ctx context.Context, ref string, values map[str
 	if err != nil {
 		return fmt.Errorf("encode credential: %w", err)
 	}
-	return mapError(s.native.WriteCredential(ctx, "Glint", ref, data))
+	return mapError(s.credentials.Write(ctx, ref, data))
 }
 
 func (s *System) DeleteCredential(ctx context.Context, ref string) error {
-	return mapError(s.native.DeleteCredential(ctx, "Glint", ref))
+	return mapError(s.credentials.Delete(ctx, ref))
 }
 
 func (s *System) Close() error {
@@ -123,4 +151,38 @@ func mapError(err error) error {
 	default:
 		return err
 	}
+}
+
+func newSystemCredentialStore(native macos.MacOS, profileDir string) (credentialStore, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return newDevelopmentCredentialStore(profileDir)
+	}
+	info, err := codeSignatureInfo(executable)
+	if err == nil && !unstableCodeSignature(info) {
+		return newKeychainCredentialStore(native), nil
+	}
+	log.Printf("credential storage: using profile-local development store")
+	return newDevelopmentCredentialStore(profileDir)
+}
+
+func codeSignatureInfo(path string) (string, error) {
+	output, err := exec.Command("/usr/bin/codesign", "-dv", "--verbose=4", path).CombinedOutput()
+	if err != nil {
+		return string(output), fmt.Errorf("inspect code signature: %w", err)
+	}
+	return string(output), nil
+}
+
+func unstableCodeSignature(info string) bool {
+	teamIdentifier := ""
+	for _, line := range strings.Split(info, "\n") {
+		if strings.Contains(line, "Signature=adhoc") {
+			return true
+		}
+		if strings.HasPrefix(line, "TeamIdentifier=") {
+			teamIdentifier = strings.TrimSpace(strings.TrimPrefix(line, "TeamIdentifier="))
+		}
+	}
+	return teamIdentifier == "" || teamIdentifier == "not set"
 }
