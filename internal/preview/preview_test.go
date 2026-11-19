@@ -495,8 +495,8 @@ func TestTranslationWindowHeightTracksStreamingText(t *testing.T) {
 	shortHeight := model.TranslationWindowHeight(now)
 	model.Task = long
 	longHeight := model.TranslationWindowHeight(now)
-	if shortHeight != TranslationHeight {
-		t.Fatalf("short translation window height = %d, want %d", shortHeight, TranslationHeight)
+	if shortHeight >= TranslationHeight {
+		t.Fatalf("short translation window height = %d, want a compact result layout below %d", shortHeight, TranslationHeight)
 	}
 	if longHeight <= shortHeight {
 		t.Fatalf("long translation window height = %d, want more than %d", longHeight, shortHeight)

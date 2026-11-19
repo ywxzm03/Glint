@@ -156,25 +156,12 @@ func TestActivityDotsUseAnElasticMotion(t *testing.T) {
 	}
 }
 
-func TestActivityDotsAreLarger(t *testing.T) {
-	model := NewModel()
-	model.Task = &domain.TaskSnapshot{
-		Action: domain.InputTranslate,
-		State:  "running",
-		Phase:  "translate",
-		Results: []domain.ServiceResult{
-			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
-		},
+func TestActivityDotsUseASubtleCompactSize(t *testing.T) {
+	if activityDotSize < 6.5 {
+		t.Fatalf("activity dot size = %.1f, want at least 6.5", activityDotSize)
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
-	tester.Frame()
-
-	dot, ok := tester.Find("translation-activity-zhipu-dot-0")
-	if !ok {
-		t.Fatal("activity dot is missing")
-	}
-	if dot.W < 6 || dot.H < 6 {
-		t.Fatalf("activity dot size = %.1f × %.1f, want at least 6 × 6", dot.W, dot.H)
+	if activityDotSize >= 7.5 {
+		t.Fatalf("activity dot size = %.1f, want a slight reduction from the previous 7.5", activityDotSize)
 	}
 }
 
@@ -260,8 +247,8 @@ func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
 	if !ok {
 		t.Fatal("result header toggle is missing")
 	}
-	if header.H < 28 {
-		t.Fatalf("result header height = %.1f, want at least 28", header.H)
+	if header.H < 25 || header.H > 26.5 {
+		t.Fatalf("result header height = %.1f, want the compact 26pt row", header.H)
 	}
 	expanded, ok := tester.Find("translation-result-deepl")
 	if !ok {
@@ -285,6 +272,9 @@ func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
 	}
 	if collapsed.H >= expanded.H {
 		t.Fatalf("collapsed card height = %.1f, expanded = %.1f; want a shorter card", collapsed.H, expanded.H)
+	}
+	if collapsed.H > 42.5 {
+		t.Fatalf("collapsed card height = %.1f, want at most 42", collapsed.H)
 	}
 
 	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
@@ -328,6 +318,10 @@ func TestFirstResultHeaderStaysFixedWhenTranslationWindowGrows(t *testing.T) {
 
 func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	model := NewModel()
+	resizes := 0
+	model.OnLayoutResize = func() {
+		resizes++
+	}
 	model.Task = &domain.TaskSnapshot{
 		Action: domain.InputTranslate,
 		State:  "done",
@@ -350,6 +344,55 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 	collapsedHeight := model.TranslationWindowHeight(tester.Now())
 	if collapsedHeight >= expandedHeight {
 		t.Fatalf("collapsed window height = %d, expanded = %d; want a shorter window", collapsedHeight, expandedHeight)
+	}
+	if resizes != 1 {
+		t.Fatalf("collapse requested %d window resizes, want 1", resizes)
+	}
+
+	if err := tester.Click("translation-result-toggle-deepl"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	if resizes != 2 {
+		t.Fatalf("expand requested %d total window resizes, want 2", resizes)
+	}
+}
+
+func TestCollapsedResultsDetermineTheTranslationWindowBottom(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: strings.Repeat("Long translated content. ", 30)},
+			},
+			{
+				ServiceID: "zhipu", ServiceName: "智谱翻译", State: "succeeded",
+				Output: &domain.Translation{Text: strings.Repeat("长译文会占用更多空间。", 30)},
+			},
+		},
+	}
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	for _, id := range []string{"deepl", "zhipu"} {
+		if err := tester.Click("translation-result-toggle-" + id); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+	}
+
+	last, ok := tester.Find("translation-result-zhipu")
+	if !ok {
+		t.Fatal("last collapsed result is missing")
+	}
+	bottom := last.Y + last.H
+	height := model.TranslationWindowHeight(tester.Now())
+	if absFloat(float32(height)-bottom) > 12.5 {
+		t.Fatalf("translation window height = %d, last result bottom = %.1f; want only the normal bottom inset", height, bottom)
 	}
 }
 

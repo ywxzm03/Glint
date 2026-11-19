@@ -14,14 +14,17 @@ import (
 )
 
 const (
-	SettingsWidth        = 680
-	SettingsHeight       = 480
-	TranslationWidth     = 400
-	TranslationHeight    = 293
-	TranslationMaxHeight = 560
-	settingsRailWidth    = 184
-	settingsTopPadding   = 34
-	composerBaseHeight   = 96
+	SettingsWidth         = 680
+	SettingsHeight        = 480
+	TranslationWidth      = 400
+	TranslationHeight     = 293
+	TranslationMaxHeight  = 560
+	settingsRailWidth     = 184
+	settingsTopPadding    = 34
+	composerBaseHeight    = 96
+	resultHeaderHeight    = 26
+	collapsedResultHeight = 42
+	resultChromeHeight    = 176
 )
 
 type Mode uint8
@@ -49,7 +52,7 @@ type Model struct {
 	OnSubmit func(string)
 	Pinned   bool
 
-	OnComposerResize func()
+	OnLayoutResize func()
 
 	streams              map[string]*StreamingText
 	streamQuery          string
@@ -161,7 +164,6 @@ func (m *Model) StreamingActive(now time.Time) bool {
 
 func (m *Model) TranslationWindowHeight(now time.Time) int {
 	composerExtra := max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
-	resultExtra := 0
 	if m.Task != nil && len(m.Task.Results) > 0 {
 		resultHeight := 8
 		for index, result := range m.Task.Results {
@@ -169,14 +171,14 @@ func (m *Model) TranslationWindowHeight(now time.Time) int {
 				resultHeight += 6
 			}
 			if m.collapsedResults[result.ServiceID] {
-				resultHeight += 44
+				resultHeight += collapsedResultHeight
 				continue
 			}
 			resultHeight += estimatedResultCardHeight(resultTextAt(result, m.streams, now))
 		}
-		resultExtra = max(0, 150+resultHeight-TranslationHeight)
+		return min(resultChromeHeight+composerExtra+resultHeight, TranslationMaxHeight)
 	}
-	return min(TranslationHeight+composerExtra+resultExtra, TranslationMaxHeight)
+	return min(TranslationHeight+composerExtra, TranslationMaxHeight)
 }
 
 func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
@@ -193,8 +195,8 @@ func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
 	}
 	hadHeight := m.composerHeight > 0
 	m.composerHeight = height
-	if hadHeight && m.OnComposerResize != nil {
-		m.OnComposerResize()
+	if hadHeight && m.OnLayoutResize != nil {
+		m.OnLayoutResize()
 	}
 }
 
@@ -259,5 +261,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return max(62, 44+lines*18)
+	return max(60, 42+lines*18)
 }

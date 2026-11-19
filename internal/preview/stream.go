@@ -9,14 +9,14 @@ import (
 )
 
 const (
-	streamWordFade     = 150 * time.Millisecond
-	streamBurstTime    = 100 * time.Millisecond
-	streamMaxStagger   = 30 * time.Millisecond
-	activityDotCount   = 2
-	activityDotStagger = 220 * time.Millisecond
-	activityDotPeriod  = 880 * time.Millisecond
-	activityDotPulse   = 520 * time.Millisecond
-	activityDotSize    = 7.5
+	streamWordFade             = 150 * time.Millisecond
+	streamBurstTime            = 100 * time.Millisecond
+	streamMaxStagger           = 30 * time.Millisecond
+	activityDotCount           = 2
+	activityDotStagger         = 220 * time.Millisecond
+	activityDotPeriod          = 880 * time.Millisecond
+	activityDotPulse           = 520 * time.Millisecond
+	activityDotSize    float32 = 7
 )
 
 type RevealSpan struct {

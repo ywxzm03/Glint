@@ -65,8 +65,9 @@ var (
 <path fill="currentColor" d="M6.4 0h11.2C19.6 0 21 1.2 21 2.8s-1.4 2.8-3.4 2.8h-2.4v4.1C19.9 11 23.7 15.3 24 21.2c0 .45-.35.8-.8.8H.8c-.45 0-.8-.35-.8-.8.3-5.9 4.1-10.2 8.8-11.5V5.6H6.4C4.4 5.6 3 4.4 3 2.8S4.4 0 6.4 0Z"/>
 <path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M9.8 20.8c.35 4.5 1.1 10.1 1.65 14.8M14.2 20.8c-.35 4.5-1.1 10.1-1.65 14.8"/>
 </svg>`))
-	iconSwap    = lineIcon(`<path d="M5 8h12l-3-3M19 16H7l3 3"/>`)
-	iconChevron = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
-	iconEye     = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
-	iconEyeOff  = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
+	iconSwap      = lineIcon(`<path d="M5 8h12l-3-3M19 16H7l3 3"/>`)
+	iconChevron   = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
+	resultChevron = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>`))
+	iconEye       = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
+	iconEyeOff    = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 )

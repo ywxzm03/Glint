@@ -222,10 +222,10 @@ func (m *Model) resultCard(
 	collapsed := m.collapsedResults[id]
 	height := estimatedResultCardHeight(text)
 	if collapsed {
-		height = 44
+		height = collapsedResultHeight
 	}
 	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
-		FillWidth().Height(float32(height)).Shrink(0).Padding(6, 10).Gap(4).Radius(9).
+		FillWidth().Height(float32(height)).Shrink(0).Padding(5, 10).Gap(3).Radius(9).
 		Background(d.surface).Transition(translationCardTransition)
 	if preferred {
 		card = card.Border(1, d.accent.Alpha(0.48))
@@ -234,29 +234,29 @@ func (m *Model) resultCard(
 	}
 	card.Children(func() {
 		header := ui.ButtonBase(c.Key("translation-result-toggle-" + id)).
-			Label("translation-result-toggle-" + id).FillWidth().Height(28).PaddingX(0).Gap(8).
+			Label("translation-result-toggle-" + id).FillWidth().Height(resultHeaderHeight).PaddingX(0).Gap(8).
 			AlignItems(ui.Center).Radius(6)
 		if header.Clicked() {
 			if m.collapsedResults == nil {
 				m.collapsedResults = make(map[string]bool)
 			}
 			m.collapsedResults[id] = !m.collapsedResults[id]
+			if m.OnLayoutResize != nil {
+				m.OnLayoutResize()
+			}
 		}
 		header.Children(func() {
-			providerMark(c, provider, 23)
-			ui.Text(c, provider).FontSize(13).FontWeight(600).TextColor(d.text)
+			providerMark(c, provider, 22)
+			ui.Text(c, provider).FontSize(13).FontWeight(560).TextColor(d.text)
 			if active {
 				activityDots(c, d, id)
 			}
 			ui.Spacer(c)
-			if preferred {
-				ui.Text(c, "首选").FontSize(9).TextColor(d.accent)
-			}
 			rotation := float32(90)
 			if collapsed {
 				rotation = 0
 			}
-			ui.Icon(c, iconChevron).Size(11, 11).TextColor(d.muted).
+			ui.Icon(c, resultChevron).Size(12, 12).TextColor(d.muted).
 				Rotate(rotation).Transition(translationChevronTransition)
 		})
 		if collapsed || text == "" {
@@ -270,7 +270,7 @@ func (m *Model) resultCard(
 }
 
 func activityDots(c *ui.Context, d design, id string) {
-	ui.Row(c).Gap(2.5).AlignItems(ui.Center).Height(13).Children(func() {
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Height(12).Children(func() {
 		for index := 0; index < activityDotCount; index++ {
 			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
 			_, lift, scale := activityDotMotion(c.Now(), index)
