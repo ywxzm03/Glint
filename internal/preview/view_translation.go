@@ -256,7 +256,7 @@ func (m *Model) resultCard(
 			if collapsed {
 				rotation = 0
 			}
-			ui.Icon(c, resultChevron).Size(12, 12).TextColor(d.muted).
+			ui.Icon(c, resultChevron).Size(resultChevronSize, resultChevronSize).TextColor(d.secondary).
 				Rotate(rotation).Transition(translationChevronTransition)
 		})
 		if collapsed || text == "" {
@@ -273,14 +273,13 @@ func activityDots(c *ui.Context, d design, id string) {
 	ui.Row(c).Gap(2).AlignItems(ui.Center).Height(12).Children(func() {
 		for index := 0; index < activityDotCount; index++ {
 			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
-			_, lift, scale := activityDotMotion(c.Now(), index)
+			alpha, scale := activityDotMotion(c.Now(), index)
 			ui.Box(c).
 				Key(label).
 				Label(label).
 				Size(activityDotSize, activityDotSize).
 				Radius(activityDotSize/2).
-				Background(d.activity.Alpha(activityDotAlpha(c.Now(), index))).
-				Translate(0, lift).
+				Background(d.activity.Alpha(alpha)).
 				Scale(scale, scale)
 		}
 	})

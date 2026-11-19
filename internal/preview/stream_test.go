@@ -117,51 +117,65 @@ func TestWindowHeightAnimatorMovesSmoothlyAndRetargets(t *testing.T) {
 	}
 }
 
-func TestActivityDotsPulseInSequence(t *testing.T) {
-	if activityDotCount != 2 {
-		t.Fatalf("activity dot count = %d, want the two-dot Bob transition", activityDotCount)
+func TestActivityDotsMoveABrightnessWaveLeftToRight(t *testing.T) {
+	if activityDotCount != 5 {
+		t.Fatalf("activity dot count = %d, want five compact dots", activityDotCount)
 	}
 	start := time.Unix(0, 0)
-	first := activityDotAlpha(start, 0)
-	second := activityDotAlpha(start, 1)
-	if first <= second {
-		t.Fatalf("first dot alpha = %.2f, second = %.2f; want a sequential pulse", first, second)
+	brightest := func(at time.Time) int {
+		best := 0
+		bestAlpha := float32(-1)
+		for index := 0; index < activityDotCount; index++ {
+			alpha, _ := activityDotMotion(at, index)
+			if alpha > bestAlpha {
+				best = index
+				bestAlpha = alpha
+			}
+		}
+		return best
 	}
-	if got := activityDotAlpha(start.Add(activityDotStagger), 1); got < second {
-		t.Fatalf("second dot alpha = %.2f after its pulse began, want at least %.2f", got, second)
+
+	if got := brightest(start); got != 0 {
+		t.Fatalf("brightest dot at cycle start = %d, want 0", got)
 	}
-	if got := activityDotAlpha(start.Add(activityDotPeriod), 0); absFloat(got-first) > 0.02 {
-		t.Fatalf("first dot alpha after one period = %.2f, want %.2f", got, first)
+	if got := brightest(start.Add(activityDotPeriod / 2)); got != 2 {
+		t.Fatalf("brightest dot halfway through the cycle = %d, want 2", got)
+	}
+	if got := brightest(start.Add(activityDotPeriod - 10*time.Millisecond)); got != 4 {
+		t.Fatalf("brightest dot near cycle end = %d, want 4", got)
+	}
+	startAlpha, _ := activityDotMotion(start, 0)
+	loopedAlpha, _ := activityDotMotion(start.Add(activityDotPeriod), 0)
+	if absFloat(loopedAlpha-startAlpha) > 0.001 {
+		t.Fatalf("looped dot alpha = %.3f, want cycle start %.3f", loopedAlpha, startAlpha)
 	}
 }
 
-func TestActivityDotsUseAnElasticMotion(t *testing.T) {
+func TestActivityDotsUseASmoothSizeWaveWithoutLift(t *testing.T) {
 	start := time.Unix(0, 0)
-	var minScale, maxScale, maxLift float32
+	var minScale, maxScale float32
 	minScale = 10
-	for offset := time.Duration(0); offset < activityDotPulse; offset += 10 * time.Millisecond {
-		_, lift, scale := activityDotMotion(start.Add(offset), 0)
-		minScale = min(minScale, scale)
-		maxScale = max(maxScale, scale)
-		maxLift = max(maxLift, absFloat(lift))
+	for offset := time.Duration(0); offset < activityDotPeriod; offset += 10 * time.Millisecond {
+		for index := 0; index < activityDotCount; index++ {
+			_, scale := activityDotMotion(start.Add(offset), index)
+			minScale = min(minScale, scale)
+			maxScale = max(maxScale, scale)
+		}
 	}
-	if minScale > 0.84 {
+	if minScale > 0.66 {
 		t.Fatalf("minimum activity scale = %.2f, want a visible contraction", minScale)
 	}
-	if maxScale < 1.18 {
-		t.Fatalf("maximum activity scale = %.2f, want an elastic overshoot", maxScale)
-	}
-	if maxLift < 2 {
-		t.Fatalf("maximum activity lift = %.2f, want a larger bounce", maxLift)
+	if maxScale < 1.2 {
+		t.Fatalf("maximum activity scale = %.2f, want a visible growth", maxScale)
 	}
 }
 
 func TestActivityDotsUseASubtleCompactSize(t *testing.T) {
-	if activityDotSize < 6.5 {
-		t.Fatalf("activity dot size = %.1f, want at least 6.5", activityDotSize)
+	if activityDotSize < 4.5 {
+		t.Fatalf("activity dot size = %.1f, want at least 4.5", activityDotSize)
 	}
-	if activityDotSize >= 7.5 {
-		t.Fatalf("activity dot size = %.1f, want a slight reduction from the previous 7.5", activityDotSize)
+	if activityDotSize >= 6 {
+		t.Fatalf("activity dot size = %.1f, want smaller than 6", activityDotSize)
 	}
 }
 
@@ -229,6 +243,9 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 }
 
 func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
+	if resultChevronSize < 15 {
+		t.Fatalf("result chevron size = %d, want a larger icon", resultChevronSize)
+	}
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
 		Action: domain.InputTranslate,

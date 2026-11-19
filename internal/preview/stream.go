@@ -9,14 +9,13 @@ import (
 )
 
 const (
-	streamWordFade             = 150 * time.Millisecond
-	streamBurstTime            = 100 * time.Millisecond
-	streamMaxStagger           = 30 * time.Millisecond
-	activityDotCount           = 2
-	activityDotStagger         = 220 * time.Millisecond
-	activityDotPeriod          = 880 * time.Millisecond
-	activityDotPulse           = 520 * time.Millisecond
-	activityDotSize    float32 = 7
+	streamWordFade               = 150 * time.Millisecond
+	streamBurstTime              = 100 * time.Millisecond
+	streamMaxStagger             = 30 * time.Millisecond
+	activityDotCount             = 5
+	activityDotPeriod            = 960 * time.Millisecond
+	activityDotWaveWidth         = 2.0
+	activityDotSize      float32 = 5
 )
 
 type RevealSpan struct {
@@ -256,30 +255,20 @@ func (a *WindowHeightAnimator) Settled() bool {
 	return a.current == a.target
 }
 
-func activityDotAlpha(now time.Time, index int) float32 {
-	_, pulse := activityDotPhase(now, index)
-	eased := 1 - (1-pulse)*(1-pulse)*(1-pulse)
-	return float32(0.2 + 0.8*eased)
-}
-
-func activityDotPhase(now time.Time, index int) (progress, pulse float64) {
-	offset := (now.UnixNano() - int64(time.Duration(index)*activityDotStagger)) %
-		int64(activityDotPeriod)
+func activityDotMotion(now time.Time, index int) (alpha, scale float32) {
+	offset := now.UnixNano() % int64(activityDotPeriod)
 	if offset < 0 {
 		offset += int64(activityDotPeriod)
 	}
-	progress = min(float64(offset)/float64(activityDotPulse), 1)
-	return progress, 1 - progress
-}
-
-func activityDotMotion(now time.Time, index int) (pulse, lift, scale float32) {
-	progress, phase := activityDotPhase(now, index)
-	pulse = float32(1 - (1-phase)*(1-phase)*(1-phase))
-	settle := float32(1 - progress)
-	rebound := float32(math.Sin(2*math.Pi*progress)) * settle
-	lift = -3 * pulse
-	scale = 0.82 + 0.32*pulse + 0.1*rebound
-	return pulse, lift, scale
+	head := float64(offset) / float64(activityDotPeriod) * float64(activityDotCount-1)
+	distance := absFloat64(float64(index) - head)
+	pulse := 0.0
+	if distance < activityDotWaveWidth {
+		pulse = 0.5 + 0.5*math.Cos(math.Pi*distance/activityDotWaveWidth)
+	}
+	alpha = float32(0.18 + 0.82*pulse)
+	scale = float32(0.55 + 0.75*pulse)
+	return alpha, scale
 }
 
 func absFloat64(value float64) float64 {

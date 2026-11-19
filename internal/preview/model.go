@@ -25,6 +25,7 @@ const (
 	resultHeaderHeight    = 26
 	collapsedResultHeight = 42
 	resultChromeHeight    = 176
+	resultChevronSize     = 15
 )
 
 type Mode uint8
