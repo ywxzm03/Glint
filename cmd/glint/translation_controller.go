@@ -1,0 +1,169 @@
+package main
+
+import (
+	"time"
+
+	"glint/internal/domain"
+	"glint/internal/preview"
+	"glint/internal/workflow"
+)
+
+type translationUI interface {
+	updateTranslation(func())
+	hideSettings()
+	hideTranslation()
+	hideOCRResult()
+	showTranslation()
+	showOCRResult(domain.OCRResult)
+	resetTranslationSize()
+	startTranslationResizeAnimation()
+}
+
+type translationController struct {
+	model           *preview.Model
+	ui              translationUI
+	selectionTarget func() string
+	workflow        *workflow.Coordinator
+}
+
+var _ translationActions = (*translationController)(nil)
+
+func newTranslationController(
+	model *preview.Model,
+	ui translationUI,
+	selectionTarget func() string,
+	ports workflow.Ports,
+) *translationController {
+	controller := &translationController{
+		model:           model,
+		ui:              ui,
+		selectionTarget: selectionTarget,
+	}
+	controller.workflow = workflow.New(workflow.Config{
+		Ports: ports,
+		Emit:  controller.handleEvent,
+	})
+	model.OnSubmit = controller.SubmitInput
+	return controller
+}
+
+func (c *translationController) Close() {
+	c.workflow.Close()
+}
+
+func (c *translationController) OpenInput() {
+	c.model.PrepareInputTranslation()
+	c.ui.resetTranslationSize()
+	c.ui.showTranslation()
+	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate}})
+	c.ui.startTranslationResizeAnimation()
+}
+
+func (c *translationController) OpenSelection() {
+	c.ui.hideSettings()
+	c.ui.hideTranslation()
+	c.model.ShowDemo = false
+	c.model.ResetTask()
+	c.ui.resetTranslationSize()
+	c.begin(workflow.BeginCommand{
+		Intent:          domain.Intent{Action: domain.SelectionTranslate},
+		SelectionTarget: c.selectionTarget(),
+	})
+}
+
+func (c *translationController) OpenScreenshotTranslation() {
+	c.startScreenshot(domain.ScreenshotTranslate)
+}
+
+func (c *translationController) OpenScreenshotOCR() {
+	c.startScreenshot(domain.ScreenshotOCR)
+}
+
+func (c *translationController) startScreenshot(action domain.Action) {
+	c.ui.hideSettings()
+	c.ui.hideTranslation()
+	if action == domain.ScreenshotOCR {
+		c.model.ClearOCRResult()
+		c.ui.hideOCRResult()
+	}
+	c.model.ShowDemo = false
+	c.model.ResetTask()
+	c.ui.resetTranslationSize()
+	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
+}
+
+func (c *translationController) begin(command workflow.BeginCommand) {
+	if command.Intent.Action != domain.ScreenshotOCR {
+		command.Intent.Languages = c.model.TranslationLanguages()
+	}
+	c.workflow.Begin(command)
+}
+
+func (c *translationController) SubmitInput(text string) {
+	c.model.ShowDemo = false
+	c.model.ResetTask()
+	c.ui.resetTranslationSize()
+	c.begin(workflow.BeginCommand{
+		Intent: domain.Intent{Action: domain.InputTranslate, Text: text},
+	})
+}
+
+func (c *translationController) Cancel() {
+	c.workflow.Cancel()
+}
+
+func (c *translationController) handleEvent(event domain.Event) {
+	switch event.Kind {
+	case "phase", "delta", "service_done", "task_done":
+	default:
+		return
+	}
+	c.ui.updateTranslation(func() {
+		now := time.Now()
+		if c.model.Task != nil && c.model.Task.Ref == event.Ref {
+			switch event.Kind {
+			case "delta":
+				if c.model.ApplyDelta(event.ServiceID, event.Delta, event.Attempt, now) {
+					c.ui.startTranslationResizeAnimation()
+					return
+				}
+			case "service_done":
+				if event.Result != nil && c.model.ApplyServiceResult(*event.Result, now) {
+					c.ui.startTranslationResizeAnimation()
+					return
+				}
+			}
+		}
+
+		task := event.Task
+		if task == nil {
+			task = c.workflow.Snapshot()
+		}
+		if task == nil || task.Ref != event.Ref {
+			return
+		}
+		c.model.SetTask(task, now)
+		if task.Action != domain.InputTranslate && task.SourceText != "" &&
+			(event.Phase == "translate" || event.Kind == "task_done") {
+			c.model.Draft = task.SourceText
+		}
+		if shouldPresentOCRResult(event.Kind, task) {
+			c.ui.showOCRResult(*task.OCR)
+		}
+		c.ui.startTranslationResizeAnimation()
+		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
+			if event.Phase == "translate" ||
+				event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
+				c.ui.showTranslation()
+			}
+		}
+	})
+}
+
+func shouldPresentOCRResult(kind string, task *domain.TaskSnapshot) bool {
+	return kind == "task_done" &&
+		task.Action == domain.ScreenshotOCR &&
+		task.State == "succeeded" &&
+		task.OCR != nil &&
+		len(task.OCR.Image.PNG) > 0
+}

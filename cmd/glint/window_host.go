@@ -1,0 +1,646 @@
+package main
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"log"
+	"math"
+	"sync"
+	"time"
+
+	"glint/internal/domain"
+	"glint/internal/preview"
+	"glint/internal/settings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+type translationActions interface {
+	OpenInput()
+	OpenSelection()
+	OpenScreenshotTranslation()
+	OpenScreenshotOCR()
+	Cancel()
+}
+
+type windowHost struct {
+	model      *preview.Model
+	controller translationActions
+	hotkeys    func() settings.Hotkeys
+
+	settingsWindow    *mygo.Window
+	translationWindow *mygo.Window
+	ocrWindow         *mygo.Window
+	tray              *mygo.Tray
+
+	shortcutChords  []string
+	shortcutCapture bool
+	shortcutMu      sync.Mutex
+	shortcutTimer   *time.Timer
+	shortcutSeq     uint64
+	menuInput       *mygo.MenuItem
+	menuSelection   *mygo.MenuItem
+	menuScreenshot  *mygo.MenuItem
+	menuOCR         *mygo.MenuItem
+	trayInput       *mygo.MenuItem
+	traySelection   *mygo.MenuItem
+	trayScreenshot  *mygo.MenuItem
+	trayOCR         *mygo.MenuItem
+
+	resizeMu          sync.Mutex
+	resizeAnimator    *preview.WindowHeightAnimator
+	resizeRunning     bool
+	resizeStop        chan struct{}
+	resizeHeight      int
+	resizeFrameHeight int
+	resizeOrigin      windowResizeOrigin
+}
+
+var _ translationUI = (*windowHost)(nil)
+
+type windowResizeOrigin struct {
+	x, y int
+	set  bool
+}
+
+func (o *windowResizeOrigin) Apply(bounds mygo.Rectangle, width, height int) mygo.Rectangle {
+	if !o.set {
+		o.x, o.y, o.set = bounds.X, bounds.Y, true
+	}
+	return mygo.Rectangle{X: o.x, Y: o.y, Width: width, Height: height}
+}
+
+func (o *windowResizeOrigin) Reset() {
+	*o = windowResizeOrigin{}
+}
+
+func newWindowHost(model *preview.Model) *windowHost {
+	return &windowHost{model: model}
+}
+
+func (h *windowHost) install(
+	controller translationActions,
+	hotkeys func() settings.Hotkeys,
+) {
+	h.controller = controller
+	h.hotkeys = hotkeys
+	h.model.OnLayoutResize = h.startTranslationResizeAnimation
+
+	h.settingsWindow = mygo.NewWindow(mygo.WindowOptions{
+		Title:                "Glint",
+		Width:                preview.SettingsWidth,
+		Height:               preview.SettingsHeight,
+		UseContentSize:       true,
+		MinWidth:             620,
+		MinHeight:            440,
+		TitleBarStyle:        mygo.TitleBarHiddenInset,
+		TrafficLightPosition: &mygo.Point{X: 14, Y: 16},
+		BackgroundColor:      "#131416",
+		Content: ui.View(func(c *ui.Context) {
+			if c.Shortcut(ui.Cmd, ui.KeyComma) {
+				h.showSettings()
+			}
+			h.model.SettingsView(c)
+		}),
+	})
+	h.settingsWindow.OnClose(func(e *mygo.CloseEvent) {
+		e.PreventDefault()
+		h.settingsWindow.Hide()
+	})
+
+	h.translationWindow = mygo.NewWindow(mygo.WindowOptions{
+		Title:             "Glint",
+		Width:             preview.TranslationWidth,
+		Height:            preview.TranslationHeight,
+		UseContentSize:    true,
+		Hidden:            true,
+		Frameless:         true,
+		Panel:             true,
+		CornerRadius:      14,
+		DisableResize:     true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		BackgroundColor:   "#131416",
+		Content:           ui.View(h.renderTranslation),
+	})
+	h.model.OnPinChange = h.translationWindow.SetAlwaysOnTop
+	h.translationWindow.OnBlur(func() {
+		if !h.model.Pinned {
+			h.translationWindow.Hide()
+		}
+	})
+	h.translationWindow.OnClose(func(e *mygo.CloseEvent) {
+		e.PreventDefault()
+		h.translationWindow.Hide()
+	})
+
+	h.ocrWindow = mygo.NewWindow(mygo.WindowOptions{
+		Title:             "Glint OCR",
+		Width:             preview.OCRResultWidth,
+		Height:            preview.OCRResultHeight,
+		UseContentSize:    true,
+		Hidden:            true,
+		Frameless:         true,
+		Panel:             true,
+		CornerRadius:      14,
+		DisableResize:     true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		BackgroundColor:   "#131416",
+		Content: ui.View(func(c *ui.Context) {
+			if c.Shortcut(0, ui.KeyEscape) {
+				h.ocrWindow.Hide()
+			}
+			h.model.OCRResultView(c)
+		}),
+	})
+	h.ocrWindow.OnClose(func(e *mygo.CloseEvent) {
+		e.PreventDefault()
+		h.ocrWindow.Hide()
+	})
+	h.ocrWindow.OnBlur(func() {
+		hideUnpinnedWindow(h.ocrWindow, h.model.OCRResultPinned)
+	})
+	h.model.OnOCRResultPinChange = h.ocrWindow.SetAlwaysOnTop
+
+	h.installMenu()
+	h.installTray()
+	h.registerShortcuts()
+}
+
+func (h *windowHost) renderTranslation(c *ui.Context) {
+	_, height := c.Size()
+	h.resizeMu.Lock()
+	h.resizeFrameHeight = int(math.Round(float64(height)))
+	h.resizeMu.Unlock()
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		h.translationWindow.Hide()
+		h.showSettings()
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		h.runController(func(controller translationActions) { controller.Cancel() })
+		h.translationWindow.Hide()
+	}
+	h.model.TranslationView(c)
+}
+
+func (h *windowHost) installMenu() {
+	items := h.newTranslationMenuItems(h.hotkeys())
+	h.menuInput = items.input
+	h.menuSelection = items.selection
+	h.menuScreenshot = items.screenshot
+	h.menuOCR = items.ocr
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "Glint", Submenu: []*mygo.MenuItem{
+			{Label: "设置…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			items.input,
+			items.selection,
+			items.screenshot,
+			items.ocr,
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleWindowMenu},
+	}))
+}
+
+func (h *windowHost) installTray() {
+	items := h.newTranslationMenuItems(h.hotkeys())
+	h.trayInput = items.input
+	h.traySelection = items.selection
+	h.trayScreenshot = items.screenshot
+	h.trayOCR = items.ocr
+	tray, err := mygo.NewTray(mygo.TrayOptions{
+		ID:             "glint",
+		Icon:           trayIcon(),
+		IconIsTemplate: true,
+		ToolTip:        "Glint",
+		Menu: mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			items.input,
+			items.selection,
+			items.screenshot,
+			items.ocr,
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}),
+	})
+	if err != nil {
+		log.Printf("tray: %v", err)
+		return
+	}
+	h.tray = tray
+}
+
+type translationMenuItems struct {
+	input      *mygo.MenuItem
+	selection  *mygo.MenuItem
+	screenshot *mygo.MenuItem
+	ocr        *mygo.MenuItem
+}
+
+func (h *windowHost) newTranslationMenuItems(hotkeys settings.Hotkeys) translationMenuItems {
+	return translationMenuItems{
+		input: &mygo.MenuItem{
+			Label:       "输入翻译",
+			Accelerator: hotkeys.Input,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				h.runController(func(controller translationActions) { controller.OpenInput() })
+			},
+		},
+		selection: &mygo.MenuItem{
+			Label:       "划词翻译",
+			Accelerator: hotkeys.Selection,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				h.runController(func(controller translationActions) { controller.OpenSelection() })
+			},
+		},
+		screenshot: &mygo.MenuItem{
+			Label:       "截图翻译",
+			Accelerator: hotkeys.Screenshot,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				h.runController(func(controller translationActions) {
+					controller.OpenScreenshotTranslation()
+				})
+			},
+		},
+		ocr: &mygo.MenuItem{
+			Label:       "截图 OCR",
+			Accelerator: hotkeys.OCR,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				h.runController(func(controller translationActions) {
+					controller.OpenScreenshotOCR()
+				})
+			},
+		},
+	}
+}
+
+func (h *windowHost) runController(action func(translationActions)) {
+	if h.controller != nil {
+		action(h.controller)
+	}
+}
+
+func (h *windowHost) registerShortcuts() {
+	if h.controller == nil || h.shortcutCapture {
+		return
+	}
+	hotkeys := h.hotkeys()
+	shortcuts := []struct {
+		key   string
+		label string
+		open  func()
+	}{
+		{hotkeys.Selection, "划词翻译", h.controller.OpenSelection},
+		{hotkeys.Screenshot, "截图翻译", h.controller.OpenScreenshotTranslation},
+		{hotkeys.Input, "输入翻译", h.controller.OpenInput},
+		{hotkeys.OCR, "截图 OCR", h.controller.OpenScreenshotOCR},
+	}
+	for _, shortcut := range shortcuts {
+		if shortcut.key == "" {
+			continue
+		}
+		if err := mygo.GlobalShortcut.Register(shortcut.key, shortcut.open); err != nil {
+			log.Printf("%s shortcut (%s): %v", shortcut.label, shortcut.key, err)
+			continue
+		}
+		h.shortcutChords = append(h.shortcutChords, shortcut.key)
+	}
+}
+
+func (h *windowHost) reloadShortcuts() {
+	h.unregisterShortcuts()
+	h.registerShortcuts()
+}
+
+func (h *windowHost) unregisterShortcuts() {
+	for _, chord := range h.shortcutChords {
+		mygo.GlobalShortcut.Unregister(chord)
+	}
+	h.shortcutChords = nil
+}
+
+func (h *windowHost) setShortcutCapture(active bool) {
+	h.shortcutCapture = active
+	if active {
+		h.unregisterShortcuts()
+		return
+	}
+	h.reloadShortcuts()
+}
+
+func (h *windowHost) scheduleShortcutCommit(readyAt time.Time) {
+	delay := time.Until(readyAt)
+	if delay < 0 {
+		delay = 0
+	}
+	h.shortcutMu.Lock()
+	if h.shortcutTimer != nil {
+		h.shortcutTimer.Stop()
+	}
+	h.shortcutSeq++
+	sequence := h.shortcutSeq
+	h.shortcutTimer = time.AfterFunc(delay, func() {
+		h.shortcutMu.Lock()
+		if sequence != h.shortcutSeq {
+			h.shortcutMu.Unlock()
+			return
+		}
+		h.shortcutTimer = nil
+		h.shortcutMu.Unlock()
+		h.settingsWindow.Update(func() {
+			h.model.FinishShortcutCaptureIfReady(time.Now())
+		})
+	})
+	h.shortcutMu.Unlock()
+}
+
+func (h *windowHost) stopShortcutCommit() {
+	h.shortcutMu.Lock()
+	h.shortcutSeq++
+	if h.shortcutTimer != nil {
+		h.shortcutTimer.Stop()
+		h.shortcutTimer = nil
+	}
+	h.shortcutMu.Unlock()
+}
+
+func (h *windowHost) applySettings(previous, saved settings.Config) {
+	h.model.SetConfig(saved)
+	if previous.Hotkeys == saved.Hotkeys {
+		return
+	}
+	h.refreshShortcutLabels(saved.Hotkeys)
+	if !h.shortcutCapture {
+		h.reloadShortcuts()
+	}
+}
+
+func (h *windowHost) refreshShortcutLabels(hotkeys settings.Hotkeys) {
+	for _, item := range []struct {
+		menu *mygo.MenuItem
+		tray *mygo.MenuItem
+		key  string
+	}{
+		{h.menuInput, h.trayInput, hotkeys.Input},
+		{h.menuSelection, h.traySelection, hotkeys.Selection},
+		{h.menuScreenshot, h.trayScreenshot, hotkeys.Screenshot},
+		{h.menuOCR, h.trayOCR, hotkeys.OCR},
+	} {
+		if item.menu != nil {
+			item.menu.SetAccelerator(item.key)
+		}
+		if item.tray != nil {
+			item.tray.SetAccelerator(item.key)
+		}
+	}
+}
+
+func (h *windowHost) showSettings() {
+	if h.settingsWindow == nil {
+		return
+	}
+	if h.translationWindow != nil {
+		h.translationWindow.Hide()
+	}
+	h.settingsWindow.Show()
+}
+
+func (h *windowHost) showTranslation() {
+	if h.translationWindow == nil {
+		return
+	}
+	if h.settingsWindow != nil {
+		h.settingsWindow.Hide()
+	}
+	presentTranslation(h.translationWindow, h.model.Pinned)
+}
+
+func (h *windowHost) hideSettings() {
+	h.settingsWindow.Hide()
+}
+
+func (h *windowHost) hideTranslation() {
+	h.translationWindow.Hide()
+}
+
+func (h *windowHost) hideOCRResult() {
+	h.ocrWindow.Hide()
+}
+
+func (h *windowHost) updateTranslation(update func()) {
+	h.translationWindow.Update(update)
+}
+
+func (h *windowHost) updateSettings(update func()) {
+	h.settingsWindow.Update(update)
+}
+
+func (h *windowHost) showOCRResult(result domain.OCRResult) {
+	if err := h.model.SetOCRResult(result); err != nil {
+		return
+	}
+	if !h.model.OCRResultPinned && !h.ocrWindow.IsVisible() {
+		h.ocrWindow.Center()
+	}
+	h.ocrWindow.Show()
+}
+
+func (h *windowHost) isIdle() bool {
+	translationHidden := h.translationWindow == nil || !h.translationWindow.IsVisible()
+	ocrHidden := h.ocrWindow == nil || !h.ocrWindow.IsVisible()
+	return translationHidden && ocrHidden
+}
+
+func (h *windowHost) hideUnpinned() {
+	if h.translationWindow != nil {
+		hideUnpinnedWindow(h.translationWindow, h.model.Pinned)
+	}
+	if h.ocrWindow != nil {
+		hideUnpinnedWindow(h.ocrWindow, h.model.OCRResultPinned)
+	}
+}
+
+func (h *windowHost) resetTranslationSize() {
+	height := h.translationResetHeight(time.Now())
+	h.stopTranslationResize()
+	h.resizeMu.Lock()
+	h.resizeAnimator = nil
+	h.resizeHeight = height
+	h.resizeOrigin.Reset()
+	h.resizeMu.Unlock()
+	if h.translationWindow != nil {
+		anchorTranslationSurface(h.translationWindow)
+		h.translationWindow.SetContentSize(preview.TranslationWidth, height)
+	}
+}
+
+func (h *windowHost) stopTranslationResize() {
+	h.resizeMu.Lock()
+	if h.resizeStop != nil {
+		close(h.resizeStop)
+		h.resizeStop = nil
+	}
+	h.resizeRunning = false
+	h.resizeMu.Unlock()
+}
+
+func (h *windowHost) translationResetHeight(now time.Time) int {
+	if h.model == nil {
+		return preview.TranslationHeight
+	}
+	return h.model.TranslationWindowHeight(now)
+}
+
+func (h *windowHost) startTranslationResizeAnimation() {
+	h.resizeMu.Lock()
+	if h.translationWindow == nil || h.resizeRunning {
+		h.resizeMu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	h.resizeStop = stop
+	h.resizeRunning = true
+	h.resizeMu.Unlock()
+	go h.animateTranslationSize(stop)
+}
+
+func (h *windowHost) animateTranslationSize(stop <-chan struct{}) {
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-ticker.C:
+			done := false
+			mygo.RunOnMain(func() {
+				h.resizeMu.Lock()
+				if h.resizeStop != stop || h.translationWindow == nil {
+					h.resizeMu.Unlock()
+					done = true
+					return
+				}
+				bounds := h.translationWindow.ContentBounds()
+				if h.resizeFrameHeight > 0 && h.resizeFrameHeight != bounds.Height &&
+					h.translationWindow.IsVisible() {
+					h.resizeMu.Unlock()
+					return
+				}
+				if h.resizeAnimator == nil {
+					h.resizeAnimator = preview.NewWindowHeightAnimator(h.resizeHeight, now)
+				}
+				target := h.model.TranslationWindowHeight(now)
+				h.resizeAnimator.SetTarget(target, now)
+				height := min(preview.TranslationMaxHeight, int(math.Round(h.resizeAnimator.Current())))
+				resizing := height != h.resizeHeight
+				if resizing {
+					h.resizeHeight = height
+					bounds = h.resizeOrigin.Apply(bounds, preview.TranslationWidth, height)
+				}
+				done = !h.model.StreamingActive(now) && h.resizeAnimator.Settled()
+				if done {
+					h.resizeStop = nil
+					h.resizeRunning = false
+				}
+				h.resizeMu.Unlock()
+				if resizing {
+					anchorTranslationSurface(h.translationWindow)
+					h.translationWindow.SetContentBounds(bounds)
+				}
+			})
+			if done {
+				return
+			}
+		}
+	}
+}
+
+func (h *windowHost) closeTray() {
+	if h.tray != nil {
+		h.tray.Destroy()
+	}
+}
+
+func (h *windowHost) stopInteractions() {
+	h.unregisterShortcuts()
+	h.stopShortcutCommit()
+	h.stopTranslationResize()
+}
+
+type translationPresenter interface {
+	IsVisible() bool
+	Center()
+	Show()
+}
+
+func presentTranslation(w translationPresenter, pinned bool) {
+	if !pinned && !w.IsVisible() {
+		w.Center()
+	}
+	w.Show()
+}
+
+type hideableWindow interface {
+	Hide()
+}
+
+func hideUnpinnedWindow(w hideableWindow, pinned bool) {
+	if !pinned {
+		w.Hide()
+	}
+}
+
+func trayIcon() []byte {
+	const size = 32
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	ink := color.NRGBA{A: 255}
+	line := func(points ...[2]int) {
+		for i := 1; i < len(points); i++ {
+			drawLine(img, points[i-1], points[i], 2.4, ink)
+		}
+	}
+	line([2]int{3, 27}, [2]int{12, 5}, [2]int{20, 18}, [2]int{27, 8}, [2]int{30, 27})
+	line([2]int{20, 18}, [2]int{18, 23}, [2]int{16, 20})
+
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil
+	}
+	return out.Bytes()
+}
+
+func drawLine(img *image.NRGBA, from, to [2]int, width float32, ink color.NRGBA) {
+	dx, dy := to[0]-from[0], to[1]-from[1]
+	steps := max(abs(dx), abs(dy)) * 3
+	if steps == 0 {
+		steps = 1
+	}
+	radius := int(width)
+	for i := 0; i <= steps; i++ {
+		t := float32(i) / float32(steps)
+		x := int(float32(from[0]) + float32(dx)*t)
+		y := int(float32(from[1]) + float32(dy)*t)
+		for py := y - radius; py <= y+radius; py++ {
+			for px := x - radius; px <= x+radius; px++ {
+				if image.Pt(px, py).In(img.Bounds()) {
+					img.SetNRGBA(px, py, ink)
+				}
+			}
+		}
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

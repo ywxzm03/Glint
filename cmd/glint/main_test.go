@@ -45,20 +45,34 @@ func (r recordingTranslator) Translate(_ context.Context, req domain.TranslateRe
 	return domain.Translation{Text: "Übersetzt", Target: req.Target}, nil
 }
 
+type recordingTranslationUI struct{}
+
+func (recordingTranslationUI) updateTranslation(func())         {}
+func (recordingTranslationUI) hideSettings()                    {}
+func (recordingTranslationUI) hideTranslation()                 {}
+func (recordingTranslationUI) hideOCRResult()                   {}
+func (recordingTranslationUI) showTranslation()                 {}
+func (recordingTranslationUI) showOCRResult(domain.OCRResult)   {}
+func (recordingTranslationUI) resetTranslationSize()            {}
+func (recordingTranslationUI) startTranslationResizeAnimation() {}
+
 func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 	translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
-	a := &appWindow{model: preview.NewModel(), workflow: workflow.New(workflow.Config{
-		Ports: workflow.Ports{
+	model := preview.NewModel()
+	controller := newTranslationController(
+		model,
+		recordingTranslationUI{},
+		func() string { return "42" },
+		workflow.Ports{
 			Options: func() workflow.QueryOptions {
 				return workflow.QueryOptions{Services: []domain.ServiceInstance{{ID: "one", Enabled: true}}}
 			},
 			Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
 		},
-	})}
-	t.Cleanup(a.workflow.Close)
-	a.model.OnSubmit = a.submitInput
-	a.model.Draft = "こんにちは"
-	tester := ui.NewTester(a.model.TranslationView, preview.TranslationWidth, preview.TranslationHeight)
+	)
+	t.Cleanup(controller.Close)
+	model.Draft = "こんにちは"
+	tester := ui.NewTester(model.TranslationView, preview.TranslationWidth, preview.TranslationHeight)
 	if !tester.HasText("自动检测") || !tester.HasText("简体中文") {
 		t.Fatal("the language bar should start on automatic detection and simplified Chinese")
 	}
@@ -207,6 +221,42 @@ func TestSessionEndingCompletesShutdownSynchronously(t *testing.T) {
 	}
 }
 
+func TestShutdownCancelsAndWaitsForSettingsOperations(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	app := &appWindow{
+		operationsCtx:    ctx,
+		operationsCancel: cancel,
+	}
+	operationCtx, release, ok := app.beginOperation(time.Minute)
+	if !ok {
+		t.Fatal("settings operation did not start")
+	}
+	updated := make(chan struct{}, 1)
+	finished := make(chan struct{})
+	go func() {
+		<-operationCtx.Done()
+		app.finishOperation(func() { updated <- struct{}{} }, release)
+		close(finished)
+	}()
+
+	app.prepareShutdown()
+	app.waitForShutdown()
+
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not wait for the settings operation")
+	}
+	select {
+	case <-updated:
+		t.Fatal("shutdown should not dispatch a result to the closing UI")
+	default:
+	}
+	if _, _, ok := app.beginOperation(time.Second); ok {
+		t.Fatal("settings operation started after shutdown")
+	}
+}
+
 func TestTranslationResizeKeepsTheCapturedTopLeft(t *testing.T) {
 	var origin windowResizeOrigin
 	first := origin.Apply(mygo.Rectangle{X: 40, Y: 120, Width: 400, Height: 293}, 400, 360)
@@ -251,9 +301,9 @@ func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
 		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
 	}
 	now := time.Unix(20, 0)
-	app := &appWindow{model: model}
+	host := &windowHost{model: model}
 
-	height := app.translationResetHeight(now)
+	height := host.translationResetHeight(now)
 	if height != model.TranslationWindowHeight(now) {
 		t.Fatalf("translation reset height = %d, settled height = %d", height, model.TranslationWindowHeight(now))
 	}
