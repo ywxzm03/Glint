@@ -55,18 +55,10 @@ func TestQueryOptionsLeaseSettingsForEachTask(t *testing.T) {
 	}
 }
 
-type fakeFrontmostTarget struct {
-	pid int32
-}
-
-func (f fakeFrontmostTarget) FrontmostPID() int32 {
-	return f.pid
-}
-
 func TestRuntimeSelectionTargetUsesExplicitFrontmostCapability(t *testing.T) {
 	runtime := &runtimeServices{
-		Ports:     workflow.Ports{},
-		Frontmost: fakeFrontmostTarget{pid: 4242},
+		Ports:           workflow.Ports{},
+		selectionTarget: func() string { return "4242" },
 	}
 
 	if got := runtime.SelectionTarget(); got != "4242" {

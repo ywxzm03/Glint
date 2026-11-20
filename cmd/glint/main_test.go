@@ -56,6 +56,41 @@ func (recordingTranslationUI) showOCRResult(domain.OCRResult)   {}
 func (recordingTranslationUI) resetTranslationSize()            {}
 func (recordingTranslationUI) startTranslationResizeAnimation() {}
 
+type orderedTranslationUI struct {
+	recordingTranslationUI
+	calls *[]string
+}
+
+func (u orderedTranslationUI) hideSettings() {
+	*u.calls = append(*u.calls, "hide settings")
+}
+
+func (u orderedTranslationUI) hideTranslation() {
+	*u.calls = append(*u.calls, "hide translation")
+}
+
+func TestSelectionTranslationCapturesTargetBeforeHidingGlint(t *testing.T) {
+	var calls []string
+	model := preview.NewModel()
+	controller := newTranslationController(
+		model,
+		orderedTranslationUI{calls: &calls},
+		func() string {
+			calls = append(calls, "capture target")
+			return "42"
+		},
+		workflow.Ports{},
+	)
+	t.Cleanup(controller.Close)
+
+	controller.OpenSelection()
+
+	if len(calls) < 3 || calls[0] != "capture target" ||
+		calls[1] != "hide settings" || calls[2] != "hide translation" {
+		t.Fatalf("selection call order = %q", calls)
+	}
+}
+
 func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 	translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
 	model := preview.NewModel()

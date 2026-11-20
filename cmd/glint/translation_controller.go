@@ -60,13 +60,14 @@ func (c *translationController) OpenInput() {
 }
 
 func (c *translationController) OpenSelection() {
+	target := c.selectionTarget()
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
 	c.model.PrepareExternalTranslation()
 	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
-		SelectionTarget: c.selectionTarget(),
+		SelectionTarget: target,
 	})
 }
 

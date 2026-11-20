@@ -1,0 +1,58 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+
+	"glint/internal/credentials"
+	"glint/internal/desktop"
+	"glint/internal/domain"
+	winplatform "glint/internal/platform/windows"
+	"glint/internal/settings"
+
+	"github.com/egoist/mygo"
+)
+
+var (
+	_ settings.CredentialStore = (*credentials.Store)(nil)
+	_ selectionSource          = winplatform.Selection{}
+)
+
+func anchorTranslationSurface(*mygo.Window) {}
+
+func newPlatformServices(profileDir string) (platformServices, error) {
+	credentialStore, err := credentials.NewStore(profileDir)
+	if err != nil {
+		return platformServices{}, err
+	}
+	selector := desktop.NewSelectionOverlay(presentSelectionOverlay)
+	selection := winplatform.NewSelection()
+	return platformServices{
+		Credentials: credentialStore,
+		Selection:   selection,
+		Capture: &captureArea{
+			selector: selector,
+			capture:  windowsCaptureBackend{},
+		},
+		Lifecycle: lifecycleFuncs{
+			start: selector.Create,
+			close: func() error {
+				return nil
+			},
+		},
+	}, nil
+}
+
+type windowsCaptureBackend struct{}
+
+func (windowsCaptureBackend) PrepareCapture(context.Context) error {
+	return nil
+}
+
+func (windowsCaptureBackend) CaptureRegion(
+	ctx context.Context,
+	region domain.Region,
+) (domain.Image, error) {
+	return winplatform.CaptureRegion(ctx, region)
+}

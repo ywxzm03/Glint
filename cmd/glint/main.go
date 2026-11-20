@@ -87,7 +87,7 @@ func main() {
 	}
 	defer instanceLock.Close()
 
-	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	configureApplicationChrome()
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) {
 		if a.host.isIdle() {

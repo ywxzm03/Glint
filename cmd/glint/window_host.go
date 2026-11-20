@@ -94,23 +94,23 @@ func (h *windowHost) install(
 	h.hotkeys = hotkeys
 	h.model.OnLayoutResize = h.startTranslationResizeAnimation
 
-	h.settingsWindow = mygo.NewWindow(mygo.WindowOptions{
-		Title:                "Glint",
-		Width:                preview.SettingsWidth,
-		Height:               preview.SettingsHeight,
-		UseContentSize:       true,
-		MinWidth:             620,
-		MinHeight:            440,
-		TitleBarStyle:        mygo.TitleBarHiddenInset,
-		TrafficLightPosition: &mygo.Point{X: 14, Y: 16},
-		BackgroundColor:      "#131416",
+	settingsOptions := mygo.WindowOptions{
+		Title:           "Glint",
+		Width:           preview.SettingsWidth,
+		Height:          preview.SettingsHeight,
+		UseContentSize:  true,
+		MinWidth:        620,
+		MinHeight:       440,
+		BackgroundColor: "#131416",
 		Content: ui.View(func(c *ui.Context) {
 			if c.Shortcut(ui.Cmd, ui.KeyComma) {
 				h.showSettings()
 			}
 			h.model.SettingsView(c)
 		}),
-	})
+	}
+	applySettingsWindowChrome(&settingsOptions)
+	h.settingsWindow = mygo.NewWindow(settingsOptions)
 	h.settingsWindow.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
 		h.settingsWindow.Hide()
@@ -202,7 +202,7 @@ func (h *windowHost) installMenu() {
 	h.menuOCR = items.ocr
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Glint", Submenu: []*mygo.MenuItem{
-			{Label: "设置…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			{Label: "设置…", Accelerator: settingsMenuAccelerator(), Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
 			items.input,
 			items.selection,
 			items.screenshot,

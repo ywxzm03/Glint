@@ -1,8 +1,10 @@
 package main
 
 import (
-	"strconv"
+	"net/http"
+	"time"
 
+	"glint/internal/capture"
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
@@ -10,39 +12,39 @@ import (
 )
 
 type runtimeServices struct {
-	Ports       workflow.Ports
-	Credentials settings.CredentialStore
-	Validator   settings.ServiceValidator
-	Frontmost   frontmostTarget
-	Lifecycle   runtimeLifecycle
-}
-
-type frontmostTarget interface {
-	FrontmostPID() int32
+	Ports           workflow.Ports
+	Credentials     settings.CredentialStore
+	Validator       settings.ServiceValidator
+	selectionTarget func() string
+	Lifecycle       runtimeLifecycle
 }
 
 func (r *runtimeServices) SelectionTarget() string {
-	return strconv.FormatInt(int64(r.Frontmost.FrontmostPID()), 10)
+	return r.selectionTarget()
+}
+
+type platformServices struct {
+	Credentials settings.CredentialStore
+	Selection   selectionSource
+	Capture     capture.AreaSource
+	Detector    workflow.LanguageDetector
+	Lifecycle   runtimeLifecycle
+}
+
+func newRuntime(profileDir string) (*runtimeServices, error) {
+	platform, err := newPlatformServices(profileDir)
+	if err != nil {
+		return nil, err
+	}
+	return newRuntimeWithPlatform(
+		platform,
+		&http.Client{Timeout: 60 * time.Second},
+	), nil
 }
 
 type runtimeLifecycle interface {
 	Start()
 	Close() error
-}
-
-type platformLifecycle struct {
-	start func()
-	close func() error
-}
-
-var _ runtimeLifecycle = platformLifecycle{}
-
-func (l platformLifecycle) Start() {
-	l.start()
-}
-
-func (l platformLifecycle) Close() error {
-	return l.close()
 }
 
 type settingsLeaseSource interface {

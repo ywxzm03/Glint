@@ -36,7 +36,8 @@ type selectionResult struct {
 
 // SelectionOverlay presents one display-sized native region selector.
 type SelectionOverlay struct {
-	window *mygo.Window
+	window  *mygo.Window
+	present func(*mygo.Window)
 
 	mu      sync.Mutex
 	nextID  uint64
@@ -44,8 +45,8 @@ type SelectionOverlay struct {
 	state   selectionState
 }
 
-func NewSelectionOverlay() *SelectionOverlay {
-	return &SelectionOverlay{}
+func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
+	return &SelectionOverlay{present: present}
 }
 
 // Create initializes the reusable native selection panel.
@@ -99,7 +100,7 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 
 	o.window.SetContentBounds(display.Bounds)
 	o.window.Update(func() {})
-	o.window.Show()
+	o.present(o.window)
 	content := o.window.ContentBounds()
 
 	o.mu.Lock()

@@ -311,14 +311,21 @@ func (c *Coordinator) chooseLanguages(t *task, text string) (string, string, err
 	source := normalizeLanguage(t.snapshot.Source)
 	target := normalizeLanguage(t.snapshot.Target)
 	c.mu.Unlock()
-	if (source == "" || source == "auto") && c.config.Detector != nil {
-		detected, err := c.config.Detector.DetectLanguage(t.ctx, text)
-		if err != nil {
-			return "", "", err
-		}
-		source = normalizeLanguage(detected)
+	if source == "" {
+		source = "auto"
 	}
-	if source == "" || source == "auto" || source == "und" {
+	if source == "auto" {
+		if c.config.Detector != nil {
+			detected, err := c.config.Detector.DetectLanguage(t.ctx, text)
+			if err != nil {
+				return "", "", err
+			}
+			if detected = normalizeLanguage(detected); detected != "" && detected != "auto" && detected != "und" {
+				source = detected
+			}
+		}
+	}
+	if source == "und" {
 		return "", "", domain.NewFailureError(
 			"language_unknown",
 			"无法确定原文语言，请手动选择",

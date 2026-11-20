@@ -92,6 +92,51 @@ func TestTranslationResolvesAutomaticLanguagesAndHonorsAnExplicitTarget(t *testi
 	}
 }
 
+func TestTranslationLeavesAutomaticSourceForProviderWithoutDetector(t *testing.T) {
+	done := make(chan domain.Event, 1)
+	requests := make(chan domain.TranslateRequest, 1)
+	translator := &fakeTranslator{
+		requests: requests,
+		results: map[string]result{
+			"one": {translation: domain.Translation{Text: "Result", Target: "zh-Hans"}},
+		},
+	}
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{
+				DefaultTarget: "zh-Hans",
+				Services:      []domain.ServiceInstance{{ID: "one", Enabled: true}},
+			}
+		},
+		Translators: func(domain.ServiceInstance) (Translator, error) {
+			return translator, nil
+		},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+	t.Cleanup(coordinator.Close)
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "Hello",
+		Languages: domain.LanguageChoice{
+			Source: "auto",
+			Target: "zh-Hans",
+		},
+	}})
+
+	task := waitTask(t, done).Task
+	if task == nil || task.State != "succeeded" || task.Source != "auto" {
+		t.Fatalf("task = %+v", task)
+	}
+	request := <-requests
+	if request.Source != "auto" || request.Target != "zh-Hans" {
+		t.Fatalf("provider request = %+v", request)
+	}
+}
+
 func TestEmptyInputTranslationStaysDraft(t *testing.T) {
 	events := make(chan domain.Event, 1)
 	coordinator := New(Config{
@@ -681,7 +726,8 @@ type result struct {
 }
 
 type fakeTranslator struct {
-	results map[string]result
+	results  map[string]result
+	requests chan<- domain.TranslateRequest
 }
 
 func (f *fakeTranslator) Translate(
@@ -690,6 +736,9 @@ func (f *fakeTranslator) Translate(
 	service domain.ServiceInstance,
 	emit func(string),
 ) (domain.Translation, error) {
+	if f.requests != nil {
+		f.requests <- req
+	}
 	if emit != nil {
 		emit(req.Text)
 	}

@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package main
 
@@ -10,6 +10,6 @@ import (
 
 func anchorTranslationSurface(*mygo.Window) {}
 
-func newRuntime(string) (*runtimeServices, error) {
-	return nil, errors.New("Glint currently requires macOS")
+func newPlatformServices(string) (platformServices, error) {
+	return platformServices{}, errors.New("Glint is not available on this platform")
 }
