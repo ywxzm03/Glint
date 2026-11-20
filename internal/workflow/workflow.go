@@ -77,8 +77,9 @@ type Config struct {
 }
 
 type Coordinator struct {
-	config Config
-	slots  chan struct{}
+	config  Config
+	slots   chan struct{}
+	workers sync.WaitGroup
 
 	mu      sync.Mutex
 	current *task
@@ -109,14 +110,23 @@ func New(config Config) *Coordinator {
 
 // Begin accepts a new action and cancels the previous current query.
 func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
+	queryID := fmt.Sprintf("%d-%d", time.Now().UnixNano(), c.seq.Add(1))
+	ref := domain.NewTaskRef(queryID)
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ref
+	}
+	c.workers.Add(1)
+	c.mu.Unlock()
+
 	options := QueryOptions{DefaultTarget: "zh-Hans", KeepTranslationParagraphs: true}
 	if c.config.Options != nil {
 		options = c.config.Options()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	queryID := fmt.Sprintf("%d-%d", time.Now().UnixNano(), c.seq.Add(1))
-	ref := domain.NewTaskRef(queryID)
 	snapshot := domain.TaskSnapshot{
 		Ref:    ref,
 		Action: command.Intent.Action,
@@ -140,6 +150,10 @@ func (c *Coordinator) Begin(command BeginCommand) domain.TaskRef {
 	if c.closed {
 		c.mu.Unlock()
 		cancel()
+		if options.ReleaseCredentials != nil {
+			options.ReleaseCredentials()
+		}
+		c.workers.Done()
 		return ref
 	}
 	previous := c.current
@@ -572,6 +586,7 @@ func (c *Coordinator) Close() {
 		}
 		c.releaseIfDone(t)
 	}
+	c.workers.Wait()
 }
 
 func (c *Coordinator) spawn(t *task, fn func()) {
@@ -581,6 +596,7 @@ func (c *Coordinator) spawn(t *task, fn func()) {
 		return
 	}
 	t.workers++
+	c.workers.Add(1)
 	c.mu.Unlock()
 	go func() {
 		defer c.workerDone(t)
@@ -592,6 +608,7 @@ func (c *Coordinator) workerDone(t *task) {
 	c.mu.Lock()
 	t.workers--
 	c.mu.Unlock()
+	c.workers.Done()
 	c.releaseIfDone(t)
 }
 

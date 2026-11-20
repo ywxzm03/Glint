@@ -41,8 +41,9 @@ type appWindow struct {
 	store       *settings.Store
 	credentials *credentialLeases
 
-	configMu sync.RWMutex
-	config   settings.Config
+	configMu             sync.RWMutex
+	config               settings.Config
+	credentialSnapshotMu sync.Mutex
 
 	shortcutChords  []string
 	shortcutCapture bool
@@ -133,6 +134,9 @@ func main() {
 		if a.workflow != nil {
 			a.workflow.Close()
 		}
+		if a.credentials != nil {
+			a.credentials.flush()
+		}
 		for _, chord := range a.shortcutChords {
 			mygo.GlobalShortcut.Unregister(chord)
 		}
@@ -181,12 +185,7 @@ func (a *appWindow) ready() {
 		a.credentials = newCredentialLeases(runtimeServices.DeleteCredential, func(err error) {
 			log.Printf("delete credential: %v", err)
 		})
-		options := runtimeServices.Options
-		runtimeServices.Options = func() workflow.QueryOptions {
-			query := options()
-			query.ReleaseCredentials = a.credentials.acquire(query.Services, query.OCRService)
-			return query
-		}
+		runtimeServices.Options = a.leaseOptions(runtimeServices.Options)
 		if runtimeServices.Start != nil {
 			runtimeServices.Start()
 		}
@@ -775,6 +774,40 @@ func (a *appWindow) setConfig(cfg settings.Config) {
 	a.configMu.Unlock()
 }
 
+func (a *appWindow) leaseOptions(load func() workflow.QueryOptions) func() workflow.QueryOptions {
+	return func() workflow.QueryOptions {
+		a.credentialSnapshotMu.Lock()
+		defer a.credentialSnapshotMu.Unlock()
+		query := load()
+		if a.credentials != nil {
+			query.ReleaseCredentials = a.credentials.acquire(query.Services, query.OCRService)
+		}
+		return query
+	}
+}
+
+func (a *appWindow) replaceConfig(saved settings.Config) {
+	a.credentialSnapshotMu.Lock()
+	previous := a.currentConfig()
+	a.setConfig(saved)
+
+	removed := removedSecretRefs(previous.Services, saved.Services)
+	if a.credentials != nil {
+		for _, ref := range removed {
+			a.credentials.markRetired(ref)
+		}
+	}
+	a.credentialSnapshotMu.Unlock()
+
+	if a.credentials != nil {
+		a.credentials.flush()
+		return
+	}
+	for _, ref := range removed {
+		a.discardCredential(ref)
+	}
+}
+
 func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error) {
 	if a.store == nil {
 		return settings.Config{}, errors.New("设置存储不可用")
@@ -784,7 +817,7 @@ func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error
 	if err != nil {
 		return settings.Config{}, err
 	}
-	a.setConfig(saved)
+	a.replaceConfig(saved)
 	if previous.Hotkeys != saved.Hotkeys {
 		a.refreshShortcutLabels(saved.Hotkeys)
 		if !a.shortcutCapture {
@@ -910,11 +943,7 @@ func (a *appWindow) saveService(
 		a.discardCredential(newRef)
 		return settings.Config{}, err
 	}
-	if oldRef != "" && oldRef != newRef && a.runtime != nil &&
-		!configReferencesSecret(saved, oldRef) {
-		a.retireCredential(oldRef)
-	}
-	a.setConfig(saved)
+	a.replaceConfig(saved)
 	return saved, nil
 }
 
@@ -923,11 +952,9 @@ func (a *appWindow) deleteService(id string) (settings.Config, error) {
 		return settings.Config{}, errors.New("设置存储不可用")
 	}
 	cfg := settings.CloneConfig(a.currentConfig())
-	secretRef := ""
 	services := make([]domain.ServiceInstance, 0, len(cfg.Services))
 	for _, service := range cfg.Services {
 		if service.ID == id {
-			secretRef = service.SecretRef
 			continue
 		}
 		services = append(services, service)
@@ -943,24 +970,8 @@ func (a *appWindow) deleteService(id string) (settings.Config, error) {
 	if err != nil {
 		return settings.Config{}, err
 	}
-	if secretRef != "" && a.runtime != nil {
-		if !configReferencesSecret(saved, secretRef) {
-			a.retireCredential(secretRef)
-		}
-	}
-	a.setConfig(saved)
+	a.replaceConfig(saved)
 	return saved, nil
-}
-
-func (a *appWindow) retireCredential(ref string) {
-	if ref == "" {
-		return
-	}
-	if a.credentials != nil {
-		a.credentials.retire(ref)
-		return
-	}
-	a.discardCredential(ref)
 }
 
 func (a *appWindow) discardCredential(ref string) {
@@ -990,16 +1001,30 @@ func credentialValuesMatch(
 	return true
 }
 
-func configReferencesSecret(cfg settings.Config, ref string) bool {
-	if ref == "" {
-		return false
-	}
-	for _, service := range cfg.Services {
-		if service.SecretRef == ref {
-			return true
+func removedSecretRefs(previous, saved []domain.ServiceInstance) []string {
+	savedRefs := make(map[string]struct{}, len(saved))
+	for _, service := range saved {
+		if service.SecretRef != "" {
+			savedRefs[service.SecretRef] = struct{}{}
 		}
 	}
-	return false
+	removed := make([]string, 0)
+	seen := make(map[string]struct{}, len(previous))
+	for _, service := range previous {
+		ref := service.SecretRef
+		if ref == "" {
+			continue
+		}
+		if _, exists := savedRefs[ref]; exists {
+			continue
+		}
+		if _, exists := seen[ref]; exists {
+			continue
+		}
+		seen[ref] = struct{}{}
+		removed = append(removed, ref)
+	}
+	return removed
 }
 
 func validateService(

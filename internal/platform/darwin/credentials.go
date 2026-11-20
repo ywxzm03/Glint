@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"syscall"
+	"time"
 
 	"glint/modules/macos"
 )
@@ -43,7 +43,7 @@ func (s keychainCredentialStore) Delete(ctx context.Context, ref string) error {
 
 type fileCredentialStore struct {
 	path string
-	mu   sync.Mutex
+	lock chan struct{}
 }
 
 type fileCredentialData struct {
@@ -59,7 +59,9 @@ func newDevelopmentCredentialStore(profileDir string) (credentialStore, error) {
 }
 
 func newFileCredentialStore(path string) credentialStore {
-	return &fileCredentialStore{path: path}
+	lock := make(chan struct{}, 1)
+	lock <- struct{}{}
+	return &fileCredentialStore{path: path, lock: lock}
 }
 
 func (s *fileCredentialStore) Read(ctx context.Context, ref string) ([]byte, error) {
@@ -111,12 +113,21 @@ func (s *fileCredentialStore) Delete(ctx context.Context, ref string) error {
 	})
 }
 
-func (s *fileCredentialStore) withFileLock(ctx context.Context, action func() error) error {
+func (s *fileCredentialStore) withFileLock(
+	ctx context.Context,
+	action func() error,
+) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.lock:
+	}
+	defer func() {
+		s.lock <- struct{}{}
+	}()
 
 	if err := ensureCredentialDirectory(filepath.Dir(s.path)); err != nil {
 		return err
@@ -125,15 +136,45 @@ func (s *fileCredentialStore) withFileLock(ctx context.Context, action func() er
 	if err != nil {
 		return fmt.Errorf("open credential lock: %w", err)
 	}
-	defer lock.Close()
+	defer func() {
+		if closeErr := lock.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("close credential lock: %w", closeErr)
+		}
+	}()
 	if err := lock.Chmod(0o600); err != nil {
 		return fmt.Errorf("protect credential lock: %w", err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return fmt.Errorf("lock credential store: %w", err)
+	if err := flockExclusive(ctx, int(lock.Fd())); err != nil {
+		return err
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer func() {
+		if unlockErr := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err == nil && unlockErr != nil {
+			err = fmt.Errorf("unlock credential store: %w", unlockErr)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return action()
+}
+
+func flockExclusive(ctx context.Context, fd int) error {
+	for {
+		err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return fmt.Errorf("lock credential store: %w", err)
+		}
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func (s *fileCredentialStore) load() (fileCredentialData, error) {

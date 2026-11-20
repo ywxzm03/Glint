@@ -9,6 +9,7 @@ import (
 
 	"glint/internal/domain"
 	"glint/internal/settings"
+	"glint/internal/workflow"
 )
 
 func TestSaveServiceKeepsOldCredentialUntilInflightTaskReleasesIt(t *testing.T) {
@@ -96,7 +97,7 @@ func TestCredentialLeasesReportDeferredDeleteFailure(t *testing.T) {
 		func(err error) { reported <- err },
 	)
 	release := leases.acquire([]domain.ServiceInstance{{SecretRef: "old"}}, nil)
-	leases.retire("old")
+	leases.markRetired("old")
 	release()
 
 	select {
@@ -106,5 +107,108 @@ func TestCredentialLeasesReportDeferredDeleteFailure(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("deferred delete failure was not reported")
+	}
+}
+
+func TestCredentialLeasesRetryRetiredDeleteAfterFailure(t *testing.T) {
+	wantErr := errors.New("delete failed")
+	reported := make(chan error, 1)
+	deleted := make(chan struct{}, 1)
+	attempts := 0
+	leases := newCredentialLeases(
+		func(context.Context, string) error {
+			attempts++
+			if attempts == 1 {
+				return wantErr
+			}
+			deleted <- struct{}{}
+			return nil
+		},
+		func(err error) { reported <- err },
+	)
+	release := leases.acquire([]domain.ServiceInstance{{SecretRef: "old"}}, nil)
+	leases.markRetired("old")
+	release()
+
+	select {
+	case err := <-reported:
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("reported error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first delete failure was not reported")
+	}
+
+	leases.flush()
+	select {
+	case <-deleted:
+	case <-time.After(time.Second):
+		t.Fatal("retired credential was not retried")
+	}
+}
+
+func TestCredentialSnapshotCannotRetireBeforeInFlightOptionsAcquire(t *testing.T) {
+	oldConfig := settings.DefaultConfig()
+	oldConfig.Services = []domain.ServiceInstance{{
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL",
+		Enabled: true, SecretRef: "services/deepl/old",
+	}}
+	newConfig := settings.CloneConfig(oldConfig)
+	newConfig.Services[0].SecretRef = "services/deepl/new"
+
+	deleted := make(chan string, 1)
+	app := &appWindow{}
+	app.credentials = newCredentialLeases(func(_ context.Context, ref string) error {
+		deleted <- ref
+		return nil
+	}, nil)
+	app.setConfig(oldConfig)
+
+	optionsStarted := make(chan struct{})
+	releaseOptions := make(chan struct{})
+	options := app.leaseOptions(func() workflow.QueryOptions {
+		query := workflow.QueryOptions{Services: app.currentConfig().Services}
+		close(optionsStarted)
+		<-releaseOptions
+		return query
+	})
+	releaseCredentials := make(chan func(), 1)
+	go func() {
+		releaseCredentials <- options().ReleaseCredentials
+	}()
+	<-optionsStarted
+
+	committed := make(chan struct{})
+	go func() {
+		app.replaceConfig(newConfig)
+		close(committed)
+	}()
+	select {
+	case <-committed:
+		t.Fatal("config committed while an old credential snapshot was being acquired")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(releaseOptions)
+	release := <-releaseCredentials
+	select {
+	case <-committed:
+	case <-time.After(time.Second):
+		t.Fatal("config did not commit after credential acquisition")
+	}
+	select {
+	case ref := <-deleted:
+		t.Fatalf("credential %q deleted while acquired", ref)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	release()
+	select {
+	case ref := <-deleted:
+		if ref != "services/deepl/old" {
+			t.Fatalf("deleted ref = %q", ref)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("retired credential was not deleted after release")
 	}
 }

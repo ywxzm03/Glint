@@ -4,11 +4,14 @@ package darwin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"glint/internal/domain"
 	"glint/modules/macos"
@@ -229,6 +232,40 @@ func TestLocalCredentialStoresDoNotLoseConcurrentWrites(t *testing.T) {
 		if _, err := first.Read(context.Background(), ref); err != nil {
 			t.Fatalf("credential %q was lost: %v", ref, err)
 		}
+	}
+}
+
+func TestFileCredentialStoreHonorsContextWhileLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	store := newFileCredentialStore(path)
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	errs := make(chan error, 1)
+	go func() {
+		errs <- store.Write(ctx, "services/zhipu/dev", []byte(`{"api_key":"secret"}`))
+	}()
+
+	select {
+	case err := <-errs:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v, want context deadline", err)
+		}
+		if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+			t.Fatalf("write ignored the deadline for %s", elapsed)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("credential write ignored context while waiting for the file lock")
 	}
 }
 

@@ -403,6 +403,115 @@ func TestCancelDuringSelectionEmitsCanceledOnce(t *testing.T) {
 	}
 }
 
+func TestCloseWaitsForActiveTranslationWorker(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	closed := make(chan struct{})
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{
+				Services:      []domain.ServiceInstance{{ID: "slow", Enabled: true}},
+				DefaultTarget: "zh-Hans",
+			}
+		},
+		Detector: fakeDetector{language: "en"},
+		Translators: func(domain.ServiceInstance) (Translator, error) {
+			return blockingTranslator{started: started, release: release}, nil
+		},
+	})
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "hello",
+	}})
+	<-started
+
+	go func() {
+		coordinator.Close()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+		t.Fatal("Close returned before the active worker exited")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return after the worker exited")
+	}
+}
+
+func TestCloseWaitsForOptionsAndReleasesAcquiredCredential(t *testing.T) {
+	optionsStarted := make(chan struct{})
+	releaseOptions := make(chan struct{})
+	closed := make(chan struct{})
+	released := make(chan struct{})
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			close(optionsStarted)
+			<-releaseOptions
+			return QueryOptions{
+				Services: []domain.ServiceInstance{{ID: "one", Enabled: true}},
+				ReleaseCredentials: func() {
+					close(released)
+				},
+			}
+		},
+	})
+
+	go coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "hello",
+	}})
+	<-optionsStarted
+	go func() {
+		coordinator.Close()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+		t.Fatal("Close returned while options were still being acquired")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(releaseOptions)
+	select {
+	case <-released:
+	case <-time.After(time.Second):
+		t.Fatal("credential acquired by a closing task was not released")
+	}
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return after options acquisition ended")
+	}
+}
+
+func TestBeginAfterCloseDoesNotAcquireOptions(t *testing.T) {
+	optionsCalls := 0
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			optionsCalls++
+			return QueryOptions{}
+		},
+	})
+	coordinator.Close()
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "hello",
+	}})
+
+	if optionsCalls != 0 {
+		t.Fatalf("options acquired after close: %d", optionsCalls)
+	}
+}
+
 func waitTask(t *testing.T, events <-chan domain.Event) domain.Event {
 	t.Helper()
 	select {
@@ -442,6 +551,22 @@ type fakeDetector struct {
 }
 
 type deadlineTranslator struct{}
+
+type blockingTranslator struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (t blockingTranslator) Translate(
+	context.Context,
+	domain.TranslateRequest,
+	domain.ServiceInstance,
+	func(string),
+) (domain.Translation, error) {
+	close(t.started)
+	<-t.release
+	return domain.Translation{Text: "done"}, nil
+}
 
 func (deadlineTranslator) Translate(
 	ctx context.Context,

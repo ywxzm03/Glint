@@ -9,11 +9,12 @@ import (
 )
 
 type credentialLeases struct {
-	mu      sync.Mutex
-	active  map[string]int
-	retired map[string]struct{}
-	delete  func(context.Context, string) error
-	report  func(error)
+	mu       sync.Mutex
+	active   map[string]int
+	retired  map[string]struct{}
+	deleting map[string]struct{}
+	delete   func(context.Context, string) error
+	report   func(error)
 }
 
 func newCredentialLeases(
@@ -21,10 +22,11 @@ func newCredentialLeases(
 	report func(error),
 ) *credentialLeases {
 	return &credentialLeases{
-		active:  make(map[string]int),
-		retired: make(map[string]struct{}),
-		delete:  deleteCredential,
-		report:  report,
+		active:   make(map[string]int),
+		retired:  make(map[string]struct{}),
+		deleting: make(map[string]struct{}),
+		delete:   deleteCredential,
+		report:   report,
 	}
 }
 
@@ -52,47 +54,62 @@ func (l *credentialLeases) acquire(
 	return func() {
 		once.Do(func() {
 			l.mu.Lock()
-			var remove []string
 			for ref := range refs {
-				l.active[ref]--
-				if l.active[ref] == 0 {
+				if l.active[ref] <= 1 {
 					delete(l.active, ref)
-					if _, retired := l.retired[ref]; retired {
-						delete(l.retired, ref)
-						remove = append(remove, ref)
-					}
+					continue
 				}
+				l.active[ref]--
 			}
 			l.mu.Unlock()
-			l.remove(remove)
+			l.flush()
 		})
 	}
 }
 
-func (l *credentialLeases) retire(ref string) {
+func (l *credentialLeases) markRetired(ref string) {
 	if ref == "" {
 		return
 	}
 	l.mu.Lock()
-	if l.active[ref] > 0 {
-		l.retired[ref] = struct{}{}
-		l.mu.Unlock()
-		return
-	}
+	l.retired[ref] = struct{}{}
 	l.mu.Unlock()
-	l.remove([]string{ref})
 }
 
-func (l *credentialLeases) remove(refs []string) {
+func (l *credentialLeases) flush() {
 	if l.delete == nil {
 		return
 	}
-	for _, ref := range refs {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := l.delete(ctx, ref)
-		cancel()
-		if err != nil && l.report != nil {
-			l.report(err)
+	l.mu.Lock()
+	var refs []string
+	for ref := range l.retired {
+		if l.active[ref] != 0 {
+			continue
 		}
+		if _, deleting := l.deleting[ref]; deleting {
+			continue
+		}
+		l.deleting[ref] = struct{}{}
+		refs = append(refs, ref)
+	}
+	l.mu.Unlock()
+	for _, ref := range refs {
+		l.remove(ref)
+	}
+}
+
+func (l *credentialLeases) remove(ref string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err := l.delete(ctx, ref)
+	cancel()
+
+	l.mu.Lock()
+	delete(l.deleting, ref)
+	if err == nil {
+		delete(l.retired, ref)
+	}
+	l.mu.Unlock()
+	if err != nil && l.report != nil {
+		l.report(err)
 	}
 }
