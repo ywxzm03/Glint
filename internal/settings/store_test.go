@@ -155,6 +155,23 @@ func TestStoreRejectsDuplicateHotkeys(t *testing.T) {
 	}
 }
 
+func TestStoreRejectsTrailingJSON(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	const config = `{"schema_version":1}{"schema_version":1}`
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Load(); err == nil {
+		t.Fatal("trailing JSON was accepted")
+	}
+}
+
 func TestStorePreservesFutureConfig(t *testing.T) {
 	dir := t.TempDir()
 	const future = `{"schema_version":2,"future":"preserve"}`

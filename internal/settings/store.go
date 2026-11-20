@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -160,9 +159,6 @@ func decodeConfig(data []byte) (Config, error) {
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode settings: %w", err)
 	}
-	if err := requireEOF(decoder); err != nil {
-		return Config{}, err
-	}
 	if cfg.SchemaVersion == 0 {
 		cfg.SchemaVersion = DefaultConfig().SchemaVersion
 	}
@@ -252,18 +248,6 @@ func migrateServiceOptions(values map[string]json.RawMessage) (bool, error) {
 	}
 	values["services"] = encoded
 	return true, nil
-}
-
-func requireEOF(decoder *json.Decoder) error {
-	var extra any
-	err := decoder.Decode(&extra)
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
-	if err == nil {
-		return errors.New("settings contain trailing JSON")
-	}
-	return fmt.Errorf("decode settings trailing content: %w", err)
 }
 
 func validateHotkeys(h Hotkeys) error {

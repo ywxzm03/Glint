@@ -73,7 +73,8 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	definition, _ := catalog.Definition(service.ProviderID)
 	service = serviceWithSupportedOptions(service, definition)
 	m.addingService = false
-	m.ServiceDraft = ptr(cloneService(service))
+	draft := cloneService(service)
+	m.ServiceDraft = &draft
 	m.serviceBaseline = cloneService(service)
 	m.secretBaseline = domain.CredentialValues{}
 	m.servicePersisted = m.hasService(service.ID)
@@ -311,7 +312,8 @@ func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID stri
 		}
 		definition, _ := catalog.Definition(service.ProviderID)
 		service = serviceWithSupportedOptions(service, definition)
-		m.ServiceDraft = ptr(cloneService(service))
+		draft := cloneService(service)
+		m.ServiceDraft = &draft
 		m.serviceBaseline = cloneService(service)
 		break
 	}
@@ -465,8 +467,4 @@ func (m *Model) nextServiceID(providerID domain.ProviderID) string {
 			return id
 		}
 	}
-}
-
-func ptr[T any](value T) *T {
-	return &value
 }
