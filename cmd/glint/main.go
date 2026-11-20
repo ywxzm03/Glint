@@ -202,6 +202,10 @@ func (a *appWindow) finishShutdown() {
 		if a.host != nil {
 			a.host.closeTray()
 		}
+		// Reusable windows hide on close. Destroy them before asking MyGo to quit again.
+		for _, window := range mygo.Windows() {
+			window.Destroy()
+		}
 	})
 }
 
