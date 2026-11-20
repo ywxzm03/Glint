@@ -1201,23 +1201,42 @@ func TestServiceActionsWaitForSecretLoad(t *testing.T) {
 
 func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T) {
 	model := NewModel()
+	model.Section = SectionServices
 	model.SettingsCommands.LoadSecrets = func(_ domain.ServiceInstance, token int) {
 		model.FinishServiceSecrets(token, nil, errors.New("credential missing"))
 	}
-	model.beginService(domain.ServiceInstance{
+	service := domain.ServiceInstance{
 		ID:         "zhipu",
 		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
 		SecretRef:  "services/zhipu/missing",
 		Options:    domain.ServiceOptions{},
-	})
+	}
+	model.Config.Services = []domain.ServiceInstance{service}
+	model.beginService(service)
 
 	if model.ServiceDraft.SecretRef != "" {
 		t.Fatal("missing credentials must not leave a stale secret reference")
 	}
 	if !strings.Contains(model.SettingsNotice, "重新输入") {
 		t.Fatalf("settings notice = %q", model.SettingsNotice)
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	for _, label := range []string{"保存", "验证"} {
+		button, ok := tester.AccessByRole(ui.RoleButton, label)
+		if !ok || !button.Disabled {
+			t.Fatalf("%s should stay disabled until a replacement secret is entered", label)
+		}
+	}
+	model.SecretValues[domain.FieldAPIKey] = "replacement"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	tester.Frame()
+	for _, label := range []string{"保存", "验证"} {
+		button, ok := tester.AccessByRole(ui.RoleButton, label)
+		if !ok || button.Disabled {
+			t.Fatalf("%s should enable after a replacement secret is entered", label)
+		}
 	}
 }
 

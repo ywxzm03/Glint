@@ -193,16 +193,17 @@ func (m *Model) serviceFooter(c *ui.Context, d design) {
 			}
 			serviceMessage(c, "service-validation-result", m.ServiceValidationMessage, ink)
 		}
+		actionsDisabled := m.ServiceValidating || m.ServiceSecretsLoading || m.storedCredentialUnavailable()
 		ui.Row(c).FillWidth().Height(serviceControlHeight).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Spacer(c)
 			label := "验证"
 			if m.ServiceValidating {
 				label = "验证中…"
 			}
-			if serviceActionButton(c, d, "validate-service", label, false, m.ServiceValidating || m.ServiceSecretsLoading).Clicked() {
+			if serviceActionButton(c, d, "validate-service", label, false, actionsDisabled).Clicked() {
 				m.beginServiceValidation()
 			}
-			if serviceActionButton(c, d, "save-service", "保存", true, m.ServiceValidating || m.ServiceSecretsLoading || !m.serviceDirty()).Clicked() {
+			if serviceActionButton(c, d, "save-service", "保存", true, actionsDisabled || !m.serviceDirty()).Clicked() {
 				m.saveService()
 			}
 		})

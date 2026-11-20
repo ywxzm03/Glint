@@ -335,6 +335,15 @@ func (m *Model) serviceDirty() bool {
 	return !maps.Equal(m.SecretValues, m.secretBaseline)
 }
 
+func (m *Model) storedCredentialUnavailable() bool {
+	if !m.servicePersisted || m.ServiceDraft == nil ||
+		m.serviceBaseline.SecretRef == "" || m.ServiceDraft.SecretRef != "" {
+		return false
+	}
+	definition, ok := catalog.Definition(m.ServiceDraft.ProviderID)
+	return ok && !hasRequiredSecrets(definition, m.SecretValues)
+}
+
 func (m *Model) hasService(id string) bool {
 	for _, service := range m.Config.Services {
 		if service.ID == id {
@@ -360,7 +369,7 @@ func cloneCredentialValues(source domain.CredentialValues) domain.CredentialValu
 }
 
 func (m *Model) beginServiceValidation() {
-	if m.ServiceDraft == nil || m.ServiceSecretsLoading {
+	if m.ServiceDraft == nil || m.ServiceSecretsLoading || m.storedCredentialUnavailable() {
 		return
 	}
 	service, err := m.serviceFromEditor()

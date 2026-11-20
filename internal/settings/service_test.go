@@ -258,7 +258,6 @@ func TestManagerSaveServicePreservesExistingCredentialWithoutReplacement(t *test
 	}
 	manager := newTestManager(t, store, initial, credentials)
 	service := initial.Services[0]
-	service.SecretRef = ""
 	saved, err := manager.SaveService(service, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -276,6 +275,32 @@ func TestManagerSaveServicePreservesExistingCredentialWithoutReplacement(t *test
 	}
 	if got := loaded.Services[0].SecretRef; got != "services/deepl/existing" {
 		t.Fatalf("persisted secret ref = %q", got)
+	}
+}
+
+func TestManagerSaveServiceRejectsClearedCredentialReference(t *testing.T) {
+	store := openTestStore(t)
+	initial := DefaultConfig()
+	initial.Services = []domain.ServiceInstance{{
+		ID:         "deepl",
+		ProviderID: domain.ProviderDeepL,
+		Name:       "DeepL",
+		Enabled:    true,
+		SecretRef:  "services/deepl/existing",
+	}}
+	initial, err := store.Save(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := newTestManager(t, store, initial, newMemoryCredentialStore())
+	service := initial.Services[0]
+	service.SecretRef = ""
+
+	if _, err := manager.SaveService(service, nil); err == nil {
+		t.Fatal("cleared credential reference should be rejected without replacement")
+	}
+	if got := manager.Current().Services[0].SecretRef; got != "services/deepl/existing" {
+		t.Fatalf("credential reference changed to %q", got)
 	}
 }
 

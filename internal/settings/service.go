@@ -164,17 +164,22 @@ func (m *Manager) SaveService(
 	values := nonEmptyCredentials(secrets)
 	previous := m.Current()
 	cfg := CloneConfig(previous)
-	oldRef := ""
 	serviceIndex := -1
 	for i := range cfg.Services {
 		if cfg.Services[i].ID != service.ID {
 			continue
 		}
-		oldRef = cfg.Services[i].SecretRef
 		serviceIndex = i
 		break
 	}
-	service.SecretRef = oldRef
+	if len(values) == 0 {
+		switch {
+		case serviceIndex < 0 && service.SecretRef != "":
+			return Config{}, errors.New("未保存的服务不能引用已有密钥")
+		case serviceIndex >= 0 && service.SecretRef != cfg.Services[serviceIndex].SecretRef:
+			return Config{}, errors.New("服务密钥不可用，请重新输入")
+		}
+	}
 	if err := validateServiceCredentials(definition, service, values); err != nil {
 		return Config{}, err
 	}
