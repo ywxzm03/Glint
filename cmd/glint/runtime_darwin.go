@@ -23,6 +23,7 @@ import (
 	"glint/internal/providers/catalog"
 	"glint/internal/providers/ocr"
 	"glint/internal/providers/translate"
+	"glint/internal/settings"
 	"glint/internal/workflow"
 
 	"github.com/egoist/mygo"
@@ -30,6 +31,11 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
+)
+
+var (
+	_ settings.CredentialStore = (*darwin.System)(nil)
+	_ frontmostTarget          = pidSelectionReader{}
 )
 
 func anchorTranslationSurface(window *mygo.Window) {
@@ -52,39 +58,37 @@ func newRuntime(profileDir string) (*runtimeServices, error) {
 			return newOCRRecognizer(providerID, system, client)
 		},
 	}
+	selection := pidSelectionReader{system: system}
 
 	return &runtimeServices{
-		Selection: pidSelectionReader{system: system},
-		Capture:   capturePipeline,
-		Translators: func(service domain.ServiceInstance) (workflow.Translator, error) {
-			adapter, err := translationAdapter(service.ProviderID, client)
-			if err != nil {
-				return nil, err
-			}
-			return credentialTranslator{system: system, adapter: adapter}, nil
+		Ports: workflow.Ports{
+			Selection: selection,
+			Capture:   capturePipeline,
+			Translators: func(service domain.ServiceInstance) (workflow.Translator, error) {
+				adapter, err := translationAdapter(service.ProviderID, client)
+				if err != nil {
+					return nil, err
+				}
+				return credentialTranslator{system: system, adapter: adapter}, nil
+			},
+			Detector: languageDetector{system: system},
+			Output:   output,
 		},
-		Detector: languageDetector{system: system},
-		Output:   output,
-		ReadCredential: func(ctx context.Context, ref string) (domain.CredentialValues, error) {
-			return system.ReadCredential(ctx, ref)
-		},
-		WriteCredential: func(ctx context.Context, ref string, values domain.CredentialValues) error {
-			return system.WriteCredential(ctx, ref, values)
-		},
-		DeleteCredential: func(ctx context.Context, ref string) error {
-			return system.DeleteCredential(ctx, ref)
-		},
-		ValidateService: func(
+		Credentials: system,
+		Validator: func(
 			ctx context.Context,
 			service domain.ServiceInstance,
 			credentials domain.CredentialValues,
 		) error {
 			return validateServiceConnection(ctx, service, credentials, client)
 		},
-		Start: selector.Create,
-		Close: func() {
-			output.close()
-			_ = system.Close()
+		Frontmost: selection,
+		Lifecycle: platformLifecycle{
+			start: selector.Create,
+			close: func() error {
+				output.close()
+				return system.Close()
+			},
 		},
 	}, nil
 }

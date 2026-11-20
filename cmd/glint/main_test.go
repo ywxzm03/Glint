@@ -48,10 +48,12 @@ func (r recordingTranslator) Translate(_ context.Context, req domain.TranslateRe
 func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 	translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
 	a := &appWindow{model: preview.NewModel(), workflow: workflow.New(workflow.Config{
-		Options: func() workflow.QueryOptions {
-			return workflow.QueryOptions{Services: []domain.ServiceInstance{{ID: "one", Enabled: true}}}
+		Ports: workflow.Ports{
+			Options: func() workflow.QueryOptions {
+				return workflow.QueryOptions{Services: []domain.ServiceInstance{{ID: "one", Enabled: true}}}
+			},
+			Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
 		},
-		Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
 	})}
 	t.Cleanup(a.workflow.Close)
 	a.model.OnSubmit = a.submitInput

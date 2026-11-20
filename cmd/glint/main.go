@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -226,8 +225,10 @@ func (a *appWindow) waitForShutdown() {
 
 func (a *appWindow) finishShutdown() {
 	a.shutdownFinish.Do(func() {
-		if a.runtime != nil && a.runtime.Close != nil {
-			a.runtime.Close()
+		if a.runtime != nil {
+			if err := a.runtime.Lifecycle.Close(); err != nil {
+				log.Printf("close platform runtime: %v", err)
+			}
 		}
 		if a.tray != nil {
 			a.tray.Destroy()
@@ -251,25 +252,19 @@ func (a *appWindow) ready() {
 	}
 	if runtimeServices != nil {
 		a.runtime = runtimeServices
-		managerOptions.Credentials = runtimeCredentialStore{runtime: runtimeServices}
-		managerOptions.Validate = settings.ServiceValidator(runtimeServices.ValidateService)
+		managerOptions.Credentials = runtimeServices.Credentials
+		managerOptions.Validate = runtimeServices.Validator
 	}
 	a.settingsManager = settings.NewManager(managerOptions)
 	a.settingsCancel = a.settingsManager.Subscribe(a.handleSettingsChanged)
 
 	if a.runtime != nil {
-		a.runtime.bindSettings(a.settingsManager)
-		if a.runtime.Start != nil {
-			a.runtime.Start()
-		}
+		a.runtime.Lifecycle.Start()
+		ports := a.runtime.Ports
+		ports.Options = queryOptionsFromSettings(a.settingsManager)
 		a.workflow = workflow.New(workflow.Config{
-			Options:     a.runtime.Options,
-			Selection:   a.runtime.Selection,
-			Capture:     a.runtime.Capture,
-			Translators: a.runtime.Translators,
-			Detector:    a.runtime.Detector,
-			Output:      a.runtime.Output,
-			Emit:        a.handleWorkflowEvent,
+			Ports: ports,
+			Emit:  a.handleWorkflowEvent,
 		})
 	}
 	a.model.OnSubmit = a.submitInput
@@ -614,7 +609,6 @@ func (a *appWindow) openSelectionTranslation() {
 	if a.workflow == nil || a.runtime == nil {
 		return
 	}
-	target := strconv.FormatInt(int64(a.runtimeFrontmostPID()), 10)
 	a.settings.Hide()
 	a.translate.Hide()
 	a.model.ShowDemo = false
@@ -622,7 +616,7 @@ func (a *appWindow) openSelectionTranslation() {
 	a.resetTranslationSize()
 	a.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
-		SelectionTarget: target,
+		SelectionTarget: a.runtime.SelectionTarget(),
 	})
 }
 
@@ -825,13 +819,6 @@ func (a *appWindow) animateTranslationSize(stop <-chan struct{}) {
 			}
 		}
 	}
-}
-
-func (a *appWindow) runtimeFrontmostPID() int32 {
-	if d, ok := a.runtime.Selection.(interface{ FrontmostPID() int32 }); ok {
-		return d.FrontmostPID()
-	}
-	return 0
 }
 
 func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {

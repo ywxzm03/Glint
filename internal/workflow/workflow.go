@@ -65,15 +65,19 @@ type OCROutput interface {
 	RemoveNotification(id string)
 }
 
-type Config struct {
+type Ports struct {
 	Options     func() QueryOptions
 	Selection   SelectionReader
 	Capture     CapturePipeline
 	Translators TranslatorFactory
 	Detector    LanguageDetector
 	Output      OCROutput
-	Emit        func(domain.Event)
-	Timeout     time.Duration
+}
+
+type Config struct {
+	Ports
+	Emit    func(domain.Event)
+	Timeout time.Duration
 }
 
 type Coordinator struct {

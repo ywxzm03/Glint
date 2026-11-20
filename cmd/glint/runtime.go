@@ -1,7 +1,7 @@
 package main
 
 import (
-	"context"
+	"strconv"
 
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
@@ -10,46 +10,48 @@ import (
 )
 
 type runtimeServices struct {
-	Options          func() workflow.QueryOptions
-	Selection        workflow.SelectionReader
-	Capture          workflow.CapturePipeline
-	Translators      workflow.TranslatorFactory
-	Detector         workflow.LanguageDetector
-	Output           workflow.OCROutput
-	ReadCredential   func(context.Context, string) (domain.CredentialValues, error)
-	WriteCredential  func(context.Context, string, domain.CredentialValues) error
-	DeleteCredential func(context.Context, string) error
-	ValidateService  func(context.Context, domain.ServiceInstance, domain.CredentialValues) error
-	Start            func()
-	Close            func()
+	Ports       workflow.Ports
+	Credentials settings.CredentialStore
+	Validator   settings.ServiceValidator
+	Frontmost   frontmostTarget
+	Lifecycle   runtimeLifecycle
 }
 
-type runtimeCredentialStore struct {
-	runtime *runtimeServices
+type frontmostTarget interface {
+	FrontmostPID() int32
 }
 
-func (s runtimeCredentialStore) ReadCredential(
-	ctx context.Context,
-	ref string,
-) (domain.CredentialValues, error) {
-	return s.runtime.ReadCredential(ctx, ref)
+func (r *runtimeServices) SelectionTarget() string {
+	return strconv.FormatInt(int64(r.Frontmost.FrontmostPID()), 10)
 }
 
-func (s runtimeCredentialStore) WriteCredential(
-	ctx context.Context,
-	ref string,
-	values domain.CredentialValues,
-) error {
-	return s.runtime.WriteCredential(ctx, ref, values)
+type runtimeLifecycle interface {
+	Start()
+	Close() error
 }
 
-func (s runtimeCredentialStore) DeleteCredential(ctx context.Context, ref string) error {
-	return s.runtime.DeleteCredential(ctx, ref)
+type platformLifecycle struct {
+	start func()
+	close func() error
 }
 
-func (r *runtimeServices) bindSettings(manager *settings.Manager) {
-	r.Options = func() workflow.QueryOptions {
-		cfg, release := manager.LeaseCurrent()
+var _ runtimeLifecycle = platformLifecycle{}
+
+func (l platformLifecycle) Start() {
+	l.start()
+}
+
+func (l platformLifecycle) Close() error {
+	return l.close()
+}
+
+type settingsLeaseSource interface {
+	LeaseCurrent() (settings.Config, func())
+}
+
+func queryOptionsFromSettings(source settingsLeaseSource) func() workflow.QueryOptions {
+	return func() workflow.QueryOptions {
+		cfg, release := source.LeaseCurrent()
 		options := queryOptions(cfg)
 		options.ReleaseCredentials = release
 		return options
