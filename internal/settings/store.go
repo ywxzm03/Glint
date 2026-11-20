@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"glint/internal/atomicfile"
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 )
@@ -323,30 +324,8 @@ func serviceByID(services []domain.ServiceInstance, id string) domain.ServiceIns
 }
 
 func atomicWrite(path string, data []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create settings temp file: %w", err)
-	}
-	temp := file.Name()
-	defer os.Remove(temp)
-
-	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return fmt.Errorf("set settings permissions: %w", err)
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
+	if err := atomicfile.Write(path, data, 0o600); err != nil {
 		return fmt.Errorf("write settings: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return fmt.Errorf("sync settings: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close settings: %w", err)
-	}
-	if err := os.Rename(temp, path); err != nil {
-		return fmt.Errorf("replace settings: %w", err)
 	}
 	return nil
 }
