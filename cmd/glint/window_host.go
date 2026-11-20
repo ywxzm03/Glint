@@ -32,11 +32,13 @@ type windowHost struct {
 	controller translationActions
 	hotkeys    func() settings.Hotkeys
 	shortcuts  globalhotkey.Registrar
+	stopping   bool
 
 	settingsWindow    *mygo.Window
 	translationWindow *mygo.Window
 	ocrWindow         *mygo.Window
 	tray              *mygo.Tray
+	settingsRequested bool
 
 	shortcutChords  []string
 	shortcutCapture bool
@@ -176,6 +178,7 @@ func (h *windowHost) install(
 	h.installMenu()
 	h.installTray()
 	h.registerShortcuts()
+	h.finishSettingsInstallation(h.presentSettings)
 }
 
 func (h *windowHost) renderTranslation(c *ui.Context) {
@@ -411,9 +414,29 @@ func (h *windowHost) refreshShortcutLabels(hotkeys settings.Hotkeys) {
 }
 
 func (h *windowHost) showSettings() {
-	if h.settingsWindow == nil {
+	h.requestSettings(h.presentSettings)
+}
+
+func (h *windowHost) requestSettings(show func()) {
+	if h.stopping {
 		return
 	}
+	if h.settingsWindow == nil {
+		h.settingsRequested = true
+		return
+	}
+	show()
+}
+
+func (h *windowHost) finishSettingsInstallation(show func()) {
+	if !h.settingsRequested {
+		return
+	}
+	h.settingsRequested = false
+	show()
+}
+
+func (h *windowHost) presentSettings() {
 	if h.translationWindow != nil {
 		h.translationWindow.Hide()
 	}
@@ -577,6 +600,7 @@ func (h *windowHost) closeTray() {
 }
 
 func (h *windowHost) stopInteractions() {
+	h.stopping = true
 	h.unregisterShortcuts()
 	h.stopShortcutCommit()
 	h.stopTranslationResize()

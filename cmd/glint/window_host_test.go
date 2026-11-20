@@ -91,3 +91,32 @@ func TestWindowHostSuspendsGlobalShortcutsDuringCapture(t *testing.T) {
 		t.Fatalf("shortcuts after capture = %q", registrar.registered)
 	}
 }
+
+func TestWindowHostDefersSettingsActivationUntilInstall(t *testing.T) {
+	host := newWindowHost(preview.NewModel())
+	activations := 0
+
+	host.requestSettings(func() { activations++ })
+	if activations != 0 {
+		t.Fatalf("activated %d times before the settings window was installed", activations)
+	}
+
+	host.finishSettingsInstallation(func() { activations++ })
+	host.finishSettingsInstallation(func() { activations++ })
+	if activations != 1 {
+		t.Fatalf("activated %d times after installation, want 1", activations)
+	}
+}
+
+func TestWindowHostIgnoresSettingsActivationWhileStopping(t *testing.T) {
+	host := newWindowHost(preview.NewModel())
+	host.stopping = true
+	activations := 0
+
+	host.requestSettings(func() { activations++ })
+	host.finishSettingsInstallation(func() { activations++ })
+
+	if activations != 0 {
+		t.Fatalf("activated %d times while stopping", activations)
+	}
+}
