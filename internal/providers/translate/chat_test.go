@@ -36,7 +36,7 @@ func TestChatAdapterCompleteJSON(t *testing.T) {
 	}))
 	defer server.Close()
 
-	adapter := NewChatAdapter(server.Client())
+	adapter := newChatAdapter(server.Client())
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
@@ -64,6 +64,53 @@ func TestChatAdapterCompleteJSON(t *testing.T) {
 	}
 }
 
+func TestChatAdapterJSONRequiresFinishReason(t *testing.T) {
+	tests := []struct {
+		name     string
+		response string
+	}{
+		{
+			name:     "missing",
+			response: `{"choices":[{"index":0,"message":{"role":"assistant","content":"你好"}}]}`,
+		},
+		{
+			name:     "null",
+			response: `{"choices":[{"index":0,"message":{"role":"assistant","content":"你好"},"finish_reason":null}]}`,
+		},
+		{
+			name:     "empty",
+			response: `{"choices":[{"index":0,"message":{"role":"assistant","content":"你好"},"finish_reason":""}]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tt.response))
+			}))
+			defer server.Close()
+
+			result, err := newChatAdapter(server.Client()).Translate(
+				context.Background(),
+				domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
+				serviceWithOptions(t, map[string]any{
+					"endpoint": server.URL,
+					"model":    "test-model",
+				}),
+				map[string]string{"api_key": "secret"},
+				nil,
+			)
+			var providerErr *Error
+			if !errors.As(err, &providerErr) || providerErr.Failure.Code != "provider_incomplete" {
+				t.Fatalf("error = %v", err)
+			}
+			if result.Text != "" {
+				t.Fatalf("result text = %q", result.Text)
+			}
+		})
+	}
+}
+
 func TestChatAdapterStreamsUTF8AcrossChunks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -74,7 +121,7 @@ func TestChatAdapterStreamsUTF8AcrossChunks(t *testing.T) {
 	defer server.Close()
 
 	var deltas []string
-	adapter := NewChatAdapter(server.Client())
+	adapter := newChatAdapter(server.Client())
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hi", Source: "en", Target: "zh-Hans"},
@@ -137,7 +184,7 @@ func TestChatAdapterRejectsTruncatedStream(t *testing.T) {
 	}))
 	defer server.Close()
 
-	adapter := NewChatAdapter(server.Client())
+	adapter := newChatAdapter(server.Client())
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hi", Target: "zh-Hans"},
@@ -184,7 +231,7 @@ func TestChatAdapterRejectsRedirect(t *testing.T) {
 	}))
 	defer source.Close()
 
-	adapter := NewChatAdapter(source.Client())
+	adapter := newChatAdapter(source.Client())
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
@@ -208,7 +255,7 @@ func TestChatAdapterRejectsEmptySuccessfulResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	adapter := NewChatAdapter(server.Client())
+	adapter := newChatAdapter(server.Client())
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},

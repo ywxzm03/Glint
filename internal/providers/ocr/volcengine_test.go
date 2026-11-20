@@ -80,6 +80,42 @@ func TestVolcengineOCRRequestAndResponse(t *testing.T) {
 	}
 }
 
+func TestVolcengineOCRRejectsInvalidOptionalMetadata(t *testing.T) {
+	decoded := volcengineData{OCRInfos: []volcengineLine{
+		{
+			Text: "negative confidence",
+			Rect: [][2]float64{{10, 10}, {30, 10}, {30, 20}, {10, 20}},
+			Prob: json.RawMessage(`-0.1`),
+		},
+		{
+			Text: "oversize confidence",
+			Rect: [][2]float64{{10, 30}, {30, 30}, {30, 40}, {10, 40}},
+			Prob: json.RawMessage(`1.1`),
+		},
+		{
+			Text: "negative coordinates",
+			Rect: [][2]float64{{-1, 50}, {30, 50}, {30, 60}, {-1, 60}},
+			Prob: json.RawMessage(`0.9`),
+		},
+		{
+			Text: "oversize coordinates",
+			Rect: [][2]float64{{10, 70}, {101, 70}, {101, 80}, {10, 80}},
+			Prob: json.RawMessage(`0.9`),
+		},
+	}}
+
+	result := decoded.result(100, 100)
+	if len(result.Blocks) != 4 {
+		t.Fatalf("block count = %d", len(result.Blocks))
+	}
+	if result.Blocks[0].Confidence != nil || result.Blocks[1].Confidence != nil {
+		t.Fatalf("out-of-range confidence = %v, %v", result.Blocks[0].Confidence, result.Blocks[1].Confidence)
+	}
+	if result.Blocks[2].Bounds != nil || result.Blocks[3].Bounds != nil {
+		t.Fatalf("out-of-range bounds = %v, %v", result.Blocks[2].Bounds, result.Blocks[3].Bounds)
+	}
+}
+
 func TestVolcengineAuthorizationUsesRootPathWithoutExplicitPath(t *testing.T) {
 	req, err := http.NewRequest(
 		http.MethodPost,

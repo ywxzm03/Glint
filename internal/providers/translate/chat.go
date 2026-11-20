@@ -72,7 +72,7 @@ type ChatAdapter struct {
 	defaultStream bool
 }
 
-func NewChatAdapter(client *http.Client) *ChatAdapter {
+func newChatAdapter(client *http.Client) *ChatAdapter {
 	return &ChatAdapter{client: httpclient.NoRedirect(client)}
 }
 
@@ -270,7 +270,7 @@ func chatText(response chatResponse) (string, error) {
 		if choice.Index != 0 || choice.Message == nil {
 			continue
 		}
-		if choice.FinishReason != nil && *choice.FinishReason != "stop" {
+		if choice.FinishReason == nil || *choice.FinishReason != "stop" {
 			return "", providers.NewError("provider_incomplete", "翻译服务未正常完成", true)
 		}
 		if strings.TrimSpace(choice.Message.Content) == "" {

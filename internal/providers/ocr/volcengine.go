@@ -241,6 +241,9 @@ func normalizeRect(points [][2]float64, width, height int) *domain.UnitRect {
 			maxY = point[1]
 		}
 	}
+	if minX < 0 || minY < 0 || maxX > float64(width) || maxY > float64(height) {
+		return nil
+	}
 	return &domain.UnitRect{
 		X:      minX / float64(width),
 		Y:      minY / float64(height),
@@ -255,14 +258,14 @@ func parseConfidence(raw json.RawMessage) (float64, bool) {
 	}
 	var number float64
 	if err := json.Unmarshal(raw, &number); err == nil {
-		return number, true
+		return number, number >= 0 && number <= 1
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
 		return 0, false
 	}
 	number, err := strconv.ParseFloat(text, 64)
-	return number, err == nil
+	return number, err == nil && number >= 0 && number <= 1
 }
 
 func signVolcengine(req *http.Request, body []byte, credentials map[string]string, now time.Time) {

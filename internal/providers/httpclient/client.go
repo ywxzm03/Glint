@@ -2,7 +2,6 @@ package httpclient
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -13,13 +12,13 @@ import (
 func NoRedirect(base *http.Client) *http.Client {
 	client := http.DefaultClient
 	if base != nil {
-		cloned := *base
-		client = &cloned
+		client = base
 	}
-	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+	cloned := *client
+	cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	return client
+	return &cloned
 }
 
 func Option[T any](service domain.ServiceInstance, key string) (T, bool, error) {
@@ -54,8 +53,4 @@ func StatusError(resp *http.Response) error {
 		return providers.NewError("request_rejected", "服务拒绝了请求", false)
 	}
 	return nil
-}
-
-func IsContextError(err error) bool {
-	return errors.Is(err, http.ErrHandlerTimeout)
 }
