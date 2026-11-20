@@ -605,11 +605,30 @@ func (a *appWindow) handleWorkflowEvent(event domain.Event) {
 		return
 	}
 	a.translate.Update(func() {
-		task := a.workflow.Snapshot()
+		now := time.Now()
+		if a.model.Task != nil && a.model.Task.Ref == event.Ref {
+			switch event.Kind {
+			case "delta":
+				if a.model.ApplyDelta(event.ServiceID, event.Delta, event.Attempt, now) {
+					a.startTranslationResizeAnimation()
+					return
+				}
+			case "service_done":
+				if event.Result != nil && a.model.ApplyServiceResult(*event.Result, now) {
+					a.startTranslationResizeAnimation()
+					return
+				}
+			}
+		}
+
+		task := event.Task
+		if task == nil {
+			task = a.workflow.Snapshot()
+		}
 		if task == nil || task.Ref != event.Ref {
 			return
 		}
-		a.model.SetTask(task, time.Now())
+		a.model.SetTask(task, now)
 		if task.Action != domain.InputTranslate && task.SourceText != "" && (event.Phase == "translate" || event.Kind == "task_done") {
 			a.model.Draft = task.SourceText
 		}

@@ -81,10 +81,11 @@ type Coordinator struct {
 	slots   chan struct{}
 	workers sync.WaitGroup
 
-	mu      sync.Mutex
-	current *task
-	seq     atomic.Uint64
-	closed  bool
+	mu       sync.Mutex
+	eventsMu sync.Mutex
+	current  *task
+	seq      atomic.Uint64
+	closed   bool
 }
 
 type task struct {
@@ -94,8 +95,10 @@ type task struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 
-	workers  int
-	released bool
+	workers       int
+	released      bool
+	pendingEvents int
+	partials      map[string]*strings.Builder
 }
 
 func New(config Config) *Coordinator {
@@ -404,13 +407,19 @@ func (c *Coordinator) serviceDone(
 	result domain.ServiceResult,
 ) {
 	queue := domain.Event{}
+	updated := false
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		for i := range snapshot.Results {
 			if snapshot.Results[i].ServiceID != service.ID {
 				continue
 			}
 			result.Attempt = 1
+			if partial := t.partials[service.ID]; partial != nil {
+				result.PartialText = partial.String()
+			}
 			snapshot.Results[i] = result
+			t.pendingEvents++
+			updated = true
 			queue = domain.Event{
 				Ref:       t.ref,
 				Kind:      "service_done",
@@ -423,30 +432,53 @@ func (c *Coordinator) serviceDone(
 	}) {
 		return
 	}
-	if queue.Kind != "" {
-		c.emit(queue)
+	if !updated {
+		return
 	}
-	c.maybeFinishTranslation(t)
+	c.eventsMu.Lock()
+	c.emit(queue)
+	c.eventsMu.Unlock()
+	c.mu.Lock()
+	t.pendingEvents--
+	readyToFinish := t.pendingEvents == 0
+	c.mu.Unlock()
+	if readyToFinish {
+		c.maybeFinishTranslation(t)
+	}
 }
 
 func (c *Coordinator) onDelta(t *task, serviceID, delta string) {
 	if delta == "" {
 		return
 	}
-	event := domain.Event{Ref: t.ref, Kind: "delta", ServiceID: serviceID, Attempt: 1, Delta: delta}
+	attempt := uint64(1)
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		for i := range snapshot.Results {
-			if snapshot.Results[i].ServiceID == serviceID && snapshot.Results[i].State == "queued" {
-				snapshot.Results[i].State = "streaming"
-			}
 			if snapshot.Results[i].ServiceID == serviceID {
-				snapshot.Results[i].PartialText += delta
+				if snapshot.Results[i].Attempt == 0 {
+					snapshot.Results[i].Attempt = 1
+				}
+				attempt = snapshot.Results[i].Attempt
+				if snapshot.Results[i].State == "queued" {
+					snapshot.Results[i].State = "streaming"
+				}
+				if t.partials == nil {
+					t.partials = make(map[string]*strings.Builder)
+				}
+				partial := t.partials[serviceID]
+				if partial == nil {
+					partial = &strings.Builder{}
+					t.partials[serviceID] = partial
+				}
+				partial.WriteString(delta)
 			}
 		}
 	}) {
 		return
 	}
-	c.emit(event)
+	c.emit(domain.Event{
+		Ref: t.ref, Kind: "delta", ServiceID: serviceID, Attempt: attempt, Delta: delta,
+	})
 }
 
 func (c *Coordinator) maybeFinishTranslation(t *task) {
@@ -476,7 +508,7 @@ func (c *Coordinator) maybeFinishTranslation(t *task) {
 	}
 	t.snapshot.State = state
 	t.snapshot.Phase = "done"
-	snapshot := cloneSnapshot(&t.snapshot)
+	snapshot := cloneTaskSnapshot(t)
 	c.mu.Unlock()
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})
 }
@@ -569,7 +601,7 @@ func (c *Coordinator) Snapshot() *domain.TaskSnapshot {
 	if c.current == nil {
 		return nil
 	}
-	snapshot := cloneSnapshot(&c.current.snapshot)
+	snapshot := cloneTaskSnapshot(c.current)
 	return &snapshot
 }
 
@@ -707,6 +739,7 @@ func queuedResults(
 			ServiceID:   service.ID,
 			ServiceName: service.Name,
 			Preferred:   service.ID == preferredID,
+			Attempt:     1,
 			State:       "queued",
 		})
 	}
@@ -739,6 +772,7 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 	clone.Results = make([]domain.ServiceResult, len(source.Results))
 	for i := range source.Results {
 		clone.Results[i] = source.Results[i]
+		clone.Results[i].PartialText = strings.Clone(source.Results[i].PartialText)
 		if source.Results[i].Output != nil {
 			output := *source.Results[i].Output
 			clone.Results[i].Output = &output
@@ -772,8 +806,20 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 	return clone
 }
 
+func cloneTaskSnapshot(task *task) domain.TaskSnapshot {
+	snapshot := cloneSnapshot(&task.snapshot)
+	for index := range snapshot.Results {
+		partial := task.partials[snapshot.Results[index].ServiceID]
+		if partial != nil {
+			snapshot.Results[index].PartialText = strings.Clone(partial.String())
+		}
+	}
+	return snapshot
+}
+
 func cloneResult(source *domain.ServiceResult) *domain.ServiceResult {
 	clone := *source
+	clone.PartialText = strings.Clone(source.PartialText)
 	if source.Output != nil {
 		output := *source.Output
 		clone.Output = &output

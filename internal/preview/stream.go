@@ -29,7 +29,7 @@ type revealPart struct {
 }
 
 type StreamingText struct {
-	target string
+	target strings.Builder
 	parts  []revealPart
 }
 
@@ -38,20 +38,30 @@ func NewStreamingText() *StreamingText {
 }
 
 func (s *StreamingText) SetTarget(target string, now time.Time) {
-	if target == s.target {
+	current := s.target.String()
+	if target == current {
 		return
 	}
-	if target == "" || s.target == "" || !strings.HasPrefix(target, s.target) {
-		s.target = target
+	if target == "" || current == "" || !strings.HasPrefix(target, current) {
+		s.target.Reset()
+		s.target.WriteString(target)
 		s.parts = scheduleRevealParts(splitRevealParts(target), now)
 		return
 	}
+	s.appendTarget(target[len(current):], current, now)
+}
 
-	oldTarget := s.target
-	suffix := target[len(oldTarget):]
-	s.target = target
+func (s *StreamingText) AppendTarget(target string, now time.Time) {
+	if target == "" {
+		return
+	}
+	s.appendTarget(target, s.target.String(), now)
+}
+
+func (s *StreamingText) appendTarget(suffix, current string, now time.Time) {
+	s.target.WriteString(suffix)
 	lastPartActive := len(s.parts) > 0 && now.Before(s.parts[len(s.parts)-1].start.Add(streamWordFade))
-	if lastPartActive && endsInsideLatinWord(oldTarget) {
+	if lastPartActive && endsInsideLatinWord(current) {
 		firstBoundary := firstWordBoundary(suffix)
 		s.parts[len(s.parts)-1].text += suffix[:firstBoundary]
 		suffix = suffix[firstBoundary:]

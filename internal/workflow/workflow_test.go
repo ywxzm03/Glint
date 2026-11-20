@@ -376,6 +376,128 @@ func TestTranslationTimeoutIsRetryableFailure(t *testing.T) {
 	}
 }
 
+func TestStreamingSnapshotUsesAttemptOne(t *testing.T) {
+	deltaSeen := make(chan struct{})
+	releaseTranslator := make(chan struct{})
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{
+				Services:      []domain.ServiceInstance{{ID: "stream", Name: "Stream", Enabled: true}},
+				DefaultTarget: "zh-Hans",
+			}
+		},
+		Detector: fakeDetector{language: "en"},
+		Translators: func(domain.ServiceInstance) (Translator, error) {
+			return streamingTranslator{release: releaseTranslator}, nil
+		},
+		Emit: func(event domain.Event) {
+			if event.Kind == "delta" {
+				close(deltaSeen)
+			}
+		},
+	})
+	t.Cleanup(coordinator.Close)
+	defer close(releaseTranslator)
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "hello",
+	}})
+	<-deltaSeen
+
+	snapshot := coordinator.Snapshot()
+	if snapshot == nil || len(snapshot.Results) != 1 {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	result := snapshot.Results[0]
+	if result.Attempt != 1 || result.State != "streaming" || result.PartialText != "part" {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestTaskDoneIsEmittedAfterAllServiceDoneEvents(t *testing.T) {
+	firstDone := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	secondReady := make(chan struct{})
+	secondRelease := make(chan struct{})
+	events := make(chan domain.Event, 8)
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{
+				Services: []domain.ServiceInstance{
+					{ID: "first", Name: "First", Enabled: true},
+					{ID: "second", Name: "Second", Enabled: true},
+				},
+				DefaultTarget: "zh-Hans",
+			}
+		},
+		Detector: fakeDetector{language: "en"},
+		Translators: func(service domain.ServiceInstance) (Translator, error) {
+			switch service.ID {
+			case "first":
+				return controlledTranslator{result: "one"}, nil
+			case "second":
+				close(secondReady)
+				return controlledTranslator{result: "two", release: secondRelease}, nil
+			default:
+				return nil, nil
+			}
+		},
+		Emit: func(event domain.Event) {
+			events <- event
+			if event.Kind == "service_done" && event.ServiceID == "first" {
+				close(firstDone)
+				<-releaseFirst
+			}
+		},
+	})
+	t.Cleanup(coordinator.Close)
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{
+		Action: domain.InputTranslate,
+		Text:   "hello",
+	}})
+	<-secondReady
+	<-firstDone
+	close(secondRelease)
+
+	wait := time.NewTimer(30 * time.Millisecond)
+waitForTaskDone:
+	for {
+		select {
+		case event := <-events:
+			if event.Kind == "task_done" {
+				t.Fatal("task_done was emitted before the blocked service_done event finished")
+			}
+		case <-wait.C:
+			break waitForTaskDone
+		}
+	}
+	close(releaseFirst)
+
+	order := make([]string, 0, 2)
+	deadline := time.After(time.Second)
+	for len(order) < 2 {
+		select {
+		case event := <-events:
+			switch event.Kind {
+			case "service_done":
+				order = append(order, event.ServiceID)
+			case "task_done":
+				order = append(order, event.Kind)
+			}
+		case <-deadline:
+			t.Fatalf("event order = %v", order)
+		}
+	}
+	if order[len(order)-1] != "task_done" {
+		t.Fatalf("event order = %v", order)
+	}
+	if order[0] != "second" {
+		t.Fatalf("event order = %v", order)
+	}
+}
+
 func TestCancelDuringSelectionEmitsCanceledOnce(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan domain.Event, 2)
@@ -551,6 +673,38 @@ type fakeDetector struct {
 }
 
 type deadlineTranslator struct{}
+
+type streamingTranslator struct {
+	release <-chan struct{}
+}
+
+func (t streamingTranslator) Translate(
+	_ context.Context,
+	_ domain.TranslateRequest,
+	_ domain.ServiceInstance,
+	emit func(string),
+) (domain.Translation, error) {
+	emit("part")
+	<-t.release
+	return domain.Translation{Text: "part"}, nil
+}
+
+type controlledTranslator struct {
+	result  string
+	release <-chan struct{}
+}
+
+func (t controlledTranslator) Translate(
+	context.Context,
+	domain.TranslateRequest,
+	domain.ServiceInstance,
+	func(string),
+) (domain.Translation, error) {
+	if t.release != nil {
+		<-t.release
+	}
+	return domain.Translation{Text: t.result}, nil
+}
 
 type blockingTranslator struct {
 	started chan struct{}

@@ -29,6 +29,53 @@ func TestStreamingTextKeepsRapidDeltasWithoutLossOrDuplication(t *testing.T) {
 	}
 }
 
+func TestStreamingTextAppendsDeltasLikeFullTargetUpdates(t *testing.T) {
+	start := time.Unix(2, 0)
+	incremental := NewStreamingText()
+	replaced := NewStreamingText()
+	target := ""
+	for index, delta := range []string{"Hel", "lo", " ", "世界", "。"} {
+		at := start.Add(time.Duration(index) * time.Millisecond)
+		incremental.AppendTarget(delta, at)
+		target += delta
+		replaced.SetTarget(target, at)
+	}
+
+	settled := start.Add(time.Second)
+	if got, want := incremental.VisibleText(settled), replaced.VisibleText(settled); got != want {
+		t.Fatalf("incremental text = %q, want %q", got, want)
+	}
+}
+
+func TestModelAppliesStreamingDeltaWithoutReplacingTask(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(20, 0)
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef("query"),
+		Action: domain.InputTranslate,
+		State:  "running",
+		Phase:  "translate",
+		Results: []domain.ServiceResult{{
+			ServiceID: "zhipu", ServiceName: "智谱翻译", Attempt: 1, State: "queued",
+		}},
+	}, now)
+	task := model.Task
+
+	if !model.ApplyDelta("zhipu", "增量", 1, now) {
+		t.Fatal("streaming delta was not applied")
+	}
+	if model.Task != task {
+		t.Fatal("streaming delta replaced the task snapshot")
+	}
+	if got := model.streams["zhipu"].VisibleText(now); got != "增量" {
+		t.Fatalf("visible stream = %q", got)
+	}
+	result := model.Task.Results[0]
+	if result.State != "streaming" || result.Attempt != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
 func TestStreamingTextUsesTheObservedWordFadeWindow(t *testing.T) {
 	start := time.Unix(3, 0)
 	stream := NewStreamingText()

@@ -189,6 +189,59 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 	}
 }
 
+func (m *Model) ApplyDelta(serviceID, delta string, attempt uint64, now time.Time) bool {
+	if m.Task == nil {
+		return false
+	}
+	for index := range m.Task.Results {
+		result := &m.Task.Results[index]
+		if result.ServiceID != serviceID {
+			continue
+		}
+		result.State = "streaming"
+		if attempt != 0 {
+			result.Attempt = attempt
+		}
+		if m.streams == nil {
+			m.streams = make(map[string]*StreamingText)
+		}
+		stream := m.streams[serviceID]
+		if stream == nil {
+			stream = NewStreamingText()
+			stream.SetTarget(result.PartialText, now)
+			m.streams[serviceID] = stream
+		}
+		stream.AppendTarget(delta, now)
+		return true
+	}
+	return false
+}
+
+func (m *Model) ApplyServiceResult(result domain.ServiceResult, now time.Time) bool {
+	if m.Task == nil {
+		return false
+	}
+	for index := range m.Task.Results {
+		if m.Task.Results[index].ServiceID != result.ServiceID {
+			continue
+		}
+		m.Task.Results[index] = result
+		if target := resultStreamTarget(result); target != "" {
+			if m.streams == nil {
+				m.streams = make(map[string]*StreamingText)
+			}
+			stream := m.streams[result.ServiceID]
+			if stream == nil {
+				stream = NewStreamingText()
+				m.streams[result.ServiceID] = stream
+			}
+			stream.SetTarget(target, now)
+		}
+		return true
+	}
+	return false
+}
+
 func (m *Model) ResetTask() {
 	m.Task = nil
 	m.streams = nil
