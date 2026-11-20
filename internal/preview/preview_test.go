@@ -37,6 +37,27 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 }
 
+func TestSettingsTitleBarIsDraggable(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.SetTitleBar(ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28})
+
+	region, ok := tester.Find("settings-drag-region")
+	if !ok {
+		t.Fatal("settings window is missing its drag region")
+	}
+	if region.X != 0 || region.Y != 0 || region.W != SettingsWidth || region.H < 28 {
+		t.Fatalf("settings drag region = %+v", region)
+	}
+	general, ok := tester.AccessByRole(ui.RoleButton, "通用")
+	if !ok {
+		t.Fatal("general navigation item is missing")
+	}
+	if general.Bounds.Y < region.Y+region.H {
+		t.Fatalf("drag region %+v overlaps navigation item %+v", region, general.Bounds)
+	}
+}
+
 func TestOCRPageOmitsProviderLanguageSetting(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)

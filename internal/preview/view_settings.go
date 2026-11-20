@@ -65,6 +65,10 @@ func (m *Model) SettingsView(c *ui.Context) {
 			m.settingsPage(c, d)
 		})
 	})
+	bar := c.TitleBar()
+	ui.Box(c).Key("settings-drag-region").Label("settings-drag-region").
+		Absolute().Top(0).Left(0).Right(0).Height(max(float32(28), bar.Height, bar.Bottom)).
+		Role(ui.RoleNone).DragWindow().ZIndex(20)
 }
 
 func (m *Model) settingsPage(c *ui.Context, d design) {
