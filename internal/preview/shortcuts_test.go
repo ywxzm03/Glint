@@ -20,8 +20,18 @@ func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	if err := tester.Click("设置划词翻译快捷键"); err != nil {
 		t.Fatal(err)
 	}
-	if !tester.HasText("请按快捷键") {
-		t.Fatal("selection shortcut should enter recording mode")
+	recordingButton, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
+	if !ok {
+		t.Fatal("selection shortcut control is missing")
+	}
+	if !tester.HasText(shortcutDisplay(model.Config.Hotkeys.Selection)) {
+		t.Fatal("recording should keep showing the existing shortcut")
+	}
+	if tester.HasText("请按快捷键") {
+		t.Fatal("recording should not replace the shortcut label")
+	}
+	if recordingButton.Bounds.W > 60 {
+		t.Fatalf("recording shortcut width = %.1f, want at most 60", recordingButton.Bounds.W)
 	}
 	tester.Key(ui.Alt|ui.Shift, ui.KeyJ)
 	model.finishShortcutCaptureIfReady(time.Now().Add(shortcutCaptureDelay))
@@ -29,8 +39,8 @@ func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	if model.Config.Hotkeys.Selection != "Alt+Shift+J" {
 		t.Fatalf("selection shortcut = %q", model.Config.Hotkeys.Selection)
 	}
-	if tester.HasText("请按快捷键") {
-		t.Fatal("shortcut should leave recording mode after a usable chord")
+	if !tester.HasText(shortcutDisplay(model.Config.Hotkeys.Selection)) {
+		t.Fatal("saved shortcut should remain visible after recording")
 	}
 
 	if err := tester.Click("OCR"); err != nil {
@@ -76,12 +86,14 @@ func TestShortcutCaptureRejectsDuplicateCombination(t *testing.T) {
 	if model.Config.Hotkeys.Screenshot != "Alt+S" {
 		t.Fatalf("duplicate shortcut replaced screenshot binding: %q", model.Config.Hotkeys.Screenshot)
 	}
-	if !tester.HasText("快捷键已被占用") || !tester.HasText("请按快捷键") {
-		t.Fatal("duplicate shortcut should keep recording with an inline message")
+	if !tester.HasText("快捷键已被占用") ||
+		!tester.HasText(shortcutDisplay(model.Config.Hotkeys.Screenshot)) ||
+		tester.HasText("请按快捷键") {
+		t.Fatal("duplicate shortcut should keep recording without changing the label")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if tester.HasText("请按快捷键") {
+	if model.shortcutCapture != shortcutNone {
 		t.Fatal("escape should cancel shortcut recording")
 	}
 }
@@ -100,7 +112,7 @@ func TestShortcutCaptureStopsWhenLeavingSettingsPage(t *testing.T) {
 	if err := tester.Click("OCR"); err != nil {
 		t.Fatal(err)
 	}
-	if tester.HasText("请按快捷键") {
+	if model.shortcutCapture != shortcutNone {
 		t.Fatal("switching settings pages should cancel shortcut recording")
 	}
 	want := []bool{true, false}

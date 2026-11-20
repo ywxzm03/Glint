@@ -115,9 +115,10 @@ func (h *windowHost) install(
 	}
 	applySettingsWindowChrome(&settingsOptions)
 	h.settingsWindow = mygo.NewWindow(settingsOptions)
+	h.settingsWindow.OnBlur(h.cancelSettingsShortcutCapture)
 	h.settingsWindow.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
-		h.settingsWindow.Hide()
+		h.hideSettings()
 	})
 
 	h.translationWindow = mygo.NewWindow(mygo.WindowOptions{
@@ -299,7 +300,7 @@ func (h *windowHost) runController(action func(translationActions)) {
 }
 
 func (h *windowHost) registerShortcuts() {
-	if h.controller == nil || h.shortcutCapture {
+	if h.controller == nil || h.shortcutCapture || h.stopping {
 		return
 	}
 	hotkeys := h.hotkeys()
@@ -345,7 +346,15 @@ func (h *windowHost) setShortcutCapture(active bool) {
 		h.unregisterShortcuts()
 		return
 	}
+	h.stopShortcutCommit()
 	h.reloadShortcuts()
+}
+
+func (h *windowHost) cancelSettingsShortcutCapture() {
+	if h.shortcutCapture {
+		h.model.CancelShortcutCapture()
+		h.settingsWindow.Invalidate()
+	}
 }
 
 func (h *windowHost) scheduleShortcutCommit(readyAt time.Time) {
@@ -450,12 +459,13 @@ func (h *windowHost) showTranslation() {
 		return
 	}
 	if h.settingsWindow != nil {
-		h.settingsWindow.Hide()
+		h.hideSettings()
 	}
 	presentTranslation(h.translationWindow, h.model.Pinned)
 }
 
 func (h *windowHost) hideSettings() {
+	h.cancelSettingsShortcutCapture()
 	h.settingsWindow.Hide()
 }
 

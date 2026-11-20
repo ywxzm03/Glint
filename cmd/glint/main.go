@@ -95,6 +95,7 @@ func main() {
 		}
 	})
 	mygo.App.OnDidResignActive(func() {
+		a.host.cancelSettingsShortcutCapture()
 		a.host.hideUnpinned()
 	})
 	mygo.App.OnWindowAllClosed(func() {})

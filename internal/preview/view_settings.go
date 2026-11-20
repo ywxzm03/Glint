@@ -181,7 +181,7 @@ func (m *Model) navItem(c *ui.Context, d design, section Section, label string, 
 	})
 	if button.Clicked() {
 		if m.Section != section {
-			m.cancelShortcutCapture()
+			m.CancelShortcutCapture()
 		}
 		m.Section = section
 		if section == SectionServices {
@@ -296,9 +296,6 @@ func (m *Model) shortcutRow(
 		})
 		label := shortcutDisplay(chord)
 		recording := m.shortcutCapture == target
-		if recording {
-			label = "请按快捷键"
-		}
 		button := ui.ButtonBase(c).Key("shortcut-capture-"+shortcutTargetName(target)).
 			Label("设置"+name+"快捷键").
 			MinWidth(56).Height(24).PaddingX(5).Radius(6).
@@ -310,8 +307,7 @@ func (m *Model) shortcutRow(
 			button.Background(d.surfaceHover)
 		}
 		button.Children(func() {
-			ui.Text(c, label).FontSize(10).FontWeight(600).
-				TextColor(map[bool]ui.Color{true: d.text, false: d.secondary}[recording])
+			ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(d.secondary)
 		})
 		if button.Clicked() && !recording {
 			m.beginShortcutCapture(target)

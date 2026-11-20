@@ -42,7 +42,7 @@ func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
 		return true
 	}
 	if event.Key == ui.KeyEscape && event.Mods == 0 {
-		m.cancelShortcutCapture()
+		m.CancelShortcutCapture()
 		return true
 	}
 	chord, ok := shortcutAccelerator(event, shortcutPlatformLayout)
@@ -100,7 +100,7 @@ func (m *Model) FinishShortcutCaptureIfReady(now time.Time) {
 	m.finishShortcutCaptureIfReady(now)
 }
 
-func (m *Model) cancelShortcutCapture() {
+func (m *Model) CancelShortcutCapture() {
 	if m.shortcutCapture == shortcutNone {
 		return
 	}
