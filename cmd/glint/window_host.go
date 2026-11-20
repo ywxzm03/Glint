@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"glint/internal/domain"
+	"glint/internal/globalhotkey"
 	"glint/internal/preview"
 	"glint/internal/settings"
 
@@ -30,6 +31,7 @@ type windowHost struct {
 	model      *preview.Model
 	controller translationActions
 	hotkeys    func() settings.Hotkeys
+	shortcuts  globalhotkey.Registrar
 
 	settingsWindow    *mygo.Window
 	translationWindow *mygo.Window
@@ -78,7 +80,10 @@ func (o *windowResizeOrigin) Reset() {
 }
 
 func newWindowHost(model *preview.Model) *windowHost {
-	return &windowHost{model: model}
+	return &windowHost{
+		model:     model,
+		shortcuts: globalhotkey.New(),
+	}
 }
 
 func (h *windowHost) install(
@@ -307,7 +312,7 @@ func (h *windowHost) registerShortcuts() {
 		if shortcut.key == "" {
 			continue
 		}
-		if err := mygo.GlobalShortcut.Register(shortcut.key, shortcut.open); err != nil {
+		if err := h.shortcuts.Register(shortcut.key, shortcut.open); err != nil {
 			log.Printf("%s shortcut (%s): %v", shortcut.label, shortcut.key, err)
 			continue
 		}
@@ -322,7 +327,9 @@ func (h *windowHost) reloadShortcuts() {
 
 func (h *windowHost) unregisterShortcuts() {
 	for _, chord := range h.shortcutChords {
-		mygo.GlobalShortcut.Unregister(chord)
+		if err := h.shortcuts.Unregister(chord); err != nil {
+			log.Printf("shortcut (%s): %v", chord, err)
+		}
 	}
 	h.shortcutChords = nil
 }

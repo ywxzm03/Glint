@@ -1,0 +1,93 @@
+package main
+
+import (
+	"slices"
+	"testing"
+
+	"glint/internal/preview"
+	"glint/internal/settings"
+)
+
+type fakeTranslationActions struct{}
+
+func (fakeTranslationActions) OpenInput()                 {}
+func (fakeTranslationActions) OpenSelection()             {}
+func (fakeTranslationActions) OpenScreenshotTranslation() {}
+func (fakeTranslationActions) OpenScreenshotOCR()         {}
+func (fakeTranslationActions) Cancel()                    {}
+
+type fakeShortcutRegistrar struct {
+	registered   []string
+	unregistered []string
+}
+
+func (r *fakeShortcutRegistrar) Register(chord string, _ func()) error {
+	r.registered = append(r.registered, chord)
+	return nil
+}
+
+func (r *fakeShortcutRegistrar) Unregister(chord string) error {
+	r.unregistered = append(r.unregistered, chord)
+	return nil
+}
+
+func TestWindowHostReloadsGlobalShortcuts(t *testing.T) {
+	hotkeys := settings.Hotkeys{
+		Selection:  "Alt+D",
+		Screenshot: "Alt+S",
+		Input:      "Alt+A",
+		OCR:        "Alt+Shift+S",
+	}
+	registrar := &fakeShortcutRegistrar{}
+	host := &windowHost{
+		model:      preview.NewModel(),
+		controller: fakeTranslationActions{},
+		hotkeys:    func() settings.Hotkeys { return hotkeys },
+		shortcuts:  registrar,
+	}
+
+	host.registerShortcuts()
+	wantInitial := []string{"Alt+D", "Alt+S", "Alt+A", "Alt+Shift+S"}
+	if !slices.Equal(registrar.registered, wantInitial) {
+		t.Fatalf("registered shortcuts = %q, want %q", registrar.registered, wantInitial)
+	}
+
+	hotkeys.Input = "CmdOrCtrl+Shift+K"
+	registrar.registered = nil
+	host.reloadShortcuts()
+	if !slices.Equal(registrar.unregistered, wantInitial) {
+		t.Fatalf("unregistered shortcuts = %q, want %q", registrar.unregistered, wantInitial)
+	}
+	wantReloaded := []string{"Alt+D", "Alt+S", "CmdOrCtrl+Shift+K", "Alt+Shift+S"}
+	if !slices.Equal(registrar.registered, wantReloaded) {
+		t.Fatalf("reloaded shortcuts = %q, want %q", registrar.registered, wantReloaded)
+	}
+}
+
+func TestWindowHostSuspendsGlobalShortcutsDuringCapture(t *testing.T) {
+	registrar := &fakeShortcutRegistrar{}
+	host := &windowHost{
+		model:      preview.NewModel(),
+		controller: fakeTranslationActions{},
+		hotkeys: func() settings.Hotkeys {
+			return settings.Hotkeys{Input: "Alt+A"}
+		},
+		shortcuts: registrar,
+	}
+
+	host.registerShortcuts()
+	host.setShortcutCapture(true)
+	if !slices.Equal(registrar.unregistered, []string{"Alt+A"}) {
+		t.Fatalf("unregistered shortcuts = %q", registrar.unregistered)
+	}
+	registrar.registered = nil
+	host.registerShortcuts()
+	if len(registrar.registered) != 0 {
+		t.Fatalf("shortcuts registered during capture: %q", registrar.registered)
+	}
+
+	host.setShortcutCapture(false)
+	if !slices.Equal(registrar.registered, []string{"Alt+A"}) {
+		t.Fatalf("shortcuts after capture = %q", registrar.registered)
+	}
+}
