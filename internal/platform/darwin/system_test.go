@@ -51,9 +51,18 @@ func TestMapsNativePermissionError(t *testing.T) {
 	}
 }
 
+func TestCopySelectionMapsNativeNoSelection(t *testing.T) {
+	system := newSystemFrom(&fakeNative{copyErr: macos.ErrNoSelection})
+	_, err := system.CopySelection(context.Background(), 42)
+	if err != domain.ErrNoSelection {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 type fakeNative struct {
 	region             macos.Region
 	selectionErr       error
+	copyErr            error
 	credentialServices []string
 }
 
@@ -75,6 +84,10 @@ func (f *fakeNative) FrontmostPID() int32 {
 
 func (f *fakeNative) ReadSelection(context.Context, int32) (string, error) {
 	return "", f.selectionErr
+}
+
+func (f *fakeNative) CopySelection(context.Context, int32) (string, error) {
+	return "", f.copyErr
 }
 
 func (f *fakeNative) CaptureRegion(_ context.Context, region macos.Region) (macos.Image, error) {

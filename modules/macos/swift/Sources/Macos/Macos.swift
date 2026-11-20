@@ -99,6 +99,39 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
         return text
     }
 
+    func copySelection(pid: Int32) async throws -> String {
+        try Task.checkCancellation()
+        guard pid > 0, AXIsProcessTrusted() else {
+            throw MacosError.permissionDenied
+        }
+        let pasteboard = NSPasteboard.general
+        let snapshot = pasteboardSnapshot(pasteboard)
+        let changeCount = pasteboard.changeCount
+        guard postCopyShortcut(pid: pid_t(pid)) else {
+            throw MacosError.noSelection
+        }
+
+        var changed = false
+        defer {
+            if changed {
+                restorePasteboard(pasteboard, snapshot: snapshot)
+            }
+        }
+        let deadline = Date().addingTimeInterval(0.6)
+        while Date() < deadline {
+            try Task.checkCancellation()
+            if pasteboard.changeCount != changeCount {
+                changed = true
+                guard let text = pasteboard.string(forType: .string), !text.isEmpty else {
+                    throw MacosError.noSelection
+                }
+                return text
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        throw MacosError.noSelection
+    }
+
     func captureRegion(region: Region) async throws -> Image {
         try Task.checkCancellation()
         guard CGPreflightScreenCaptureAccess() else {
@@ -210,6 +243,48 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
             kSecAttrAccount as String: account,
         ]
     }
+}
+
+private struct PasteboardItemSnapshot {
+    let values: [(NSPasteboard.PasteboardType, Data)]
+}
+
+private func pasteboardSnapshot(_ pasteboard: NSPasteboard) -> [PasteboardItemSnapshot] {
+    (pasteboard.pasteboardItems ?? []).map { item in
+        PasteboardItemSnapshot(values: item.types.compactMap { type in
+            item.data(forType: type).map { (type, $0) }
+        })
+    }
+}
+
+private func restorePasteboard(_ pasteboard: NSPasteboard, snapshot: [PasteboardItemSnapshot]) {
+    pasteboard.clearContents()
+    let items = snapshot.map { itemSnapshot in
+        let item = NSPasteboardItem()
+        for (type, data) in itemSnapshot.values {
+            _ = item.setData(data, forType: type)
+        }
+        return item
+    }
+    if !items.isEmpty {
+        pasteboard.writeObjects(items)
+    }
+}
+
+private func postCopyShortcut(pid: pid_t) -> Bool {
+    guard
+        let source = CGEventSource(stateID: .hidSystemState),
+        let down = CGEvent(keyboardEventSource: source, virtualKey: 0x08, keyDown: true),
+        let up = CGEvent(keyboardEventSource: source, virtualKey: 0x08, keyDown: false)
+    else {
+        return false
+    }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.postToPid(pid)
+    Thread.sleep(forTimeInterval: 0.005)
+    up.postToPid(pid)
+    return true
 }
 
 final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {

@@ -118,7 +118,15 @@ func (a *captureArea) CaptureRegion(
 }
 
 type pidSelectionReader struct {
-	system *darwin.System
+	system selectionSystem
+}
+
+type selectionSystem interface {
+	AccessibilityGranted() bool
+	RequestAccessibility() bool
+	FrontmostPID() int32
+	ReadSelection(ctx context.Context, pid int32) (string, error)
+	CopySelection(ctx context.Context, pid int32) (string, error)
 }
 
 func (r pidSelectionReader) FrontmostPID() int32 {
@@ -133,7 +141,11 @@ func (r pidSelectionReader) ReadSelection(ctx context.Context, target string) (s
 	if !r.system.AccessibilityGranted() && !r.system.RequestAccessibility() {
 		return "", domain.ErrPermissionDenied
 	}
-	return r.system.ReadSelection(ctx, int32(pid))
+	text, err := r.system.ReadSelection(ctx, int32(pid))
+	if !errors.Is(err, domain.ErrNoSelection) {
+		return text, err
+	}
+	return r.system.CopySelection(ctx, int32(pid))
 }
 
 type secureOCRRecognizer struct {

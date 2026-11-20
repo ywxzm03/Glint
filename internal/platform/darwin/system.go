@@ -70,6 +70,11 @@ func (s *System) ReadSelection(ctx context.Context, pid int32) (string, error) {
 	return text, mapError(err)
 }
 
+func (s *System) CopySelection(ctx context.Context, pid int32) (string, error) {
+	text, err := s.native.CopySelection(ctx, pid)
+	return text, mapError(err)
+}
+
 func (s *System) CaptureRegion(ctx context.Context, region domain.Region) (domain.Image, error) {
 	displayID, err := strconv.ParseUint(region.DisplayID, 10, 32)
 	if err != nil {

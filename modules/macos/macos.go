@@ -39,6 +39,7 @@ type MacOS interface {
 	//mygo:mainthread
 	FrontmostPID() int32
 	ReadSelection(ctx context.Context, pid int32) (string, error)
+	CopySelection(ctx context.Context, pid int32) (string, error)
 	CaptureRegion(ctx context.Context, region Region) (Image, error)
 	DetectLanguage(ctx context.Context, text string) (string, error)
 	ReadCredential(ctx context.Context, service string, account string) ([]byte, error)
