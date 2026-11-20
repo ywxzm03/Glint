@@ -62,8 +62,7 @@ func (c *translationController) OpenInput() {
 func (c *translationController) OpenSelection() {
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
-	c.model.ShowDemo = false
-	c.model.ResetTask()
+	c.model.PrepareExternalTranslation()
 	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
@@ -86,8 +85,7 @@ func (c *translationController) startScreenshot(action domain.Action) {
 		c.model.ClearOCRResult()
 		c.ui.hideOCRResult()
 	}
-	c.model.ShowDemo = false
-	c.model.ResetTask()
+	c.model.PrepareExternalTranslation()
 	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
 }

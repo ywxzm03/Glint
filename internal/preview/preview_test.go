@@ -419,6 +419,26 @@ func TestPrepareInputTranslationResetsStaleLayoutAndPreservesLanguages(t *testin
 	}
 }
 
+func TestPrepareSelectionTranslationClearsStaleDraftAndPreservesLanguages(t *testing.T) {
+	model := NewModel()
+	model.Draft = "上一次划词留下的旧文本"
+	model.languages = domain.LanguageChoice{Source: "en", Target: "ja"}
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef("previous"),
+		Action: domain.SelectionTranslate,
+		State:  "failed",
+	}, time.Unix(1, 0))
+
+	model.PrepareExternalTranslation()
+
+	if model.Draft != "" || model.Task != nil {
+		t.Fatalf("draft = %q, task = %+v; want a fresh selection translation", model.Draft, model.Task)
+	}
+	if languages := model.TranslationLanguages(); languages.Source != "en" || languages.Target != "ja" {
+		t.Fatalf("languages after selection reset = %+v, want the previous choices", languages)
+	}
+}
+
 func TestTranslationLanguageSwapWorksWithAutomaticSource(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)

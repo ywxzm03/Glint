@@ -154,6 +154,14 @@ func (m *Model) ShowTranslationDemo() {
 }
 
 func (m *Model) PrepareInputTranslation() {
+	m.prepareFreshTranslation()
+}
+
+func (m *Model) PrepareExternalTranslation() {
+	m.prepareFreshTranslation()
+}
+
+func (m *Model) prepareFreshTranslation() {
 	m.Draft = ""
 	m.ShowDemo = false
 	m.ResetTask()
