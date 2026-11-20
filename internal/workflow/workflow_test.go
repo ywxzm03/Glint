@@ -250,6 +250,36 @@ func TestCaptureFailurePreservesDeclaredRetryability(t *testing.T) {
 	}
 }
 
+func TestFailureFromErrorMapsCaptureSentinels(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want domain.Failure
+	}{
+		{
+			name: "capture failed",
+			err:  domain.ErrCaptureFailed,
+			want: domain.Failure{
+				Code: "capture_failed", Message: "没有取得完整截图", Retryable: true,
+			},
+		},
+		{
+			name: "ocr no text",
+			err:  domain.ErrOCRNoText,
+			want: domain.Failure{
+				Code: "ocr_no_text", Message: "截图中没有识别到文字", Retryable: false,
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := failureFromError(test.err); got != test.want {
+				t.Fatalf("failure = %+v, want %+v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestInputTranslationStopsWhenNoServiceIsConfigured(t *testing.T) {
 	done := make(chan domain.Event, 1)
 	coordinator := New(Config{

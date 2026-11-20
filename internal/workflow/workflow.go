@@ -699,6 +699,10 @@ func failureFromError(err error) domain.Failure {
 		return domain.Failure{Code: "selection_cancelled", Message: "已取消取词"}
 	case errors.Is(err, domain.ErrNoSelection):
 		return domain.Failure{Code: "no_selection", Message: "当前没有可读取的选区", Retryable: false}
+	case errors.Is(err, domain.ErrCaptureFailed):
+		return domain.Failure{Code: "capture_failed", Message: "没有取得完整截图", Retryable: true}
+	case errors.Is(err, domain.ErrOCRNoText):
+		return domain.Failure{Code: "ocr_no_text", Message: "截图中没有识别到文字", Retryable: false}
 	case errors.Is(err, context.DeadlineExceeded):
 		return domain.Failure{Code: "timeout", Message: "操作超时", Retryable: true}
 	case errors.Is(err, context.Canceled):
