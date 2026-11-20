@@ -58,6 +58,16 @@ const (
 	SectionAbout
 )
 
+type SettingsCommands struct {
+	SavePreferences  func(settings.Config) (settings.Config, error)
+	SaveService      func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error)
+	DeleteService    func(string) (settings.Config, error)
+	LoadSecrets      func(domain.ServiceInstance, int)
+	ValidateService  func(domain.ServiceInstance, domain.CredentialValues, int)
+	SetShortcutEvent func(bool)
+	CommitShortcut   func(time.Time)
+}
+
 type Model struct {
 	Section     Section
 	Draft       string
@@ -91,24 +101,21 @@ type Model struct {
 	ocrResultBlocks        []domain.OCRBlock
 
 	Config                   settings.Config
+	persistedConfig          settings.Config
 	ServiceDraft             *domain.ServiceInstance
 	ServiceOptions           domain.ServiceOptions
 	SecretValues             domain.CredentialValues
 	SecretVisible            map[domain.ProviderFieldKey]bool
 	SecretChanged            map[domain.ProviderFieldKey]bool
+	ServiceSecretsLoading    bool
 	SettingsNotice           string
 	ServiceValidating        bool
 	ServiceValidationMessage string
 	ServiceValidationOK      bool
-	OnSavePreferences        func(settings.Config) (settings.Config, error)
-	OnSaveService            func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error)
-	OnDeleteService          func(string) (settings.Config, error)
-	OnLoadServiceSecrets     func(domain.ServiceInstance) (domain.CredentialValues, error)
-	OnValidateService        func(domain.ServiceInstance, domain.CredentialValues, int)
-	OnShortcutCapture        func(bool)
-	OnShortcutCaptureReady   func(time.Time)
+	SettingsCommands         SettingsCommands
 
 	addingService          bool
+	serviceSecretsToken    int
 	serviceValidationToken int
 	serviceBaseline        domain.ServiceInstance
 	secretBaseline         domain.CredentialValues
@@ -126,15 +133,18 @@ type resultLayout struct {
 }
 
 func NewModel() *Model {
+	cfg := settings.DefaultConfig()
 	return &Model{
-		Section: SectionGeneral,
-		Dark:    true,
-		Config:  settings.DefaultConfig(),
+		Section:         SectionGeneral,
+		Dark:            true,
+		Config:          cfg,
+		persistedConfig: settings.CloneConfig(cfg),
 	}
 }
 
 func (m *Model) SetConfig(cfg settings.Config) {
 	m.Config = settings.CloneConfig(cfg)
+	m.persistedConfig = settings.CloneConfig(cfg)
 	m.Dark = cfg.Theme != "light"
 }
 

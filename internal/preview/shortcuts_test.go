@@ -9,8 +9,9 @@ import (
 
 func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	model := NewModel()
+	installPreferenceCommand(model)
 	var recording []bool
-	model.OnShortcutCapture = func(active bool) {
+	model.SettingsCommands.SetShortcutEvent = func(active bool) {
 		recording = append(recording, active)
 	}
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -87,7 +88,7 @@ func TestShortcutCaptureRejectsDuplicateCombination(t *testing.T) {
 func TestShortcutCaptureStopsWhenLeavingSettingsPage(t *testing.T) {
 	model := NewModel()
 	var recording []bool
-	model.OnShortcutCapture = func(active bool) {
+	model.SettingsCommands.SetShortcutEvent = func(active bool) {
 		recording = append(recording, active)
 	}
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)

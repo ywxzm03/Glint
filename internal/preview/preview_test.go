@@ -16,6 +16,46 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func installPreferenceCommand(model *Model) {
+	model.SettingsCommands.SavePreferences = func(cfg settings.Config) (settings.Config, error) {
+		return cfg, nil
+	}
+}
+
+func installServiceCommands(model *Model) {
+	model.SettingsCommands.SaveService = func(
+		service domain.ServiceInstance,
+		_ domain.CredentialValues,
+	) (settings.Config, error) {
+		cfg := settings.CloneConfig(model.Config)
+		for index := range cfg.Services {
+			if cfg.Services[index].ID == service.ID {
+				cfg.Services[index] = service
+				return cfg, nil
+			}
+		}
+		cfg.Services = append(cfg.Services, service)
+		return cfg, nil
+	}
+	model.SettingsCommands.DeleteService = func(id string) (settings.Config, error) {
+		cfg := settings.CloneConfig(model.Config)
+		services := make([]domain.ServiceInstance, 0, len(cfg.Services))
+		for _, service := range cfg.Services {
+			if service.ID != id {
+				services = append(services, service)
+			}
+		}
+		cfg.Services = services
+		if cfg.PreferredTranslationServiceID == id {
+			cfg.PreferredTranslationServiceID = ""
+		}
+		if cfg.OCRServiceID == id {
+			cfg.OCRServiceID = ""
+		}
+		return cfg, nil
+	}
+}
+
 func TestSettingsNavigation(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -176,6 +216,7 @@ func TestSettingsNavigationSelectionSlides(t *testing.T) {
 
 func TestThemeSelectionSlidesAndResizes(t *testing.T) {
 	model := NewModel()
+	installPreferenceCommand(model)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	tester.Frame()
 	selector, ok := tester.Find("theme-selector")
@@ -212,6 +253,26 @@ func TestThemeSelectionSlidesAndResizes(t *testing.T) {
 	}
 	if absFloat(settled.X-system.Bounds.X) > 0.5 || absFloat(settled.W-system.Bounds.W) > 0.5 {
 		t.Fatalf("theme selector settled at %+v, system option = %+v", settled, system.Bounds)
+	}
+}
+
+func TestFailedPreferenceSaveRestoresPersistedConfig(t *testing.T) {
+	model := NewModel()
+	model.SettingsCommands.SavePreferences = func(settings.Config) (settings.Config, error) {
+		return settings.Config{}, errors.New("保存失败")
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("跟随系统"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	if model.Config.Theme != "dark" || !model.Dark {
+		t.Fatalf("theme after failed save = %q, dark = %v", model.Config.Theme, model.Dark)
+	}
+	if model.SettingsNotice != "保存失败" {
+		t.Fatal("failed preference save should show its error")
 	}
 }
 
@@ -560,6 +621,7 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 
 func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	model := NewModel()
+	installServiceCommands(model)
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
 		{
@@ -609,7 +671,7 @@ func TestServiceListToggleFailureKeepsStateAndShowsNotice(t *testing.T) {
 		Options: domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
-	model.OnSaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
+	model.SettingsCommands.SaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
 		return settings.Config{}, errors.New("保存失败")
 	}
 	model.beginService(cfg.Services[0])
@@ -1003,6 +1065,7 @@ func TestTranslationPinToggles(t *testing.T) {
 
 func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 	model := NewModel()
+	installServiceCommands(model)
 	definition, ok := catalog.Definition("deepl")
 	if !ok {
 		t.Fatal("missing DeepL definition")
@@ -1026,14 +1089,14 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	if !ok {
 		t.Fatal("missing DeepL definition")
 	}
-	model.OnSaveService = func(service domain.ServiceInstance, _ domain.CredentialValues) (settings.Config, error) {
+	model.SettingsCommands.SaveService = func(service domain.ServiceInstance, _ domain.CredentialValues) (settings.Config, error) {
 		service.SecretRef = "services/deepl/live"
 		cfg := model.Config
 		cfg.Services = []domain.ServiceInstance{service}
 		return cfg, nil
 	}
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
-		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
+	model.SettingsCommands.LoadSecrets = func(_ domain.ServiceInstance, token int) {
+		model.FinishServiceSecrets(token, domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil)
 	}
 
 	model.beginNewService(definition)
@@ -1059,10 +1122,87 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	}
 }
 
+func TestServiceSecretLoadIgnoresStaleSelection(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Services = []domain.ServiceInstance{
+		{
+			ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+			SecretRef: "services/deepl/live",
+		},
+		{
+			ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true,
+			SecretRef: "services/zhipu/live",
+		},
+	}
+	model.SetConfig(cfg)
+	var firstToken int
+	var secondToken int
+	model.SettingsCommands.LoadSecrets = func(service domain.ServiceInstance, token int) {
+		if service.ID == "deepl" {
+			firstToken = token
+			return
+		}
+		secondToken = token
+	}
+
+	model.beginService(cfg.Services[0])
+	if !model.ServiceSecretsLoading {
+		t.Fatal("selecting a stored service should start an asynchronous secret load")
+	}
+	model.beginService(cfg.Services[1])
+	model.FinishServiceSecrets(
+		firstToken,
+		domain.CredentialValues{domain.FieldAPIKey: "deepl-secret"},
+		nil,
+	)
+	if got := model.SecretValues[domain.FieldAPIKey]; got != "" {
+		t.Fatalf("stale secret load populated the current draft with %q", got)
+	}
+	if !model.ServiceSecretsLoading {
+		t.Fatal("stale secret load should not finish the current request")
+	}
+
+	model.FinishServiceSecrets(
+		secondToken,
+		domain.CredentialValues{domain.FieldAPIKey: "zhipu-secret"},
+		nil,
+	)
+	if model.ServiceSecretsLoading {
+		t.Fatal("current secret load should finish")
+	}
+	if got := model.SecretValues[domain.FieldAPIKey]; got != "zhipu-secret" {
+		t.Fatalf("loaded secret = %q", got)
+	}
+}
+
+func TestServiceActionsWaitForSecretLoad(t *testing.T) {
+	model := NewModel()
+	service := domain.ServiceInstance{
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		SecretRef: "services/deepl/live",
+	}
+	model.Config.Services = []domain.ServiceInstance{service}
+	model.SettingsCommands.LoadSecrets = func(domain.ServiceInstance, int) {}
+	model.beginService(service)
+	model.Section = SectionServices
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	for _, label := range []string{"保存", "验证"} {
+		button, ok := tester.AccessByRole(ui.RoleButton, label)
+		if !ok || !button.Disabled {
+			t.Fatalf("%s should be disabled while secrets load", label)
+		}
+	}
+	if !tester.HasText("正在读取服务密钥…") {
+		t.Fatal("secret loading state should be visible")
+	}
+}
+
 func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
-		return nil, errors.New("credential missing")
+	model.SettingsCommands.LoadSecrets = func(_ domain.ServiceInstance, token int) {
+		model.FinishServiceSecrets(token, nil, errors.New("credential missing"))
 	}
 	model.beginService(domain.ServiceInstance{
 		ID:         "zhipu",
@@ -1083,8 +1223,8 @@ func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T
 
 func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
-		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
+	model.SettingsCommands.LoadSecrets = func(_ domain.ServiceInstance, token int) {
+		model.FinishServiceSecrets(token, domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil)
 	}
 	model.beginService(domain.ServiceInstance{
 		ID:         "deepl",
@@ -1172,8 +1312,9 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 
 func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
-		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
+	installServiceCommands(model)
+	model.SettingsCommands.LoadSecrets = func(_ domain.ServiceInstance, token int) {
+		model.FinishServiceSecrets(token, domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil)
 	}
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
@@ -1228,6 +1369,7 @@ func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 
 func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 	model := NewModel()
+	installServiceCommands(model)
 	model.Section = SectionServices
 	definition, _ := catalog.Definition("volcengine-ocr")
 	model.beginNewService(definition)
@@ -1260,6 +1402,7 @@ func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 
 func TestServiceEditorDropsUndefinedProviderOptions(t *testing.T) {
 	model := NewModel()
+	installServiceCommands(model)
 	model.Section = SectionServices
 	definition, ok := catalog.Definition("volcengine-ocr")
 	if !ok {
@@ -1285,7 +1428,7 @@ func TestServiceValidationButtonReportsSuccess(t *testing.T) {
 	var token int
 	var gotService domain.ServiceInstance
 	var gotSecrets domain.CredentialValues
-	model.OnValidateService = func(
+	model.SettingsCommands.ValidateService = func(
 		service domain.ServiceInstance,
 		secrets domain.CredentialValues,
 		startedToken int,
@@ -1328,14 +1471,14 @@ func TestServiceValidationSuccessDoesNotSaveDraft(t *testing.T) {
 	}
 	var token int
 	saveCount := 0
-	model.OnValidateService = func(
+	model.SettingsCommands.ValidateService = func(
 		_ domain.ServiceInstance,
 		_ domain.CredentialValues,
 		startedToken int,
 	) {
 		token = startedToken
 	}
-	model.OnSaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
+	model.SettingsCommands.SaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
 		saveCount++
 		return model.Config, nil
 	}
@@ -1388,6 +1531,7 @@ func TestServiceSelectionKeepsTheSplitLayoutVisible(t *testing.T) {
 
 func TestDeletingSelectedServiceClearsSelections(t *testing.T) {
 	model := NewModel()
+	installServiceCommands(model)
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
 		{

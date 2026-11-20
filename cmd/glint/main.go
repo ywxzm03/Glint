@@ -270,13 +270,15 @@ func (a *appWindow) ready() {
 	a.model.OnSubmit = a.submitInput
 	a.model.OnLayoutResize = a.startTranslationResizeAnimation
 	a.model.SetConfig(a.settingsManager.Current())
-	a.model.OnSavePreferences = a.settingsManager.SavePreferences
-	a.model.OnSaveService = a.settingsManager.SaveService
-	a.model.OnDeleteService = a.settingsManager.DeleteService
-	a.model.OnLoadServiceSecrets = a.loadServiceSecrets
-	a.model.OnValidateService = a.startServiceValidation
-	a.model.OnShortcutCapture = a.setShortcutCapture
-	a.model.OnShortcutCaptureReady = a.scheduleShortcutCommit
+	a.model.SettingsCommands = preview.SettingsCommands{
+		SavePreferences:  a.settingsManager.SavePreferences,
+		SaveService:      a.settingsManager.SaveService,
+		DeleteService:    a.settingsManager.DeleteService,
+		LoadSecrets:      a.startServiceSecrets,
+		ValidateService:  a.startServiceValidation,
+		SetShortcutEvent: a.setShortcutCapture,
+		CommitShortcut:   a.scheduleShortcutCommit,
+	}
 
 	a.settings = mygo.NewWindow(mygo.WindowOptions{
 		Title:                "Glint",
@@ -855,13 +857,22 @@ func (a *appWindow) handleSettingsChanged(previous, saved settings.Config) {
 	}
 }
 
-func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (domain.CredentialValues, error) {
-	if a.settingsManager == nil {
-		return nil, errors.New("系统凭据服务不可用")
+func (a *appWindow) startServiceSecrets(service domain.ServiceInstance, token int) {
+	finish := func(values domain.CredentialValues, err error) {
+		a.settings.Update(func() {
+			a.model.FinishServiceSecrets(token, values, err)
+		})
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return a.settingsManager.LoadServiceSecrets(ctx, service)
+	if a.settingsManager == nil {
+		finish(nil, errors.New("系统凭据服务不可用"))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		values, err := a.settingsManager.LoadServiceSecrets(ctx, service)
+		finish(values, err)
+	}()
 }
 
 func (a *appWindow) startServiceValidation(

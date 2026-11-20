@@ -30,8 +30,8 @@ func (m *Model) beginShortcutCapture(target shortcutTarget) {
 	m.shortcutCandidate = ""
 	m.shortcutReadyAt = time.Time{}
 	m.shortcutError = ""
-	if m.OnShortcutCapture != nil {
-		m.OnShortcutCapture(true)
+	if m.SettingsCommands.SetShortcutEvent != nil {
+		m.SettingsCommands.SetShortcutEvent(true)
 	}
 }
 
@@ -53,8 +53,8 @@ func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
 	m.shortcutCandidate = chord
 	m.shortcutError = ""
 	m.shortcutReadyAt = event.Time.Add(shortcutCaptureDelay)
-	if m.OnShortcutCaptureReady != nil {
-		m.OnShortcutCaptureReady(m.shortcutReadyAt)
+	if m.SettingsCommands.CommitShortcut != nil {
+		m.SettingsCommands.CommitShortcut(m.shortcutReadyAt)
 	}
 	return true
 }
@@ -80,17 +80,20 @@ func (m *Model) finishShortcutCaptureIfReady(now time.Time) {
 	case shortcutOCR:
 		cfg.Hotkeys.OCR = m.shortcutCandidate
 	}
-	if m.OnSavePreferences != nil {
-		saved, err := m.OnSavePreferences(cfg)
-		if err != nil {
-			m.shortcutCandidate = ""
-			m.shortcutReadyAt = time.Time{}
-			m.shortcutError = "无法保存快捷键"
-			return
-		}
-		cfg = saved
+	if m.SettingsCommands.SavePreferences == nil {
+		m.shortcutCandidate = ""
+		m.shortcutReadyAt = time.Time{}
+		m.shortcutError = "无法保存快捷键"
+		return
 	}
-	m.Config = cfg
+	saved, err := m.SettingsCommands.SavePreferences(cfg)
+	if err != nil {
+		m.shortcutCandidate = ""
+		m.shortcutReadyAt = time.Time{}
+		m.shortcutError = "无法保存快捷键"
+		return
+	}
+	m.SetConfig(saved)
 	m.endShortcutCapture()
 }
 
@@ -110,8 +113,8 @@ func (m *Model) endShortcutCapture() {
 	m.shortcutCandidate = ""
 	m.shortcutReadyAt = time.Time{}
 	m.shortcutError = ""
-	if m.OnShortcutCapture != nil {
-		m.OnShortcutCapture(false)
+	if m.SettingsCommands.SetShortcutEvent != nil {
+		m.SettingsCommands.SetShortcutEvent(false)
 	}
 }
 

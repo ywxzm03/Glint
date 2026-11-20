@@ -81,6 +81,7 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.SecretValues = domain.CredentialValues{}
 	m.SecretVisible = map[domain.ProviderFieldKey]bool{}
 	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
+	m.invalidateServiceSecrets()
 	m.invalidateServiceValidation()
 	for _, field := range definition.Fields {
 		if field.Secret {
@@ -89,13 +90,32 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.ServiceOptions[field.Key] = service.Options[field.Key]
 	}
 	m.SettingsNotice = ""
-	if service.SecretRef == "" || m.OnLoadServiceSecrets == nil {
+	if service.SecretRef == "" || m.SettingsCommands.LoadSecrets == nil {
 		return
 	}
-	values, err := m.OnLoadServiceSecrets(service)
+	token := m.nextServiceSecretsToken()
+	m.ServiceSecretsLoading = true
+	m.SettingsCommands.LoadSecrets(service, token)
+}
+
+func (m *Model) FinishServiceSecrets(
+	token int,
+	values domain.CredentialValues,
+	err error,
+) {
+	if token != m.serviceSecretsToken || m.ServiceDraft == nil {
+		return
+	}
+	m.ServiceSecretsLoading = false
 	if err != nil {
 		m.ServiceDraft.SecretRef = ""
 		m.SettingsNotice = "无法读取服务密钥，请重新输入"
+		return
+	}
+	definition, ok := catalog.Definition(m.ServiceDraft.ProviderID)
+	if !ok {
+		m.ServiceDraft.SecretRef = ""
+		m.SettingsNotice = "未知服务"
 		return
 	}
 	for _, field := range definition.Fields {
@@ -111,6 +131,16 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.SettingsNotice = "无法读取完整服务密钥，请重新输入"
 	}
 	m.secretBaseline = cloneCredentialValues(m.SecretValues)
+}
+
+func (m *Model) nextServiceSecretsToken() int {
+	m.serviceSecretsToken++
+	return m.serviceSecretsToken
+}
+
+func (m *Model) invalidateServiceSecrets() {
+	m.nextServiceSecretsToken()
+	m.ServiceSecretsLoading = false
 }
 
 func hasRequiredSecrets(definition domain.ProviderDefinition, values domain.CredentialValues) bool {
@@ -152,31 +182,19 @@ func (m *Model) persistService() error {
 	if m.ServiceDraft == nil {
 		return nil
 	}
+	if m.SettingsCommands.SaveService == nil {
+		return errors.New("服务保存不可用")
+	}
 	service, err := m.serviceFromEditor()
 	if err != nil {
 		return err
 	}
-	if m.OnSaveService != nil {
-		saved, err := m.OnSaveService(service, m.secretUpdates())
-		if err != nil {
-			return err
-		}
-		m.SetConfig(saved)
-		m.keepServiceEditorAfterSave(saved, service.ID)
-		return nil
+	saved, err := m.SettingsCommands.SaveService(service, m.secretUpdates())
+	if err != nil {
+		return err
 	}
-	replaced := false
-	for i := range m.Config.Services {
-		if m.Config.Services[i].ID == service.ID {
-			m.Config.Services[i] = service
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		m.Config.Services = append(m.Config.Services, service)
-	}
-	m.keepServiceEditorAfterSave(m.Config, service.ID)
+	m.SetConfig(saved)
+	m.keepServiceEditorAfterSave(saved, service.ID)
 	return nil
 }
 
@@ -190,37 +208,16 @@ func (m *Model) deleteService() {
 		m.ensureServiceSelection()
 		return
 	}
-	if m.OnDeleteService != nil {
-		saved, err := m.OnDeleteService(id)
-		if err != nil {
-			m.SettingsNotice = err.Error()
-			return
-		}
-		m.SetConfig(saved)
-		m.closeServiceEditor()
-		m.ensureServiceSelection()
+	if m.SettingsCommands.DeleteService == nil {
+		m.SettingsNotice = "服务删除不可用"
 		return
 	}
-	services := m.Config.Services[:0]
-	for _, service := range m.Config.Services {
-		if service.ID != id {
-			services = append(services, service)
-		}
+	saved, err := m.SettingsCommands.DeleteService(id)
+	if err != nil {
+		m.SettingsNotice = err.Error()
+		return
 	}
-	m.Config.Services = services
-	if m.Config.OCRServiceID == id {
-		m.Config.OCRServiceID = ""
-		for _, service := range services {
-			definition, ok := catalog.Definition(service.ProviderID)
-			if ok && definition.Category == "ocr" {
-				m.Config.OCRServiceID = service.ID
-				break
-			}
-		}
-	}
-	if m.Config.PreferredTranslationServiceID == id {
-		m.Config.PreferredTranslationServiceID = ""
-	}
+	m.SetConfig(saved)
 	m.closeServiceEditor()
 	m.ensureServiceSelection()
 }
@@ -238,15 +235,14 @@ func (m *Model) setServiceEnabled(id string, enabled bool) {
 	}
 	service := cloneService(m.Config.Services[index])
 	service.Enabled = enabled
-	saved := settings.CloneConfig(m.Config)
-	saved.Services[index] = service
-	if m.OnSaveService != nil {
-		next, err := m.OnSaveService(service, nil)
-		if err != nil {
-			m.SettingsNotice = err.Error()
-			return
-		}
-		saved = next
+	if m.SettingsCommands.SaveService == nil {
+		m.SettingsNotice = "服务保存不可用"
+		return
+	}
+	saved, err := m.SettingsCommands.SaveService(service, nil)
+	if err != nil {
+		m.SettingsNotice = err.Error()
+		return
 	}
 	m.SetConfig(saved)
 	if m.ServiceDraft != nil && m.ServiceDraft.ID == id {
@@ -267,6 +263,7 @@ func (m *Model) closeServiceEditor() {
 	m.SecretVisible = nil
 	m.SecretChanged = nil
 	m.secretBaseline = nil
+	m.invalidateServiceSecrets()
 	m.SettingsNotice = ""
 	m.invalidateServiceValidation()
 }
@@ -363,7 +360,7 @@ func cloneCredentialValues(source domain.CredentialValues) domain.CredentialValu
 }
 
 func (m *Model) beginServiceValidation() {
-	if m.ServiceDraft == nil {
+	if m.ServiceDraft == nil || m.ServiceSecretsLoading {
 		return
 	}
 	service, err := m.serviceFromEditor()
@@ -375,7 +372,7 @@ func (m *Model) beginServiceValidation() {
 	m.ServiceValidating = true
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false
-	if m.OnValidateService == nil {
+	if m.SettingsCommands.ValidateService == nil {
 		m.finishServiceValidationWithToken(token, errors.New("服务验证不可用"))
 		return
 	}
@@ -383,7 +380,7 @@ func (m *Model) beginServiceValidation() {
 	for key, value := range m.SecretValues {
 		secrets[key] = value
 	}
-	m.OnValidateService(service, secrets, token)
+	m.SettingsCommands.ValidateService(service, secrets, token)
 }
 
 func (m *Model) FinishServiceValidation(token int, err error) {
@@ -429,11 +426,14 @@ func serviceValidationError(err error) string {
 }
 
 func (m *Model) savePreferences() {
-	if m.OnSavePreferences == nil {
+	if m.SettingsCommands.SavePreferences == nil {
+		m.SetConfig(m.persistedConfig)
+		m.SettingsNotice = "设置保存不可用"
 		return
 	}
-	saved, err := m.OnSavePreferences(settings.CloneConfig(m.Config))
+	saved, err := m.SettingsCommands.SavePreferences(settings.CloneConfig(m.Config))
 	if err != nil {
+		m.SetConfig(m.persistedConfig)
 		m.SettingsNotice = err.Error()
 		return
 	}

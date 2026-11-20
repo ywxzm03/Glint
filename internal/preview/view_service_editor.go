@@ -69,6 +69,7 @@ func (m *Model) serviceEditorField(c *ui.Context, d design, field domain.Provide
 	case field.Secret:
 		value := m.SecretValues[field.Key]
 		if m.serviceTextInput(c, d, field.Key, field.Label, &value, true) {
+			m.invalidateServiceSecrets()
 			m.SecretValues[field.Key] = value
 			m.SecretChanged[field.Key] = true
 			m.invalidateServiceValidation()
@@ -182,6 +183,9 @@ func (m *Model) serviceFooter(c *ui.Context, d design) {
 		if m.SettingsNotice != "" {
 			serviceMessage(c, "service-save-notice", m.SettingsNotice, d.errorText)
 		}
+		if m.ServiceSecretsLoading {
+			serviceMessage(c, "service-secrets-loading", "正在读取服务密钥…", d.secondary)
+		}
 		if m.ServiceValidationMessage != "" {
 			ink := d.errorText
 			if m.ServiceValidationOK {
@@ -195,10 +199,10 @@ func (m *Model) serviceFooter(c *ui.Context, d design) {
 			if m.ServiceValidating {
 				label = "验证中…"
 			}
-			if serviceActionButton(c, d, "validate-service", label, false, m.ServiceValidating).Clicked() {
+			if serviceActionButton(c, d, "validate-service", label, false, m.ServiceValidating || m.ServiceSecretsLoading).Clicked() {
 				m.beginServiceValidation()
 			}
-			if serviceActionButton(c, d, "save-service", "保存", true, m.ServiceValidating || !m.serviceDirty()).Clicked() {
+			if serviceActionButton(c, d, "save-service", "保存", true, m.ServiceValidating || m.ServiceSecretsLoading || !m.serviceDirty()).Clicked() {
 				m.saveService()
 			}
 		})
