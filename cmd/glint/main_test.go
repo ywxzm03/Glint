@@ -23,6 +23,7 @@ func TestPackagedAppStartsAsAccessory(t *testing.T) {
 	}
 	var config struct {
 		MacOS struct {
+			MinimumSystemVersion string `json:"minimumSystemVersion"`
 			InfoPlist struct {
 				LSUIElement bool `json:"LSUIElement"`
 			} `json:"infoPlist"`
@@ -33,6 +34,9 @@ func TestPackagedAppStartsAsAccessory(t *testing.T) {
 	}
 	if !config.MacOS.InfoPlist.LSUIElement {
 		t.Fatal("packaged app must declare LSUIElement before launch")
+	}
+	if config.MacOS.MinimumSystemVersion != "13.0" {
+		t.Fatalf("minimum macOS = %q, want 13.0", config.MacOS.MinimumSystemVersion)
 	}
 }
 
