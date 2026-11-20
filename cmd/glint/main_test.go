@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,6 +18,26 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestPackagedAppStartsAsAccessory(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "mygo.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MacOS struct {
+			InfoPlist struct {
+				LSUIElement bool `json:"LSUIElement"`
+			} `json:"infoPlist"`
+		} `json:"macos"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if !config.MacOS.InfoPlist.LSUIElement {
+		t.Fatal("packaged app must declare LSUIElement before launch")
+	}
+}
 
 type recordingTranslator struct {
 	requests chan domain.TranslateRequest
