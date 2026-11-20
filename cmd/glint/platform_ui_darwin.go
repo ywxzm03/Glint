@@ -16,7 +16,3 @@ func applySettingsWindowChrome(options *mygo.WindowOptions) {
 func presentSelectionOverlay(window *mygo.Window) {
 	window.Show()
 }
-
-func settingsMenuAccelerator() string {
-	return "CmdOrCtrl+,"
-}

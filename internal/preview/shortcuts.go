@@ -1,7 +1,6 @@
 package preview
 
 import (
-	"runtime"
 	"strings"
 	"time"
 
@@ -46,7 +45,7 @@ func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
 		m.cancelShortcutCapture()
 		return true
 	}
-	chord, ok := shortcutAccelerator(event, runtime.GOOS)
+	chord, ok := shortcutAccelerator(event, shortcutPlatformLayout)
 	if !ok {
 		return true
 	}
@@ -137,7 +136,13 @@ func (m *Model) shortcutConflict(chord string) bool {
 	return false
 }
 
-func shortcutAccelerator(event ui.InputEvent, goos string) (string, bool) {
+type shortcutLayout struct {
+	primary       ui.Modifiers
+	secondary     ui.Modifiers
+	secondaryName string
+}
+
+func shortcutAccelerator(event ui.InputEvent, layout shortcutLayout) (string, bool) {
 	if event.Kind != ui.InputKeyDown {
 		return "", false
 	}
@@ -150,21 +155,11 @@ func shortcutAccelerator(event ui.InputEvent, goos string) (string, bool) {
 		return "", false
 	}
 	var parts []string
-	switch goos {
-	case "darwin":
-		if event.Mods&ui.Super != 0 {
-			parts = append(parts, "CmdOrCtrl")
-		}
-		if event.Mods&ui.Ctrl != 0 {
-			parts = append(parts, "Ctrl")
-		}
-	default:
-		if event.Mods&ui.Ctrl != 0 {
-			parts = append(parts, "CmdOrCtrl")
-		}
-		if event.Mods&ui.Super != 0 {
-			parts = append(parts, "Super")
-		}
+	if event.Mods&layout.primary != 0 {
+		parts = append(parts, "CmdOrCtrl")
+	}
+	if event.Mods&layout.secondary != 0 {
+		parts = append(parts, layout.secondaryName)
 	}
 	if event.Mods&ui.Alt != 0 {
 		parts = append(parts, "Alt")
@@ -243,15 +238,5 @@ func shortcutDisplay(chord string) string {
 	if chord == "" {
 		return "未设置"
 	}
-	if runtime.GOOS != "darwin" {
-		return chord
-	}
-	replacements := strings.NewReplacer(
-		"CmdOrCtrl+", "⌘",
-		"Ctrl+", "⌃",
-		"Alt+", "⌥",
-		"Shift+", "⇧",
-		"Super+", "✦",
-	)
-	return replacements.Replace(chord)
+	return displayPlatformShortcut(chord)
 }

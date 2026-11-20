@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -122,37 +123,61 @@ func TestShortcutControlUsesCompactWidth(t *testing.T) {
 }
 
 func TestShortcutAcceleratorUsesPortableNames(t *testing.T) {
+	darwin := shortcutLayout{primary: ui.Super, secondary: ui.Ctrl, secondaryName: "Ctrl"}
+	standard := shortcutLayout{primary: ui.Ctrl, secondary: ui.Super, secondaryName: "Super"}
 	tests := []struct {
-		name string
-		ev   ui.InputEvent
-		goos string
-		want string
+		name   string
+		ev     ui.InputEvent
+		layout shortcutLayout
+		want   string
 	}{
 		{
-			name: "command on mac",
-			ev:   ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super | ui.Shift, Key: ui.KeyK},
-			goos: "darwin",
-			want: "CmdOrCtrl+Shift+K",
+			name:   "command on mac",
+			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super | ui.Shift, Key: ui.KeyK},
+			layout: darwin,
+			want:   "CmdOrCtrl+Shift+K",
 		},
 		{
-			name: "control elsewhere",
-			ev:   ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl | ui.Alt, Key: ui.KeyEqual},
-			goos: "windows",
-			want: "CmdOrCtrl+Alt+=",
+			name:   "control on mac",
+			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl | ui.Super, Key: ui.KeyA},
+			layout: darwin,
+			want:   "CmdOrCtrl+Ctrl+A",
 		},
 		{
-			name: "physical key fallback",
-			ev:   ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Alt, Key: ui.KeyUnknown, PhysicalKey: ui.KeyP},
-			goos: "linux",
-			want: "Alt+P",
+			name:   "control elsewhere",
+			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl | ui.Alt, Key: ui.KeyEqual},
+			layout: standard,
+			want:   "CmdOrCtrl+Alt+=",
+		},
+		{
+			name:   "super elsewhere",
+			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super | ui.Shift, Key: ui.KeyK},
+			layout: standard,
+			want:   "Super+Shift+K",
+		},
+		{
+			name:   "physical key fallback",
+			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Alt, Key: ui.KeyUnknown, PhysicalKey: ui.KeyP},
+			layout: standard,
+			want:   "Alt+P",
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, ok := shortcutAccelerator(test.ev, test.goos)
+			got, ok := shortcutAccelerator(test.ev, test.layout)
 			if !ok || got != test.want {
 				t.Fatalf("shortcutAccelerator() = %q, %t; want %q", got, ok, test.want)
 			}
 		})
+	}
+}
+
+func TestShortcutDisplayUsesCurrentPlatformFormatter(t *testing.T) {
+	want := "CmdOrCtrl+Shift+K"
+	if runtime.GOOS == "darwin" {
+		want = "⌘⇧K"
+	}
+	if got := shortcutDisplay("CmdOrCtrl+Shift+K"); got != want {
+		t.Fatalf("shortcutDisplay() = %q, want %q", got, want)
 	}
 }

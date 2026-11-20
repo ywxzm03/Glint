@@ -19,6 +19,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const settingsMenuShortcut = "CmdOrCtrl+,"
+
 type translationActions interface {
 	OpenInput()
 	OpenSelection()
@@ -205,7 +207,7 @@ func (h *windowHost) installMenu() {
 	h.menuOCR = items.ocr
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Glint", Submenu: []*mygo.MenuItem{
-			{Label: "设置…", Accelerator: settingsMenuAccelerator(), Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			{Label: "设置…", Accelerator: settingsMenuShortcut, Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
 			items.input,
 			items.selection,
 			items.screenshot,
