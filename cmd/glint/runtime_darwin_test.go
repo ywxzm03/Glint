@@ -172,6 +172,37 @@ func TestValidateServiceConnectionChecksOCRProvider(t *testing.T) {
 	}
 }
 
+func TestMyGoOutputRetainsNotificationWhenClipboardCopyFails(t *testing.T) {
+	output := newMyGoOutput()
+	clipboardErr := errors.New("clipboard unavailable")
+	output.writeClipboard = func(string) error {
+		return clipboardErr
+	}
+	output.pending["ocr"] = "recognized text"
+
+	if err := output.copyPending("ocr"); !errors.Is(err, clipboardErr) {
+		t.Fatalf("copy error = %v, want %v", err, clipboardErr)
+	}
+	if got, ok := output.pending["ocr"]; !ok || got != "recognized text" {
+		t.Fatalf("pending text = %q, present = %t", got, ok)
+	}
+
+	var copied string
+	output.writeClipboard = func(text string) error {
+		copied = text
+		return nil
+	}
+	if err := output.copyPending("ocr"); err != nil {
+		t.Fatal(err)
+	}
+	if copied != "recognized text" {
+		t.Fatalf("copied text = %q", copied)
+	}
+	if _, ok := output.pending["ocr"]; ok {
+		t.Fatal("pending text was not removed after a successful copy")
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {

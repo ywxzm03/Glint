@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -285,20 +286,24 @@ func (d languageDetector) DetectLanguage(ctx context.Context, text string) (stri
 }
 
 type myGoOutput struct {
-	mu      sync.Mutex
-	pending map[string]string
-	notes   map[string]*mygo.Notification
+	mu             sync.Mutex
+	pending        map[string]string
+	notes          map[string]*mygo.Notification
+	writeClipboard func(string) error
 }
 
 func newMyGoOutput() *myGoOutput {
 	return &myGoOutput{
 		pending: map[string]string{},
 		notes:   map[string]*mygo.Notification{},
+		writeClipboard: func(text string) error {
+			return mygo.Clipboard.Write(transfer.TextData(text))
+		},
 	}
 }
 
 func (o *myGoOutput) WriteClipboard(text string) error {
-	return mygo.Clipboard.Write(transfer.TextData(text))
+	return o.writeClipboard(text)
 }
 
 func (o *myGoOutput) NotifyResult(ctx context.Context, id string, text string) error {
@@ -308,15 +313,8 @@ func (o *myGoOutput) NotifyResult(ctx context.Context, id string, text string) e
 		Body:  "截图 OCR 已完成，点按复制识别结果",
 	})
 	note.OnClick(func() {
-		o.mu.Lock()
-		text, ok := o.pending[id]
-		if ok {
-			delete(o.pending, id)
-			delete(o.notes, id)
-		}
-		o.mu.Unlock()
-		if ok {
-			_ = o.WriteClipboard(text)
+		if err := o.copyPending(id); err != nil {
+			log.Printf("copy OCR notification result: %v", err)
 		}
 	})
 	o.mu.Lock()
@@ -330,6 +328,21 @@ func (o *myGoOutput) NotifyResult(ctx context.Context, id string, text string) e
 		o.mu.Unlock()
 		return err
 	}
+	return nil
+}
+
+func (o *myGoOutput) copyPending(id string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	text, ok := o.pending[id]
+	if !ok {
+		return nil
+	}
+	if err := o.writeClipboard(text); err != nil {
+		return fmt.Errorf("copy pending result %s: %w", id, err)
+	}
+	delete(o.pending, id)
+	delete(o.notes, id)
 	return nil
 }
 
