@@ -3,7 +3,7 @@ package httpclient
 import (
 	"net/http"
 
-	"glint/internal/providers"
+	"glint/internal/domain"
 )
 
 func NoRedirect(base *http.Client) *http.Client {
@@ -21,20 +21,20 @@ func NoRedirect(base *http.Client) *http.Client {
 func StatusError(resp *http.Response) error {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return providers.NewError("auth_failed", "服务鉴权失败", false)
+		return domain.NewFailureError("auth_failed", "服务鉴权失败", false)
 	case http.StatusTooManyRequests:
-		return providers.NewError("rate_limited", "服务请求过于频繁", true)
+		return domain.NewFailureError("rate_limited", "服务请求过于频繁", true)
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		return providers.NewError("timeout", "服务响应超时", true)
+		return domain.NewFailureError("timeout", "服务响应超时", true)
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return providers.NewError("provider_redirected", "服务尝试跳转到其他地址", false)
+		return domain.NewFailureError("provider_redirected", "服务尝试跳转到其他地址", false)
 	}
 	if resp.StatusCode >= 500 {
-		return providers.NewError("service_unavailable", "服务暂时不可用", true)
+		return domain.NewFailureError("service_unavailable", "服务暂时不可用", true)
 	}
 	if resp.StatusCode >= 400 {
-		return providers.NewError("request_rejected", "服务拒绝了请求", false)
+		return domain.NewFailureError("request_rejected", "服务拒绝了请求", false)
 	}
 	return nil
 }

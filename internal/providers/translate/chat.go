@@ -17,8 +17,6 @@ import (
 	"glint/internal/providers/httpclient"
 )
 
-type Error = providers.Error
-
 type EmitFunc func(string)
 
 const defaultChatEndpoint = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
@@ -138,7 +136,7 @@ func (a *ChatAdapter) Translate(
 
 	var decoded chatResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return domain.Translation{}, providers.NewError("invalid_response", "服务返回了无法解析的结果", true)
+		return domain.Translation{}, domain.NewFailureError("invalid_response", "服务返回了无法解析的结果", true)
 	}
 	text, err := chatText(decoded)
 	if err != nil {
@@ -167,10 +165,10 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 		}
 		var response chatResponse
 		if err := json.Unmarshal(payload, &response); err != nil {
-			return providers.NewError("invalid_stream", "服务返回了无法解析的流式结果", true)
+			return domain.NewFailureError("invalid_stream", "服务返回了无法解析的流式结果", true)
 		}
 		if response.Error != nil {
-			return providers.NewError("provider_error", "翻译服务返回了错误", false)
+			return domain.NewFailureError("provider_error", "翻译服务返回了错误", false)
 		}
 		for _, choice := range response.Choices {
 			if choice.Index != 0 {
@@ -187,11 +185,11 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 				case "stop":
 					finished = true
 				case "length":
-					return providers.NewError("length_limited", "译文超过模型输出上限", false)
+					return domain.NewFailureError("length_limited", "译文超过模型输出上限", false)
 				case "content_filter":
-					return providers.NewError("content_filtered", "译文被服务过滤", false)
+					return domain.NewFailureError("content_filtered", "译文被服务过滤", false)
 				default:
-					return providers.NewError("provider_incomplete", "翻译服务未正常完成", true)
+					return domain.NewFailureError("provider_incomplete", "翻译服务未正常完成", true)
 				}
 			}
 		}
@@ -221,37 +219,37 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return "", err
 		}
-		return "", providers.NewError("stream_failed", "读取翻译结果时连接中断", true)
+		return "", domain.NewFailureError("stream_failed", "读取翻译结果时连接中断", true)
 	}
 	if err := flush(); err != nil {
 		return "", err
 	}
 	if !finished {
-		return "", providers.NewError("stream_truncated", "翻译结果没有完整结束", true)
+		return "", domain.NewFailureError("stream_truncated", "翻译结果没有完整结束", true)
 	}
 	if text.Len() == 0 {
-		return "", providers.NewError("empty_response", "翻译服务返回了 empty 结果", true)
+		return "", domain.NewFailureError("empty_response", "翻译服务返回了 empty 结果", true)
 	}
 	return text.String(), nil
 }
 
 func chatText(response chatResponse) (string, error) {
 	if response.Error != nil {
-		return "", providers.NewError("provider_error", "翻译服务返回了错误", false)
+		return "", domain.NewFailureError("provider_error", "翻译服务返回了错误", false)
 	}
 	for _, choice := range response.Choices {
 		if choice.Index != 0 || choice.Message == nil {
 			continue
 		}
 		if choice.FinishReason == nil || *choice.FinishReason != "stop" {
-			return "", providers.NewError("provider_incomplete", "翻译服务未正常完成", true)
+			return "", domain.NewFailureError("provider_incomplete", "翻译服务未正常完成", true)
 		}
 		if strings.TrimSpace(choice.Message.Content) == "" {
-			return "", providers.NewError("empty_response", "翻译服务返回了 empty 结果", true)
+			return "", domain.NewFailureError("empty_response", "翻译服务返回了 empty 结果", true)
 		}
 		return choice.Message.Content, nil
 	}
-	return "", providers.NewError("invalid_response", "翻译服务没有返回有效结果", true)
+	return "", domain.NewFailureError("invalid_response", "翻译服务没有返回有效结果", true)
 }
 
 func translationPrompt(source, target, custom string) string {
@@ -270,7 +268,7 @@ func mapTransportError(err error) error {
 		return err
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return providers.NewError("timeout", "翻译服务响应超时", true)
+		return domain.NewFailureError("timeout", "翻译服务响应超时", true)
 	}
-	return providers.NewError("network_failed", "无法连接翻译服务", true)
+	return domain.NewFailureError("network_failed", "无法连接翻译服务", true)
 }

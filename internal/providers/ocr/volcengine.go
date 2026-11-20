@@ -34,8 +34,6 @@ const (
 	volcengineMaxImageEdge = 2048
 )
 
-type Error = providers.Error
-
 type Adapter interface {
 	Recognize(
 		ctx context.Context,
@@ -90,7 +88,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 	}
 	body := []byte(form.Encode())
 	if len(body) > 8*1024*1024 {
-		return domain.OCRResult{}, providers.NewError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
+		return domain.OCRResult{}, domain.NewFailureError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
 	}
 
 	apiURL, err := url.Parse(a.endpoint)
@@ -114,7 +112,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return domain.OCRResult{}, err
 		}
-		return domain.OCRResult{}, providers.NewError("network_failed", "无法连接火山 OCR", true)
+		return domain.OCRResult{}, domain.NewFailureError("network_failed", "无法连接火山 OCR", true)
 	}
 	defer resp.Body.Close()
 	if err := httpclient.StatusError(resp); err != nil {
@@ -123,31 +121,31 @@ func (a *VolcengineOCRAdapter) Recognize(
 
 	var decoded volcengineResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return domain.OCRResult{}, providers.NewError("invalid_response", "火山 OCR 返回了无法解析的结果", true)
+		return domain.OCRResult{}, domain.NewFailureError("invalid_response", "火山 OCR 返回了无法解析的结果", true)
 	}
 	if decoded.Code != 10000 || decoded.Status != 10000 {
 		code := "provider_error"
 		if decoded.Code == 50205 {
 			code = "image_too_large"
 		}
-		return domain.OCRResult{}, providers.NewError(code, "火山 OCR 识别失败", false)
+		return domain.OCRResult{}, domain.NewFailureError(code, "火山 OCR 识别失败", false)
 	}
 	return decoded.Data.result(preparedImage.Width, preparedImage.Height), nil
 }
 
 func prepareVolcengineImage(source domain.Image) (domain.Image, error) {
 	if source.Width <= 0 || source.Height <= 0 {
-		return domain.Image{}, providers.NewError("invalid_image", "截图尺寸无效", false)
+		return domain.Image{}, domain.NewFailureError("invalid_image", "截图尺寸无效", false)
 	}
 	if source.Width > volcengineMaxImageEdge || source.Height > volcengineMaxImageEdge {
-		return domain.Image{}, providers.NewError("image_too_large", "火山 OCR 要求图片边长不超过 2048 像素", false)
+		return domain.Image{}, domain.NewFailureError("image_too_large", "火山 OCR 要求图片边长不超过 2048 像素", false)
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(source.PNG))
 	if err != nil {
-		return domain.Image{}, providers.NewError("invalid_image", "截图数据损坏", false)
+		return domain.Image{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
 	}
 	if config.Width != source.Width || config.Height != source.Height {
-		return domain.Image{}, providers.NewError("invalid_image", "截图尺寸与实际像素不一致", false)
+		return domain.Image{}, domain.NewFailureError("invalid_image", "截图尺寸与实际像素不一致", false)
 	}
 	if source.Width >= volcengineMinImageEdge && source.Height >= volcengineMinImageEdge {
 		return source, nil
@@ -155,7 +153,7 @@ func prepareVolcengineImage(source domain.Image) (domain.Image, error) {
 
 	decoded, err := png.Decode(bytes.NewReader(source.PNG))
 	if err != nil {
-		return domain.Image{}, providers.NewError("invalid_image", "截图数据损坏", false)
+		return domain.Image{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
 	}
 	scaleW := float64(volcengineMinImageEdge) / float64(source.Width)
 	scaleH := float64(volcengineMinImageEdge) / float64(source.Height)

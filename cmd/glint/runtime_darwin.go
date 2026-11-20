@@ -20,7 +20,6 @@ import (
 	"glint/internal/desktop"
 	"glint/internal/domain"
 	"glint/internal/platform/darwin"
-	"glint/internal/providers"
 	"glint/internal/providers/catalog"
 	"glint/internal/providers/ocr"
 	"glint/internal/providers/translate"
@@ -232,11 +231,11 @@ func loadCredentials(
 	ref string,
 ) (domain.CredentialValues, error) {
 	if ref == "" {
-		return nil, providers.NewError("credential_unavailable", "服务密钥需要重新输入", false)
+		return nil, domain.NewFailureError("credential_unavailable", "服务密钥需要重新输入", false)
 	}
 	values, err := system.ReadCredential(ctx, ref)
 	if err != nil {
-		return nil, providers.NewError("credential_unavailable", "服务密钥需要重新输入", false)
+		return nil, domain.NewFailureError("credential_unavailable", "服务密钥需要重新输入", false)
 	}
 	return values, nil
 }

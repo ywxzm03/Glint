@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"glint/internal/domain"
-	"glint/internal/providers"
 )
 
 func TestInputTranslationAggregatesResults(t *testing.T) {
@@ -15,7 +14,7 @@ func TestInputTranslationAggregatesResults(t *testing.T) {
 	translator := &fakeTranslator{
 		results: map[string]result{
 			"one": {translation: domain.Translation{Text: "你好", Target: "zh-Hans", Format: "plain"}},
-			"two": {err: providers.NewError("auth_failed", "鉴权失败", false)},
+			"two": {err: domain.NewFailureError("auth_failed", "鉴权失败", false)},
 		},
 	}
 	coordinator := New(Config{
@@ -194,6 +193,60 @@ func TestScreenshotTranslateStopsWhenTranslationIsUnavailable(t *testing.T) {
 	}
 	if capture.calls != 0 {
 		t.Fatalf("capture calls = %d", capture.calls)
+	}
+}
+
+func TestCaptureFailurePreservesDeclaredRetryability(t *testing.T) {
+	tests := []struct {
+		name    string
+		failure domain.Failure
+	}{
+		{
+			name: "invalid selection",
+			failure: domain.Failure{
+				Code: "invalid_region", Message: "没有选中有效区域", Retryable: false,
+			},
+		},
+		{
+			name: "capture interrupted",
+			failure: domain.Failure{
+				Code: "capture_failed", Message: "没有取得完整截图", Retryable: true,
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			done := make(chan domain.Event, 1)
+			coordinator := New(Config{
+				Options: func() QueryOptions {
+					return QueryOptions{
+						OCRService: &domain.ServiceInstance{
+							ID: "ocr", ProviderID: domain.ProviderVolcengineOCR, Enabled: true,
+						},
+					}
+				},
+				Capture: &fakeCapture{
+					err: domain.NewFailureError(
+						test.failure.Code,
+						test.failure.Message,
+						test.failure.Retryable,
+					),
+				},
+				Emit: func(event domain.Event) {
+					if event.Kind == "task_done" {
+						done <- event
+					}
+				},
+			})
+			t.Cleanup(coordinator.Close)
+
+			coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.ScreenshotOCR}})
+
+			task := waitTask(t, done).Task
+			if task == nil || task.Error == nil || *task.Error != test.failure {
+				t.Fatalf("failure = %+v, want %+v", task, test.failure)
+			}
+		})
 	}
 }
 

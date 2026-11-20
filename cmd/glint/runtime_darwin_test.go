@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"glint/internal/domain"
-	"glint/internal/providers"
 	"glint/internal/providers/translate"
 )
 
@@ -50,8 +49,8 @@ func TestTranslationAdapterSupportsInitialProviders(t *testing.T) {
 
 func TestLoadCredentialsRejectsMissingReferenceBeforeNetworkUse(t *testing.T) {
 	_, err := loadCredentials(context.Background(), nil, "")
-	var providerErr *providers.Error
-	if !errors.As(err, &providerErr) || providerErr.Failure.Code != "credential_unavailable" {
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "credential_unavailable" {
 		t.Fatalf("error = %v, want credential_unavailable", err)
 	}
 }

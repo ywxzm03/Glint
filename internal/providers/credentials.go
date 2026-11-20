@@ -13,7 +13,7 @@ func Credential(
 ) (string, error) {
 	value := strings.TrimSpace(credentials[key])
 	if value == "" {
-		return "", NewError("credential_unavailable", label+" 需要重新输入", false)
+		return "", domain.NewFailureError("credential_unavailable", label+" 需要重新输入", false)
 	}
 	return value, nil
 }

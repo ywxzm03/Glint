@@ -80,8 +80,8 @@ func TestPipelineRejectsBlankOCR(t *testing.T) {
 		domain.ServiceInstance{ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
 		nil,
 	)
-	var pipelineErr *Error
-	if !errors.As(err, &pipelineErr) || pipelineErr.Code != "ocr_no_text" {
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "ocr_no_text" {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -136,16 +136,6 @@ func TestPipelineDropsCapturedImageWhenCanceledBeforeOCR(t *testing.T) {
 	}
 	if recognizer.calls != 0 {
 		t.Fatalf("recognizer calls = %d, want 0", recognizer.calls)
-	}
-}
-
-func TestFormatText(t *testing.T) {
-	input := "\r\n first line \r\n\r\n第二行\rthird line\r\n\r\n"
-	if got := FormatText(input, true); got != "first line \n\n第二行\nthird line" {
-		t.Fatalf("keep paragraphs = %q", got)
-	}
-	if got := FormatText(input, false); got != "first line \n第二行\nthird line" {
-		t.Fatalf("collapse paragraphs = %q", got)
 	}
 }
 

@@ -2,30 +2,16 @@ package capture
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"glint/internal/domain"
 )
 
-var ErrUnsupportedProvider = errors.New("unsupported OCR provider")
-
-type Error struct {
-	Code    string
-	Message string
-	Err     error
-}
-
-func (e *Error) Error() string {
-	if e.Err == nil {
-		return e.Code
-	}
-	return e.Code + ": " + e.Err.Error()
-}
-
-func (e *Error) Unwrap() error {
-	return e.Err
-}
+var ErrUnsupportedProvider = domain.NewFailureError(
+	"provider_unavailable",
+	"不支持该 OCR 服务",
+	false,
+)
 
 type AreaSource interface {
 	SelectRegion(ctx context.Context) (domain.Region, error)
@@ -52,7 +38,11 @@ func (p *Pipeline) Run(
 		return domain.OCRResult{}, err
 	}
 	if !service.Enabled {
-		return domain.OCRResult{}, &Error{Code: "ocr_unavailable", Message: "选中的 OCR 服务未启用"}
+		return domain.OCRResult{}, domain.NewFailureError(
+			"ocr_unavailable",
+			"选中的 OCR 服务未启用",
+			false,
+		)
 	}
 	recognizer, err := p.Recognizer(service.ProviderID)
 	if err != nil {
@@ -69,7 +59,11 @@ func (p *Pipeline) Run(
 		return domain.OCRResult{}, err
 	}
 	if region.Width <= 0 || region.Height <= 0 {
-		return domain.OCRResult{}, &Error{Code: "invalid_region", Message: "没有选中有效区域"}
+		return domain.OCRResult{}, domain.NewFailureError(
+			"invalid_region",
+			"没有选中有效区域",
+			false,
+		)
 	}
 	image, err := p.Area.CaptureRegion(ctx, region)
 	if err != nil {
@@ -79,7 +73,11 @@ func (p *Pipeline) Run(
 		return domain.OCRResult{}, err
 	}
 	if image.Width <= 0 || image.Height <= 0 || len(image.PNG) == 0 {
-		return domain.OCRResult{}, &Error{Code: "capture_failed", Message: "没有取得完整截图"}
+		return domain.OCRResult{}, domain.NewFailureError(
+			"capture_failed",
+			"没有取得完整截图",
+			true,
+		)
 	}
 	if err := ctx.Err(); err != nil {
 		return domain.OCRResult{}, err
@@ -99,29 +97,12 @@ func (p *Pipeline) Run(
 		return domain.OCRResult{}, err
 	}
 	if strings.TrimSpace(result.Text) == "" {
-		return domain.OCRResult{}, &Error{Code: "ocr_no_text", Message: "截图中没有识别到文字"}
+		return domain.OCRResult{}, domain.NewFailureError(
+			"ocr_no_text",
+			"截图中没有识别到文字",
+			false,
+		)
 	}
 	result.Image = image
 	return result, nil
-}
-
-func FormatText(text string, keepParagraphs bool) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	if keepParagraphs {
-		return text
-	}
-	lines := strings.Split(text, "\n")
-	kept := lines[:0]
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, "\n")
 }

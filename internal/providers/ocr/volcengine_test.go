@@ -160,8 +160,8 @@ func TestVolcengineOCRRejectsOversizeBeforeRequest(t *testing.T) {
 		ocrService(""),
 		ocrCredentials(),
 	)
-	var providerErr *Error
-	if !errors.As(err, &providerErr) || providerErr.Failure.Code != "image_too_large" {
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "image_too_large" {
 		t.Fatalf("error = %v", err)
 	}
 	if called {

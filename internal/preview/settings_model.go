@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"glint/internal/domain"
-	"glint/internal/providers"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 )
@@ -426,10 +425,10 @@ func (m *Model) invalidateServiceValidation() {
 }
 
 func serviceValidationError(err error) string {
-	var providerErr *providers.Error
+	var failureErr *domain.FailureError
 	switch {
-	case errors.As(err, &providerErr):
-		return providerErr.Failure.Message
+	case errors.As(err, &failureErr):
+		return failureErr.Failure.Message
 	case errors.Is(err, context.DeadlineExceeded):
 		return "验证超时"
 	default:

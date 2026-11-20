@@ -79,10 +79,10 @@ func (a *DeepLAdapter) Translate(
 		} `json:"translations"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return domain.Translation{}, providers.NewError("invalid_response", "DeepL 返回了无法解析的结果", true)
+		return domain.Translation{}, domain.NewFailureError("invalid_response", "DeepL 返回了无法解析的结果", true)
 	}
 	if len(decoded.Translations) == 0 || strings.TrimSpace(decoded.Translations[0].Text) == "" {
-		return domain.Translation{}, providers.NewError("empty_response", "DeepL 没有返回译文", true)
+		return domain.Translation{}, domain.NewFailureError("empty_response", "DeepL 没有返回译文", true)
 	}
 	translation := decoded.Translations[0]
 	if translation.DetectedSourceLanguage == "" {

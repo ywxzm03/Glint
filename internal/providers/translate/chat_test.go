@@ -92,8 +92,8 @@ func TestChatAdapterJSONRequiresFinishReason(t *testing.T) {
 				chatCredentials(),
 				nil,
 			)
-			var providerErr *Error
-			if !errors.As(err, &providerErr) || providerErr.Failure.Code != "provider_incomplete" {
+			var failureErr *domain.FailureError
+			if !errors.As(err, &failureErr) || failureErr.Failure.Code != "provider_incomplete" {
 				t.Fatalf("error = %v", err)
 			}
 			if result.Text != "" {
@@ -181,8 +181,8 @@ func TestChatAdapterRejectsTruncatedStream(t *testing.T) {
 		chatCredentials(),
 		nil,
 	)
-	var providerErr *Error
-	if !errors.As(err, &providerErr) || providerErr.Failure.Code != "stream_truncated" {
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "stream_truncated" {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -220,8 +220,8 @@ func TestChatAdapterRejectsRedirect(t *testing.T) {
 		chatCredentials(),
 		nil,
 	)
-	var providerErr *Error
-	if !errors.As(err, &providerErr) || providerErr.Failure.Code != "provider_redirected" {
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "provider_redirected" {
 		t.Fatalf("error = %v", err)
 	}
 }

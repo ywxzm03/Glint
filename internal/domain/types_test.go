@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestTaskRefStartsAtRevisionOne(t *testing.T) {
 	ref := NewTaskRef("query-1")
@@ -10,10 +13,15 @@ func TestTaskRefStartsAtRevisionOne(t *testing.T) {
 	}
 }
 
-func TestFailureDoesNotExposeUnknownDetails(t *testing.T) {
-	err := Failure{Code: "permission_denied", Message: "需要辅助功能权限", Retryable: false}
-
-	if err.Code == "" || err.Message == "" || err.Retryable {
-		t.Fatalf("failure = %+v", err)
+func TestFailureErrorPreservesFailure(t *testing.T) {
+	err := NewFailureError("permission_denied", "需要辅助功能权限", false)
+	var failureErr *FailureError
+	if !errors.As(err, &failureErr) {
+		t.Fatalf("error type = %T", err)
+	}
+	if failureErr.Failure.Code != "permission_denied" ||
+		failureErr.Failure.Message != "需要辅助功能权限" ||
+		failureErr.Failure.Retryable {
+		t.Fatalf("failure = %+v", failureErr.Failure)
 	}
 }

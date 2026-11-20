@@ -10,9 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"glint/internal/capture"
 	"glint/internal/domain"
-	"glint/internal/providers"
+	"glint/internal/textutil"
 )
 
 const translationConcurrency = 4
@@ -197,7 +196,7 @@ func (c *Coordinator) prepare(t *task, command BeginCommand) {
 }
 
 func (c *Coordinator) prepareText(t *task, text string) {
-	text = capture.FormatText(text, t.options.KeepTranslationParagraphs)
+	text = textutil.FormatText(text, t.options.KeepTranslationParagraphs)
 	if text == "" {
 		c.failTask(t, "empty_input", "请输入需要翻译的文字", false)
 		return
@@ -223,7 +222,7 @@ func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
 		c.failTaskFromError(t, err)
 		return
 	}
-	text := capture.FormatText(result.Text, t.options.KeepOCRParagraphs)
+	text := textutil.FormatText(result.Text, t.options.KeepOCRParagraphs)
 	if text == "" {
 		c.failTask(t, "ocr_no_text", "截图中没有识别到文字", false)
 		return
@@ -232,7 +231,7 @@ func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
 		c.finishOCR(t, result, text)
 		return
 	}
-	text = capture.FormatText(text, t.options.KeepTranslationParagraphs)
+	text = textutil.FormatText(text, t.options.KeepTranslationParagraphs)
 	c.translate(t, text)
 }
 
@@ -299,7 +298,11 @@ func (c *Coordinator) chooseLanguages(t *task, text string) (string, string, err
 		source = normalizeLanguage(detected)
 	}
 	if source == "" || source == "auto" || source == "und" {
-		return "", "", providers.NewError("language_unknown", "无法确定原文语言，请手动选择", false)
+		return "", "", domain.NewFailureError(
+			"language_unknown",
+			"无法确定原文语言，请手动选择",
+			false,
+		)
 	}
 	if target == "" {
 		target = normalizeLanguage(t.options.DefaultTarget)
@@ -632,13 +635,9 @@ func (c *Coordinator) emit(event domain.Event) {
 }
 
 func failureFromError(err error) domain.Failure {
-	var providerErr *providers.Error
-	if errors.As(err, &providerErr) {
-		return providerErr.Failure
-	}
-	var captureErr *capture.Error
-	if errors.As(err, &captureErr) {
-		return domain.Failure{Code: captureErr.Code, Message: captureErr.Message, Retryable: true}
+	var failureErr *domain.FailureError
+	if errors.As(err, &failureErr) {
+		return failureErr.Failure
 	}
 	switch {
 	case errors.Is(err, domain.ErrPermissionDenied):
