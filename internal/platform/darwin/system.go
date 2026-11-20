@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -24,14 +23,6 @@ const credentialService = "Glint.credentials.v2"
 type System struct {
 	native      macos.MacOS
 	credentials credentialStore
-}
-
-func NewSystem() (*System, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return nil, fmt.Errorf("profile directory: %w", err)
-	}
-	return NewSystemWithProfile(filepath.Join(dir, "Glint", "profiles", "default"))
 }
 
 func NewSystemWithProfile(profileDir string) (*System, error) {
@@ -50,7 +41,7 @@ func NewSystemWithProfile(profileDir string) (*System, error) {
 	return newSystemWithCredentials(native, credentials), nil
 }
 
-func NewSystemFrom(native macos.MacOS) *System {
+func newSystemFrom(native macos.MacOS) *System {
 	return newSystemWithCredentials(native, newKeychainCredentialStore(native))
 }
 

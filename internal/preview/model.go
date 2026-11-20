@@ -134,7 +134,7 @@ func NewModel() *Model {
 }
 
 func (m *Model) SetConfig(cfg settings.Config) {
-	m.Config = cloneConfig(cfg)
+	m.Config = settings.CloneConfig(cfg)
 	m.Dark = cfg.Theme != "light"
 }
 
@@ -278,10 +278,6 @@ func (m *Model) setResultLayout(id string, layout resultLayout) {
 	if m.OnLayoutResize != nil && (previous.collapsed != layout.collapsed || previous.expandedHeight != layout.expandedHeight) {
 		m.OnLayoutResize()
 	}
-}
-
-func (m *Model) Render(mode Mode) *image.RGBA {
-	return m.RenderScaled(mode, 1)
 }
 
 func (m *Model) RenderScaled(mode Mode, scale float32) *image.RGBA {

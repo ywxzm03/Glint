@@ -37,10 +37,6 @@ func NewStreamingText() *StreamingText {
 	return &StreamingText{}
 }
 
-func (s *StreamingText) Target() string {
-	return s.target
-}
-
 func (s *StreamingText) SetTarget(target string, now time.Time) {
 	if target == s.target {
 		return

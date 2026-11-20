@@ -3,7 +3,6 @@ package capture
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"glint/internal/domain"
@@ -125,15 +124,4 @@ func FormatText(text string, keepParagraphs bool) string {
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
-}
-
-func MapProviderError(err error) error {
-	if err == nil {
-		return nil
-	}
-	var wrapped *Error
-	if errors.As(err, &wrapped) {
-		return err
-	}
-	return &Error{Code: "ocr_failed", Message: fmt.Sprintf("识别失败: %v", err), Err: err}
 }

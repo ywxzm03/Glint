@@ -16,7 +16,7 @@ import (
 
 func TestCaptureRegionMapsSharedTypes(t *testing.T) {
 	native := &fakeNative{}
-	system := NewSystemFrom(native)
+	system := newSystemFrom(native)
 
 	image, err := system.CaptureRegion(context.Background(), domain.Region{
 		DisplayID: "42",
@@ -37,7 +37,7 @@ func TestCaptureRegionMapsSharedTypes(t *testing.T) {
 }
 
 func TestMapsNativePermissionError(t *testing.T) {
-	system := NewSystemFrom(&fakeNative{selectionErr: macos.ErrPermissionDenied})
+	system := newSystemFrom(&fakeNative{selectionErr: macos.ErrPermissionDenied})
 	_, err := system.ReadSelection(context.Background(), 1)
 	if err != domain.ErrPermissionDenied {
 		t.Fatalf("error = %v", err)
@@ -100,7 +100,7 @@ func (f *fakeNative) Close() error {
 
 func TestCredentialOperationsUseVersionedService(t *testing.T) {
 	native := &fakeNative{}
-	system := NewSystemFrom(native)
+	system := newSystemFrom(native)
 
 	if _, err := system.ReadCredential(context.Background(), "services/zhipu/live"); err != nil {
 		t.Fatal(err)

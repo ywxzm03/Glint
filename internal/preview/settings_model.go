@@ -14,15 +14,6 @@ import (
 	"glint/internal/settings"
 )
 
-func cloneConfig(source settings.Config) settings.Config {
-	clone := source
-	clone.Services = make([]domain.ServiceInstance, len(source.Services))
-	for i, service := range source.Services {
-		clone.Services[i] = cloneService(service)
-	}
-	return clone
-}
-
 func cloneService(source domain.ServiceInstance) domain.ServiceInstance {
 	clone := source
 	clone.Options = make(map[string]json.RawMessage, len(source.Options))
@@ -250,7 +241,7 @@ func (m *Model) setServiceEnabled(id string, enabled bool) {
 	}
 	service := cloneService(m.Config.Services[index])
 	service.Enabled = enabled
-	saved := cloneConfig(m.Config)
+	saved := settings.CloneConfig(m.Config)
 	saved.Services[index] = service
 	if m.OnSaveService != nil {
 		next, err := m.OnSaveService(service, nil)
@@ -474,7 +465,7 @@ func (m *Model) savePreferences() {
 	if m.OnSavePreferences == nil {
 		return
 	}
-	saved, err := m.OnSavePreferences(cloneConfig(m.Config))
+	saved, err := m.OnSavePreferences(settings.CloneConfig(m.Config))
 	if err != nil {
 		m.SettingsNotice = err.Error()
 		return

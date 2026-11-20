@@ -67,7 +67,7 @@ func (m *Model) finishShortcutCaptureIfReady(now time.Time) {
 		m.shortcutError = "快捷键已被占用"
 		return
 	}
-	cfg := cloneConfig(m.Config)
+	cfg := settings.CloneConfig(m.Config)
 	switch m.shortcutCapture {
 	case shortcutSelection:
 		cfg.Hotkeys.Selection = m.shortcutCandidate

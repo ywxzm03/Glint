@@ -63,14 +63,6 @@ type ProviderDefinition struct {
 	Fields   []ProviderField `json:"fields"`
 }
 
-type Display struct {
-	ID     string  `json:"id"`
-	Left   float64 `json:"left"`
-	Top    float64 `json:"top"`
-	Width  float64 `json:"width"`
-	Height float64 `json:"height"`
-}
-
 type Region struct {
 	DisplayID string  `json:"display_id"`
 	X         float64 `json:"x"`

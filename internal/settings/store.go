@@ -56,9 +56,8 @@ func DefaultConfig() Config {
 }
 
 type Store struct {
-	dir    string
-	mu     sync.Mutex
-	loaded bool
+	dir string
+	mu  sync.Mutex
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -88,7 +87,6 @@ func (s *Store) Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	s.loaded = true
 	return cfg, nil
 }
 
@@ -122,7 +120,6 @@ func (s *Store) Save(cfg Config) (Config, error) {
 	if err := atomicWrite(s.path(), data); err != nil {
 		return Config{}, err
 	}
-	s.loaded = true
 	return cfg, nil
 }
 
