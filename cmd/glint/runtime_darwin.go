@@ -232,7 +232,7 @@ func loadCredentials(
 	ref string,
 ) (map[string]string, error) {
 	if ref == "" {
-		return map[string]string{}, nil
+		return nil, providers.NewError("credential_unavailable", "服务密钥需要重新输入", false)
 	}
 	values, err := system.ReadCredential(ctx, ref)
 	if err != nil {

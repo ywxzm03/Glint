@@ -30,15 +30,16 @@ import (
 )
 
 type appWindow struct {
-	model     *preview.Model
-	settings  *mygo.Window
-	translate *mygo.Window
-	ocrResult *mygo.Window
-	tray      *mygo.Tray
-	profile   string
-	runtime   *runtimeServices
-	workflow  *workflow.Coordinator
-	store     *settings.Store
+	model       *preview.Model
+	settings    *mygo.Window
+	translate   *mygo.Window
+	ocrResult   *mygo.Window
+	tray        *mygo.Tray
+	profile     string
+	runtime     *runtimeServices
+	workflow    *workflow.Coordinator
+	store       *settings.Store
+	credentials *credentialLeases
 
 	configMu sync.RWMutex
 	config   settings.Config
@@ -177,6 +178,15 @@ func (a *appWindow) ready() {
 		log.Printf("platform runtime: %v", err)
 	} else {
 		a.runtime = runtimeServices
+		a.credentials = newCredentialLeases(runtimeServices.DeleteCredential, func(err error) {
+			log.Printf("delete credential: %v", err)
+		})
+		options := runtimeServices.Options
+		runtimeServices.Options = func() workflow.QueryOptions {
+			query := options()
+			query.ReleaseCredentials = a.credentials.acquire(query.Services, query.OCRService)
+			return query
+		}
 		if runtimeServices.Start != nil {
 			runtimeServices.Start()
 		}
@@ -881,9 +891,7 @@ func (a *appWindow) saveService(
 		}
 		stored, err := a.runtime.ReadCredential(ctx, newRef)
 		if err != nil || !credentialValuesMatch(definition, values, stored) {
-			if a.runtime.DeleteCredential != nil {
-				_ = a.runtime.DeleteCredential(ctx, newRef)
-			}
+			a.discardCredential(newRef)
 			return settings.Config{}, errors.New("无法读取系统凭据")
 		}
 		for i := range cfg.Services {
@@ -894,21 +902,17 @@ func (a *appWindow) saveService(
 		}
 	}
 	if a.store == nil {
-		if newRef != "" && a.runtime != nil {
-			_ = a.runtime.DeleteCredential(context.Background(), newRef)
-		}
+		a.discardCredential(newRef)
 		return settings.Config{}, errors.New("设置存储不可用")
 	}
 	saved, err := a.store.Save(cfg)
 	if err != nil {
-		if newRef != "" && a.runtime != nil {
-			_ = a.runtime.DeleteCredential(context.Background(), newRef)
-		}
+		a.discardCredential(newRef)
 		return settings.Config{}, err
 	}
 	if oldRef != "" && oldRef != newRef && a.runtime != nil &&
 		!configReferencesSecret(saved, oldRef) {
-		_ = a.runtime.DeleteCredential(context.Background(), oldRef)
+		a.retireCredential(oldRef)
 	}
 	a.setConfig(saved)
 	return saved, nil
@@ -941,11 +945,33 @@ func (a *appWindow) deleteService(id string) (settings.Config, error) {
 	}
 	if secretRef != "" && a.runtime != nil {
 		if !configReferencesSecret(saved, secretRef) {
-			_ = a.runtime.DeleteCredential(context.Background(), secretRef)
+			a.retireCredential(secretRef)
 		}
 	}
 	a.setConfig(saved)
 	return saved, nil
+}
+
+func (a *appWindow) retireCredential(ref string) {
+	if ref == "" {
+		return
+	}
+	if a.credentials != nil {
+		a.credentials.retire(ref)
+		return
+	}
+	a.discardCredential(ref)
+}
+
+func (a *appWindow) discardCredential(ref string) {
+	if ref == "" || a.runtime == nil || a.runtime.DeleteCredential == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := a.runtime.DeleteCredential(ctx, ref); err != nil {
+		log.Printf("delete credential: %v", err)
+	}
 }
 
 func credentialValuesMatch(

@@ -734,7 +734,19 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 	}
 	if source.OCR != nil {
 		ocr := *source.OCR
-		ocr.Blocks = append([]domain.OCRBlock(nil), source.OCR.Blocks...)
+		ocr.Image.PNG = append([]byte(nil), source.OCR.Image.PNG...)
+		ocr.Blocks = make([]domain.OCRBlock, len(source.OCR.Blocks))
+		for i, block := range source.OCR.Blocks {
+			ocr.Blocks[i] = block
+			if block.Bounds != nil {
+				bounds := *block.Bounds
+				ocr.Blocks[i].Bounds = &bounds
+			}
+			if block.Confidence != nil {
+				confidence := *block.Confidence
+				ocr.Blocks[i].Confidence = &confidence
+			}
+		}
 		clone.OCR = &ocr
 	}
 	if source.Error != nil {
