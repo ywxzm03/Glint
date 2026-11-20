@@ -39,6 +39,7 @@ type windowHost struct {
 	settingsWindow    *mygo.Window
 	translationWindow *mygo.Window
 	ocrWindow         *mygo.Window
+	ocrWindowReady    bool
 	tray              *mygo.Tray
 	settingsRequested bool
 
@@ -148,6 +149,13 @@ func (h *windowHost) install(
 		h.translationWindow.Hide()
 	})
 
+	h.installMenu()
+	h.installTray()
+	h.registerShortcuts()
+	h.finishSettingsInstallation(h.presentSettings)
+}
+
+func (h *windowHost) createOCRWindow() {
 	h.ocrWindow = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Glint OCR",
 		Width:             preview.OCRResultWidth,
@@ -177,11 +185,12 @@ func (h *windowHost) install(
 		hideUnpinnedWindow(h.ocrWindow, h.model.OCRResultPinned)
 	})
 	h.model.OnOCRResultPinChange = h.ocrWindow.SetAlwaysOnTop
-
-	h.installMenu()
-	h.installTray()
-	h.registerShortcuts()
-	h.finishSettingsInstallation(h.presentSettings)
+	h.ocrWindow.OnReadyToShow(func() {
+		h.ocrWindowReady = true
+		if !h.stopping && h.model.HasOCRResult() {
+			h.presentOCRWindow()
+		}
+	})
 }
 
 func (h *windowHost) renderTranslation(c *ui.Context) {
@@ -474,7 +483,9 @@ func (h *windowHost) hideTranslation() {
 }
 
 func (h *windowHost) hideOCRResult() {
-	h.ocrWindow.Hide()
+	if h.ocrWindow != nil {
+		h.ocrWindow.Hide()
+	}
 }
 
 func (h *windowHost) updateTranslation(update func()) {
@@ -486,9 +497,24 @@ func (h *windowHost) updateSettings(update func()) {
 }
 
 func (h *windowHost) showOCRResult(result domain.OCRResult) {
-	if err := h.model.SetOCRResult(result); err != nil {
+	if h.stopping {
 		return
 	}
+	if err := h.model.SetOCRResult(result); err != nil {
+		log.Printf("display OCR result: %v", err)
+		return
+	}
+	if h.ocrWindow == nil {
+		h.createOCRWindow()
+		return
+	}
+	h.ocrWindow.Invalidate()
+	if h.ocrWindowReady {
+		h.presentOCRWindow()
+	}
+}
+
+func (h *windowHost) presentOCRWindow() {
 	if !h.model.OCRResultPinned && !h.ocrWindow.IsVisible() {
 		h.ocrWindow.Center()
 	}

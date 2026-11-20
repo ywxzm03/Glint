@@ -27,6 +27,10 @@ func (m *Model) ClearOCRResult() {
 	m.ocrResultBlocks = nil
 }
 
+func (m *Model) HasOCRResult() bool {
+	return m.ocrResultImage != nil
+}
+
 func (m *Model) OCRResultView(c *ui.Context) {
 	theme, d := m.theme()
 	c.SetTheme(theme)
