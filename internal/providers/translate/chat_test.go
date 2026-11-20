@@ -10,7 +10,12 @@ import (
 	"testing"
 
 	"glint/internal/domain"
+	"glint/internal/providers/httpclient"
 )
+
+func newChatAdapter(client *http.Client) *ChatAdapter {
+	return &ChatAdapter{client: httpclient.NoRedirect(client), endpoint: defaultChatEndpoint}
+}
 
 func TestChatEndpointUsesBuiltInDefaultWhenNotConfigured(t *testing.T) {
 	adapter := newChatAdapter(nil)

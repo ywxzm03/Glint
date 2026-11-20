@@ -41,10 +41,6 @@ func NewSystemWithProfile(profileDir string) (*System, error) {
 	return newSystemWithCredentials(native, credentials), nil
 }
 
-func newSystemFrom(native macos.MacOS) *System {
-	return newSystemWithCredentials(native, newKeychainCredentialStore(native))
-}
-
 func newSystemWithCredentials(native macos.MacOS, credentials credentialStore) *System {
 	return &System{native: native, credentials: credentials}
 }

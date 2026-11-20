@@ -1,5 +1,7 @@
 package domain
 
+import "maps"
+
 type ProviderID string
 
 const (
@@ -78,6 +80,15 @@ type ServiceInstance struct {
 	Enabled    bool           `json:"enabled"`
 	Options    ServiceOptions `json:"options"`
 	SecretRef  string         `json:"secret_ref,omitempty"`
+}
+
+func (s ServiceInstance) Equal(other ServiceInstance) bool {
+	return s.ID == other.ID &&
+		s.ProviderID == other.ProviderID &&
+		s.Name == other.Name &&
+		s.Enabled == other.Enabled &&
+		s.SecretRef == other.SecretRef &&
+		maps.Equal(s.Options, other.Options)
 }
 
 type ProviderField struct {

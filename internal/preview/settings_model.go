@@ -348,15 +348,7 @@ func (m *Model) hasService(id string) bool {
 }
 
 func sameService(left, right domain.ServiceInstance) bool {
-	if left.ID != right.ID ||
-		left.ProviderID != right.ProviderID ||
-		left.Name != right.Name ||
-		left.Enabled != right.Enabled ||
-		left.SecretRef != right.SecretRef ||
-		len(left.Options) != len(right.Options) {
-		return false
-	}
-	return maps.Equal(left.Options, right.Options)
+	return left.Equal(right)
 }
 
 func cloneCredentialValues(source domain.CredentialValues) domain.CredentialValues {

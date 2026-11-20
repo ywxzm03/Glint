@@ -17,15 +17,3 @@ func Credential(
 	}
 	return value, nil
 }
-
-func RequiredCredentialsPresent(
-	fields []domain.ProviderField,
-	credentials domain.CredentialValues,
-) bool {
-	for _, field := range fields {
-		if field.Secret && field.Required && strings.TrimSpace(credentials[field.Key]) == "" {
-			return false
-		}
-	}
-	return true
-}

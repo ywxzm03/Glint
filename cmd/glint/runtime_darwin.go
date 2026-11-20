@@ -23,7 +23,6 @@ import (
 	"glint/internal/providers/catalog"
 	"glint/internal/providers/ocr"
 	"glint/internal/providers/translate"
-	"glint/internal/settings"
 	"glint/internal/workflow"
 
 	"github.com/egoist/mygo"
@@ -39,7 +38,7 @@ func anchorTranslationSurface(window *mygo.Window) {
 	})
 }
 
-func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, error) {
+func newRuntime(profileDir string) (*runtimeServices, error) {
 	system, err := darwin.NewSystemWithProfile(profileDir)
 	if err != nil {
 		return nil, err
@@ -55,10 +54,6 @@ func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, e
 	}
 
 	return &runtimeServices{
-		Options: func() workflow.QueryOptions {
-			cfg := config()
-			return queryOptions(cfg)
-		},
 		Selection: pidSelectionReader{system: system},
 		Capture:   capturePipeline,
 		Translators: func(service domain.ServiceInstance) (workflow.Translator, error) {
@@ -92,32 +87,6 @@ func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, e
 			_ = system.Close()
 		},
 	}, nil
-}
-
-func queryOptions(cfg settings.Config) workflow.QueryOptions {
-	options := workflow.QueryOptions{
-		PreferredServiceID:        cfg.PreferredTranslationServiceID,
-		DefaultTarget:             cfg.DefaultTarget,
-		KeepTranslationParagraphs: cfg.KeepTranslationParagraphs,
-		KeepOCRParagraphs:         cfg.KeepOCRParagraphs,
-		OCRAutoCopy:               cfg.OCRAutoCopy,
-	}
-	for _, service := range cfg.Services {
-		definition, ok := catalog.Definition(service.ProviderID)
-		if !ok || !service.Enabled {
-			continue
-		}
-		switch definition.Category {
-		case domain.ProviderTranslation:
-			options.Services = append(options.Services, service)
-		case domain.ProviderOCR:
-			if options.OCRService == nil || service.ID == cfg.OCRServiceID {
-				selected := service
-				options.OCRService = &selected
-			}
-		}
-	}
-	return options
 }
 
 type captureArea struct {

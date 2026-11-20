@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -20,8 +19,6 @@ import (
 	"glint/internal/domain"
 	"glint/internal/preview"
 	"glint/internal/profilelock"
-	"glint/internal/providers"
-	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 	"glint/internal/workflow"
 
@@ -30,20 +27,25 @@ import (
 )
 
 type appWindow struct {
-	model       *preview.Model
-	settings    *mygo.Window
-	translate   *mygo.Window
-	ocrResult   *mygo.Window
-	tray        *mygo.Tray
-	profile     string
-	runtime     *runtimeServices
-	workflow    *workflow.Coordinator
-	store       *settings.Store
-	credentials *credentialLeases
+	model           *preview.Model
+	settings        *mygo.Window
+	translate       *mygo.Window
+	ocrResult       *mygo.Window
+	tray            *mygo.Tray
+	profile         string
+	runtime         *runtimeServices
+	workflow        *workflow.Coordinator
+	settingsManager *settings.Manager
+	settingsCancel  func()
 
-	configMu             sync.RWMutex
-	config               settings.Config
-	credentialSnapshotMu sync.Mutex
+	shutdownMu       sync.Mutex
+	shutdownStarted  bool
+	shutdownComplete bool
+	shutdownPrepare  sync.Once
+	shutdownWait     sync.Once
+	shutdownFinish   sync.Once
+	runOnMain        func(func())
+	quitApplication  func()
 
 	shortcutChords  []string
 	shortcutCapture bool
@@ -97,7 +99,12 @@ func main() {
 		return
 	}
 	mygo.App.SetName("Glint")
-	a := &appWindow{model: preview.NewModel(), profile: profileDir}
+	a := &appWindow{
+		model:           preview.NewModel(),
+		profile:         profileDir,
+		runOnMain:       mygo.RunOnMain,
+		quitApplication: mygo.App.Quit,
+	}
 	if !acquireSingleInstance(mygo.App, a.showSettings) {
 		return
 	}
@@ -130,23 +137,7 @@ func main() {
 		}
 	})
 	mygo.App.OnWindowAllClosed(func() {})
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
-		if a.workflow != nil {
-			a.workflow.Close()
-		}
-		if a.credentials != nil {
-			a.credentials.flush()
-		}
-		for _, chord := range a.shortcutChords {
-			mygo.GlobalShortcut.Unregister(chord)
-		}
-		if a.runtime != nil && a.runtime.Close != nil {
-			a.runtime.Close()
-		}
-		if a.tray != nil {
-			a.tray.Destroy()
-		}
-	})
+	mygo.App.OnBeforeQuit(a.beforeQuit)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
@@ -175,37 +166,118 @@ func acquireSingleInstance(application singleInstanceApplication, show func()) b
 	return true
 }
 
+func (a *appWindow) beforeQuit(event *mygo.QuitEvent) {
+	if event.SessionEnding {
+		a.prepareShutdown()
+		a.waitForShutdown()
+		a.finishShutdown()
+		return
+	}
+	a.shutdownMu.Lock()
+	if a.shutdownComplete {
+		a.shutdownMu.Unlock()
+		return
+	}
+	if a.shutdownStarted {
+		event.PreventDefault()
+		a.shutdownMu.Unlock()
+		return
+	}
+	a.shutdownStarted = true
+	a.shutdownMu.Unlock()
+
+	event.PreventDefault()
+	a.prepareShutdown()
+	go func() {
+		a.waitForShutdown()
+		a.runOnMain(func() {
+			a.finishShutdown()
+			a.shutdownMu.Lock()
+			a.shutdownComplete = true
+			a.shutdownMu.Unlock()
+			a.quitApplication()
+		})
+	}()
+}
+
+func (a *appWindow) prepareShutdown() {
+	a.shutdownPrepare.Do(func() {
+		for _, chord := range a.shortcutChords {
+			mygo.GlobalShortcut.Unregister(chord)
+		}
+		a.shortcutChords = nil
+		if a.settingsCancel != nil {
+			a.settingsCancel()
+			a.settingsCancel = nil
+		}
+	})
+}
+
+func (a *appWindow) waitForShutdown() {
+	a.shutdownWait.Do(func() {
+		if a.workflow != nil {
+			a.workflow.Close()
+		}
+		if a.settingsManager != nil {
+			a.settingsManager.Close()
+		}
+	})
+}
+
+func (a *appWindow) finishShutdown() {
+	a.shutdownFinish.Do(func() {
+		if a.runtime != nil && a.runtime.Close != nil {
+			a.runtime.Close()
+		}
+		if a.tray != nil {
+			a.tray.Destroy()
+		}
+	})
+}
+
 func (a *appWindow) ready() {
-	a.loadSettings()
-	runtimeServices, err := newRuntime(a.currentConfig, a.profile)
+	store, cfg := a.loadSettings()
+	runtimeServices, err := newRuntime(a.profile)
 	if err != nil {
 		log.Printf("platform runtime: %v", err)
-	} else {
-		a.runtime = runtimeServices
-		a.credentials = newCredentialLeases(runtimeServices.DeleteCredential, func(err error) {
+	}
+
+	managerOptions := settings.ManagerOptions{
+		Store:   store,
+		Initial: cfg,
+		OnCredentialDelete: func(err error) {
 			log.Printf("delete credential: %v", err)
-		})
-		runtimeServices.Options = a.leaseOptions(runtimeServices.Options)
-		if runtimeServices.Start != nil {
-			runtimeServices.Start()
+		},
+	}
+	if runtimeServices != nil {
+		a.runtime = runtimeServices
+		managerOptions.Credentials = runtimeCredentialStore{runtime: runtimeServices}
+		managerOptions.Validate = settings.ServiceValidator(runtimeServices.ValidateService)
+	}
+	a.settingsManager = settings.NewManager(managerOptions)
+	a.settingsCancel = a.settingsManager.Subscribe(a.handleSettingsChanged)
+
+	if a.runtime != nil {
+		a.runtime.bindSettings(a.settingsManager)
+		if a.runtime.Start != nil {
+			a.runtime.Start()
 		}
 		a.workflow = workflow.New(workflow.Config{
-			Options:     runtimeServices.Options,
-			Selection:   runtimeServices.Selection,
-			Capture:     runtimeServices.Capture,
-			Translators: runtimeServices.Translators,
-			Detector:    runtimeServices.Detector,
-			Output:      runtimeServices.Output,
+			Options:     a.runtime.Options,
+			Selection:   a.runtime.Selection,
+			Capture:     a.runtime.Capture,
+			Translators: a.runtime.Translators,
+			Detector:    a.runtime.Detector,
+			Output:      a.runtime.Output,
 			Emit:        a.handleWorkflowEvent,
 		})
 	}
 	a.model.OnSubmit = a.submitInput
 	a.model.OnLayoutResize = a.startTranslationResizeAnimation
-	cfg := a.currentConfig()
-	a.model.SetConfig(cfg)
-	a.model.OnSavePreferences = a.savePreferences
-	a.model.OnSaveService = a.saveService
-	a.model.OnDeleteService = a.deleteService
+	a.model.SetConfig(a.settingsManager.Current())
+	a.model.OnSavePreferences = a.settingsManager.SavePreferences
+	a.model.OnSaveService = a.settingsManager.SaveService
+	a.model.OnDeleteService = a.settingsManager.DeleteService
 	a.model.OnLoadServiceSecrets = a.loadServiceSecrets
 	a.model.OnValidateService = a.startServiceValidation
 	a.model.OnShortcutCapture = a.setShortcutCapture
@@ -318,24 +390,25 @@ func (a *appWindow) renderTranslation(c *ui.Context) {
 }
 
 func (a *appWindow) installMenu() {
+	hotkeys := a.currentConfig().Hotkeys
 	input := &mygo.MenuItem{
 		Label:       "输入翻译",
-		Accelerator: a.currentConfig().Hotkeys.Input,
+		Accelerator: hotkeys.Input,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() },
 	}
 	selection := &mygo.MenuItem{
 		Label:       "划词翻译",
-		Accelerator: a.currentConfig().Hotkeys.Selection,
+		Accelerator: hotkeys.Selection,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() },
 	}
 	screenshot := &mygo.MenuItem{
 		Label:       "截图翻译",
-		Accelerator: a.currentConfig().Hotkeys.Screenshot,
+		Accelerator: hotkeys.Screenshot,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() },
 	}
 	ocr := &mygo.MenuItem{
 		Label:       "截图 OCR",
-		Accelerator: a.currentConfig().Hotkeys.OCR,
+		Accelerator: hotkeys.OCR,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() },
 	}
 	a.menuInput = input
@@ -358,24 +431,25 @@ func (a *appWindow) installMenu() {
 }
 
 func (a *appWindow) installTray() {
+	hotkeys := a.currentConfig().Hotkeys
 	input := &mygo.MenuItem{
 		Label:       "输入翻译",
-		Accelerator: a.currentConfig().Hotkeys.Input,
+		Accelerator: hotkeys.Input,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openInputTranslation() },
 	}
 	selection := &mygo.MenuItem{
 		Label:       "划词翻译",
-		Accelerator: a.currentConfig().Hotkeys.Selection,
+		Accelerator: hotkeys.Selection,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openSelectionTranslation() },
 	}
 	screenshot := &mygo.MenuItem{
 		Label:       "截图翻译",
-		Accelerator: a.currentConfig().Hotkeys.Screenshot,
+		Accelerator: hotkeys.Screenshot,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotTranslation() },
 	}
 	ocr := &mygo.MenuItem{
 		Label:       "截图 OCR",
-		Accelerator: a.currentConfig().Hotkeys.OCR,
+		Accelerator: hotkeys.OCR,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { a.openScreenshotOCR() },
 	}
 	a.trayInput = input
@@ -760,102 +834,47 @@ func (a *appWindow) runtimeFrontmostPID() int32 {
 	return 0
 }
 
-func (a *appWindow) loadSettings() {
+func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {
 	if a.profile == "" {
 		log.Printf("settings directory: profile is empty")
-		a.setConfig(settings.DefaultConfig())
-		return
+		return nil, settings.DefaultConfig()
 	}
 	store, err := settings.OpenStore(a.profile)
 	if err != nil {
 		log.Printf("open settings: %v", err)
-		a.setConfig(settings.DefaultConfig())
-		return
+		return nil, settings.DefaultConfig()
 	}
 	cfg, err := store.Load()
 	if err != nil {
 		log.Printf("load settings: %v", err)
 		cfg = settings.DefaultConfig()
 	}
-	a.store = store
-	a.setConfig(cfg)
+	return store, cfg
 }
 
 func (a *appWindow) currentConfig() settings.Config {
-	a.configMu.RLock()
-	defer a.configMu.RUnlock()
-	return a.config
+	return a.settingsManager.Current()
 }
 
-func (a *appWindow) setConfig(cfg settings.Config) {
-	a.configMu.Lock()
-	a.config = cfg
-	a.configMu.Unlock()
-}
-
-func (a *appWindow) leaseOptions(load func() workflow.QueryOptions) func() workflow.QueryOptions {
-	return func() workflow.QueryOptions {
-		a.credentialSnapshotMu.Lock()
-		defer a.credentialSnapshotMu.Unlock()
-		query := load()
-		if a.credentials != nil {
-			query.ReleaseCredentials = a.credentials.acquire(query.Services, query.OCRService)
-		}
-		return query
+func (a *appWindow) handleSettingsChanged(previous, saved settings.Config) {
+	if a.model != nil {
+		a.model.SetConfig(saved)
 	}
-}
-
-func (a *appWindow) replaceConfig(saved settings.Config) {
-	a.credentialSnapshotMu.Lock()
-	previous := a.currentConfig()
-	a.setConfig(saved)
-
-	removed := removedSecretRefs(previous.Services, saved.Services)
-	if a.credentials != nil {
-		for _, ref := range removed {
-			a.credentials.markRetired(ref)
-		}
-	}
-	a.credentialSnapshotMu.Unlock()
-
-	if a.credentials != nil {
-		a.credentials.flush()
-		return
-	}
-	for _, ref := range removed {
-		a.discardCredential(ref)
-	}
-}
-
-func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error) {
-	if a.store == nil {
-		return settings.Config{}, errors.New("设置存储不可用")
-	}
-	previous := a.currentConfig()
-	saved, err := a.store.Save(cfg)
-	if err != nil {
-		return settings.Config{}, err
-	}
-	a.replaceConfig(saved)
 	if previous.Hotkeys != saved.Hotkeys {
 		a.refreshShortcutLabels(saved.Hotkeys)
 		if !a.shortcutCapture {
 			a.reloadShortcuts()
 		}
 	}
-	return saved, nil
 }
 
 func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (domain.CredentialValues, error) {
-	if service.SecretRef == "" {
-		return nil, nil
-	}
-	if a.runtime == nil || a.runtime.ReadCredential == nil {
+	if a.settingsManager == nil {
 		return nil, errors.New("系统凭据服务不可用")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return a.runtime.ReadCredential(ctx, service.SecretRef)
+	return a.settingsManager.LoadServiceSecrets(ctx, service)
 }
 
 func (a *appWindow) startServiceValidation(
@@ -868,217 +887,15 @@ func (a *appWindow) startServiceValidation(
 			a.model.FinishServiceValidation(token, err)
 		})
 	}
-	definition, ok := catalog.Definition(service.ProviderID)
-	if !ok {
-		finish(errors.New("未知服务"))
-		return
-	}
-	if err := validateService(definition, service, secrets); err != nil {
-		finish(err)
-		return
-	}
-	if a.runtime == nil || a.runtime.ValidateService == nil {
+	if a.settingsManager == nil {
 		finish(errors.New("服务验证不可用"))
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		finish(a.runtime.ValidateService(ctx, service, secrets))
+		finish(a.settingsManager.ValidateService(ctx, service, secrets))
 	}()
-}
-
-func (a *appWindow) saveService(
-	service domain.ServiceInstance,
-	secrets domain.CredentialValues,
-) (settings.Config, error) {
-	definition, ok := catalog.Definition(service.ProviderID)
-	if !ok {
-		return settings.Config{}, errors.New("未知服务")
-	}
-	values := make(domain.CredentialValues, len(secrets))
-	for key, value := range secrets {
-		if value != "" {
-			values[key] = value
-		}
-	}
-
-	cfg := settings.CloneConfig(a.currentConfig())
-	oldRef := ""
-	replaced := false
-	serviceIndex := -1
-	for i := range cfg.Services {
-		if cfg.Services[i].ID != service.ID {
-			continue
-		}
-		oldRef = cfg.Services[i].SecretRef
-		serviceIndex = i
-		replaced = true
-		break
-	}
-	if len(values) == 0 && oldRef != "" {
-		service.SecretRef = oldRef
-	}
-	if err := validateService(definition, service, values); err != nil {
-		return settings.Config{}, err
-	}
-	if replaced {
-		cfg.Services[serviceIndex] = service
-	} else {
-		cfg.Services = append(cfg.Services, service)
-	}
-
-	newRef := ""
-	if len(values) > 0 {
-		if a.runtime == nil ||
-			a.runtime.WriteCredential == nil ||
-			a.runtime.ReadCredential == nil {
-			return settings.Config{}, errors.New("系统凭据服务不可用")
-		}
-		newRef = fmt.Sprintf("services/%s/%d", service.ID, time.Now().UnixNano())
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := a.runtime.WriteCredential(ctx, newRef, values); err != nil {
-			return settings.Config{}, errors.New("无法写入系统凭据")
-		}
-		stored, err := a.runtime.ReadCredential(ctx, newRef)
-		if err != nil || !credentialValuesMatch(definition, values, stored) {
-			a.discardCredential(newRef)
-			return settings.Config{}, errors.New("无法读取系统凭据")
-		}
-		for i := range cfg.Services {
-			if cfg.Services[i].ID == service.ID {
-				cfg.Services[i].SecretRef = newRef
-				break
-			}
-		}
-	}
-	if a.store == nil {
-		a.discardCredential(newRef)
-		return settings.Config{}, errors.New("设置存储不可用")
-	}
-	saved, err := a.store.Save(cfg)
-	if err != nil {
-		a.discardCredential(newRef)
-		return settings.Config{}, err
-	}
-	a.replaceConfig(saved)
-	return saved, nil
-}
-
-func (a *appWindow) deleteService(id string) (settings.Config, error) {
-	if a.store == nil {
-		return settings.Config{}, errors.New("设置存储不可用")
-	}
-	cfg := settings.CloneConfig(a.currentConfig())
-	services := make([]domain.ServiceInstance, 0, len(cfg.Services))
-	for _, service := range cfg.Services {
-		if service.ID == id {
-			continue
-		}
-		services = append(services, service)
-	}
-	cfg.Services = services
-	if cfg.OCRServiceID == id {
-		cfg.OCRServiceID = ""
-	}
-	if cfg.PreferredTranslationServiceID == id {
-		cfg.PreferredTranslationServiceID = ""
-	}
-	saved, err := a.store.Save(cfg)
-	if err != nil {
-		return settings.Config{}, err
-	}
-	a.replaceConfig(saved)
-	return saved, nil
-}
-
-func (a *appWindow) discardCredential(ref string) {
-	if ref == "" || a.runtime == nil || a.runtime.DeleteCredential == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := a.runtime.DeleteCredential(ctx, ref); err != nil {
-		log.Printf("delete credential: %v", err)
-	}
-}
-
-func credentialValuesMatch(
-	definition domain.ProviderDefinition,
-	expected domain.CredentialValues,
-	actual domain.CredentialValues,
-) bool {
-	for _, field := range definition.Fields {
-		if !field.Secret || expected[field.Key] == "" {
-			continue
-		}
-		if actual[field.Key] != expected[field.Key] {
-			return false
-		}
-	}
-	return true
-}
-
-func removedSecretRefs(previous, saved []domain.ServiceInstance) []string {
-	savedRefs := make(map[string]struct{}, len(saved))
-	for _, service := range saved {
-		if service.SecretRef != "" {
-			savedRefs[service.SecretRef] = struct{}{}
-		}
-	}
-	removed := make([]string, 0)
-	seen := make(map[string]struct{}, len(previous))
-	for _, service := range previous {
-		ref := service.SecretRef
-		if ref == "" {
-			continue
-		}
-		if _, exists := savedRefs[ref]; exists {
-			continue
-		}
-		if _, exists := seen[ref]; exists {
-			continue
-		}
-		seen[ref] = struct{}{}
-		removed = append(removed, ref)
-	}
-	return removed
-}
-
-func validateService(
-	definition domain.ProviderDefinition,
-	service domain.ServiceInstance,
-	secrets domain.CredentialValues,
-) error {
-	if err := catalog.ValidateService(service); err != nil {
-		return err
-	}
-	replaceSecrets := false
-	for _, field := range definition.Fields {
-		if field.Secret && secrets[field.Key] != "" {
-			replaceSecrets = true
-			break
-		}
-	}
-	for _, field := range definition.Fields {
-		if !field.Required {
-			continue
-		}
-		if field.Secret {
-			if replaceSecrets && secrets[field.Key] == "" {
-				return fmt.Errorf("更换凭据时请填写%s", field.Label)
-			}
-			if !replaceSecrets && service.SecretRef == "" {
-				return fmt.Errorf("请填写%s", field.Label)
-			}
-			continue
-		}
-	}
-	if replaceSecrets && !providers.RequiredCredentialsPresent(definition.Fields, secrets) {
-		return errors.New("请填写完整的服务密钥")
-	}
-	return nil
 }
 
 func writePreviews(dir string) error {

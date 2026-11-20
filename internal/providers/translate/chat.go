@@ -70,10 +70,6 @@ type ChatAdapter struct {
 	defaultStream bool
 }
 
-func newChatAdapter(client *http.Client) *ChatAdapter {
-	return &ChatAdapter{client: httpclient.NoRedirect(client), endpoint: defaultChatEndpoint}
-}
-
 func NewStreamingChatAdapter(client *http.Client) *ChatAdapter {
 	return &ChatAdapter{
 		client:        httpclient.NoRedirect(client),

@@ -17,6 +17,10 @@ import (
 	"glint/modules/macos"
 )
 
+func newSystemFrom(native macos.MacOS) *System {
+	return newSystemWithCredentials(native, newKeychainCredentialStore(native))
+}
+
 func TestCaptureRegionMapsSharedTypes(t *testing.T) {
 	native := &fakeNative{}
 	system := newSystemFrom(native)

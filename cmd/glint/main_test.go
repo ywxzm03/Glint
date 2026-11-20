@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,8 +10,6 @@ import (
 
 	"glint/internal/domain"
 	"glint/internal/preview"
-	"glint/internal/providers/catalog"
-	"glint/internal/settings"
 	"glint/internal/workflow"
 
 	"github.com/egoist/mygo"
@@ -95,33 +92,6 @@ func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 	}
 }
 
-func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
-	definition, ok := catalog.Definition("zhipu")
-	if !ok {
-		t.Fatal("missing Zhipu definition")
-	}
-	service := domain.ServiceInstance{
-		ID:         "zhipu",
-		ProviderID: domain.ProviderZhipu,
-		Name:       "智谱翻译",
-		Enabled:    true,
-		Options: domain.ServiceOptions{
-			domain.FieldModel: "gpt-test",
-		},
-	}
-
-	if err := validateService(definition, service, nil); err == nil {
-		t.Fatal("missing API key should reject the service")
-	}
-	if err := validateService(
-		definition,
-		service,
-		domain.CredentialValues{domain.FieldAPIKey: "secret"},
-	); err != nil {
-		t.Fatalf("valid service rejected: %v", err)
-	}
-}
-
 type fakeSingleInstanceApplication struct {
 	acquired bool
 	handler  func([]string, string)
@@ -178,6 +148,60 @@ func TestAcquireSingleInstanceStopsDuplicateLaunch(t *testing.T) {
 	}
 	if application.handler != nil {
 		t.Fatal("duplicate instance should not register a second-instance handler")
+	}
+}
+
+func TestNormalQuitWaitsOffMainThreadBeforeCompleting(t *testing.T) {
+	quitCalls := make(chan struct{}, 1)
+	cancelCalls := 0
+	app := &appWindow{
+		runOnMain:       func(fn func()) { fn() },
+		quitApplication: func() { quitCalls <- struct{}{} },
+		settingsCancel: func() {
+			cancelCalls++
+		},
+	}
+	event := &mygo.QuitEvent{}
+	app.beforeQuit(event)
+	if !event.DefaultPrevented() {
+		t.Fatal("normal quit should be deferred until background shutdown completes")
+	}
+	select {
+	case <-quitCalls:
+	case <-time.After(time.Second):
+		t.Fatal("background shutdown did not request a second quit")
+	}
+	if cancelCalls != 1 {
+		t.Fatalf("settings cancellation count = %d", cancelCalls)
+	}
+
+	event = &mygo.QuitEvent{}
+	app.beforeQuit(event)
+	if event.DefaultPrevented() {
+		t.Fatal("second quit should be allowed after shutdown completes")
+	}
+}
+
+func TestSessionEndingCompletesShutdownSynchronously(t *testing.T) {
+	cancelCalls := 0
+	app := &appWindow{
+		runOnMain: func(func()) {
+			t.Fatal("session-ending shutdown should not defer work")
+		},
+		quitApplication: func() {
+			t.Fatal("session-ending shutdown should not request another quit")
+		},
+		settingsCancel: func() {
+			cancelCalls++
+		},
+	}
+	event := &mygo.QuitEvent{SessionEnding: true}
+	app.beforeQuit(event)
+	if event.DefaultPrevented() {
+		t.Fatal("session ending cannot be canceled")
+	}
+	if cancelCalls != 1 {
+		t.Fatalf("settings cancellation count = %d", cancelCalls)
 	}
 }
 
@@ -270,267 +294,5 @@ func TestOCRResultWindowOpensOnlyForSuccessfulScreenshotOCR(t *testing.T) {
 	snapshot.Action = domain.ScreenshotTranslate
 	if shouldPresentOCRResult("task_done", snapshot) {
 		t.Fatal("screenshot translation should keep using the translation window")
-	}
-}
-
-func TestValidateServiceRequiresAllSecretsWhenReplacingCredentials(t *testing.T) {
-	definition, ok := catalog.Definition("volcengine-ocr")
-	if !ok {
-		t.Fatal("missing Volcengine OCR definition")
-	}
-	service := domain.ServiceInstance{
-		ID:         "volcengine-ocr",
-		ProviderID: domain.ProviderVolcengineOCR,
-		Name:       "火山 OCR",
-		SecretRef:  "services/volcengine-ocr/old",
-		Options: domain.ServiceOptions{
-			domain.FieldMode: "text_block",
-		},
-	}
-
-	if err := validateService(definition, service, nil); err != nil {
-		t.Fatalf("unchanged credentials should be accepted: %v", err)
-	}
-	if err := validateService(
-		definition,
-		service,
-		domain.CredentialValues{domain.FieldAccessKey: "new-access"},
-	); err == nil {
-		t.Fatal("partial credential replacement should be rejected")
-	}
-	if err := validateService(
-		definition,
-		service,
-		domain.CredentialValues{
-			domain.FieldAccessKey: "new-access",
-			domain.FieldSecretKey: "new-secret",
-		},
-	); err != nil {
-		t.Fatalf("complete credential replacement rejected: %v", err)
-	}
-}
-
-func TestSaveServiceRemovesNewSecretWhenConfigCommitFails(t *testing.T) {
-	store, err := settings.OpenStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial, err := store.Save(settings.DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	app := &appWindow{store: store}
-	app.setConfig(initial)
-	concurrent := initial
-	concurrent.Theme = "light"
-	if _, err := store.Save(concurrent); err != nil {
-		t.Fatal(err)
-	}
-
-	var writtenRef string
-	var deletedRef string
-	app.runtime = &runtimeServices{
-		WriteCredential: func(_ context.Context, ref string, _ domain.CredentialValues) error {
-			writtenRef = ref
-			return nil
-		},
-		ReadCredential: func(_ context.Context, _ string) (domain.CredentialValues, error) {
-			return domain.CredentialValues{domain.FieldAPIKey: "secret"}, nil
-		},
-		DeleteCredential: func(_ context.Context, ref string) error {
-			deletedRef = ref
-			return nil
-		},
-	}
-	service := domain.ServiceInstance{
-		ID:         "deepl",
-		ProviderID: domain.ProviderDeepL,
-		Name:       "DeepL",
-		Enabled:    true,
-	}
-
-	_, err = app.saveService(
-		service,
-		domain.CredentialValues{domain.FieldAPIKey: "secret"},
-	)
-	if !errors.Is(err, settings.ErrRevisionConflict) {
-		t.Fatalf("error = %v, want ErrRevisionConflict", err)
-	}
-	if writtenRef == "" || deletedRef != writtenRef {
-		t.Fatalf("credential cleanup = written %q, deleted %q", writtenRef, deletedRef)
-	}
-	if got := app.currentConfig(); got.Revision != initial.Revision ||
-		got.Theme != initial.Theme {
-		t.Fatalf("config changed after failed commit: %+v", got)
-	}
-}
-
-func TestSaveServicePreservesExistingSecretRefWithoutReplacement(t *testing.T) {
-	dir := t.TempDir()
-	store, err := settings.OpenStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := settings.DefaultConfig()
-	cfg.Services = []domain.ServiceInstance{{
-		ID:         "deepl",
-		ProviderID: domain.ProviderDeepL,
-		Name:       "DeepL",
-		Enabled:    true,
-		SecretRef:  "services/deepl/existing",
-	}}
-	cfg.PreferredTranslationServiceID = "deepl"
-	initial, err := store.Save(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	app := &appWindow{store: store}
-	app.setConfig(initial)
-	app.runtime = &runtimeServices{
-		WriteCredential: func(context.Context, string, domain.CredentialValues) error {
-			t.Fatal("saving non-secret fields must not rotate credentials")
-			return nil
-		},
-	}
-	service := initial.Services[0]
-	service.SecretRef = ""
-
-	saved, err := app.saveService(service, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := saved.Services[0].SecretRef; got != "services/deepl/existing" {
-		t.Fatalf("secret ref = %q", got)
-	}
-
-	reopened, err := settings.OpenStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := reopened.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := loaded.Services[0].SecretRef; got != "services/deepl/existing" {
-		t.Fatalf("persisted secret ref = %q", got)
-	}
-}
-
-func TestSaveServiceVerifiesCredentialBeforeCommittingConfig(t *testing.T) {
-	store, err := settings.OpenStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial, err := store.Save(settings.DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var deletedRef string
-	app := &appWindow{store: store}
-	app.setConfig(initial)
-	app.runtime = &runtimeServices{
-		WriteCredential: func(context.Context, string, domain.CredentialValues) error {
-			return nil
-		},
-		ReadCredential: func(context.Context, string) (domain.CredentialValues, error) {
-			return nil, errors.New("credential missing")
-		},
-		DeleteCredential: func(_ context.Context, ref string) error {
-			deletedRef = ref
-			return nil
-		},
-	}
-	service := domain.ServiceInstance{
-		ID:         "zhipu",
-		ProviderID: domain.ProviderZhipu,
-		Name:       "智谱翻译",
-		Enabled:    true,
-		Options: domain.ServiceOptions{
-			domain.FieldModel: "glm-4-flash",
-		},
-	}
-
-	if _, err := app.saveService(
-		service,
-		domain.CredentialValues{domain.FieldAPIKey: "secret"},
-	); err == nil {
-		t.Fatal("unreadable credential must reject the config commit")
-	}
-	if deletedRef == "" {
-		t.Fatal("unreadable new credential was not removed")
-	}
-	if got := app.currentConfig(); len(got.Services) != 0 {
-		t.Fatalf("config changed after credential readback failed: %+v", got)
-	}
-}
-
-func TestServiceCredentialSurvivesSettingsStoreReopen(t *testing.T) {
-	dir := t.TempDir()
-	firstStore, err := settings.OpenStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial, err := firstStore.Save(settings.DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	credentials := map[string]domain.CredentialValues{}
-	runtime := &runtimeServices{
-		WriteCredential: func(_ context.Context, ref string, values domain.CredentialValues) error {
-			credentials[ref] = values
-			return nil
-		},
-		ReadCredential: func(_ context.Context, ref string) (domain.CredentialValues, error) {
-			values, ok := credentials[ref]
-			if !ok {
-				return nil, errors.New("credential missing")
-			}
-			return values, nil
-		},
-		DeleteCredential: func(_ context.Context, ref string) error {
-			delete(credentials, ref)
-			return nil
-		},
-	}
-	first := &appWindow{store: firstStore, runtime: runtime}
-	first.setConfig(initial)
-	service := domain.ServiceInstance{
-		ID:         "zhipu",
-		ProviderID: domain.ProviderZhipu,
-		Name:       "智谱翻译",
-		Enabled:    true,
-		Options: domain.ServiceOptions{
-			domain.FieldModel: "glm-4-flash",
-		},
-	}
-	if _, err := first.saveService(
-		service,
-		domain.CredentialValues{domain.FieldAPIKey: "secret"},
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	reopened, err := settings.OpenStore(filepath.Clean(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := reopened.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := &appWindow{
-		store:   reopened,
-		runtime: runtime,
-	}
-	second.setConfig(loaded)
-	values, err := second.loadServiceSecrets(loaded.Services[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if values[domain.FieldAPIKey] != "secret" {
-		t.Fatalf("reloaded credential = %#v", values)
 	}
 }

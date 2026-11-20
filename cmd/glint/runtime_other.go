@@ -10,6 +10,6 @@ import (
 
 func anchorTranslationSurface(*mygo.Window) {}
 
-func newRuntime(settingsProvider, string) (*runtimeServices, error) {
+func newRuntime(string) (*runtimeServices, error) {
 	return nil, errors.New("Glint currently requires macOS")
 }
