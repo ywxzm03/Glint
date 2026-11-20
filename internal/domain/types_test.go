@@ -1,15 +1,35 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
-func TestTaskRefStartsAtRevisionOne(t *testing.T) {
+func TestTaskRefIdentifiesQuery(t *testing.T) {
 	ref := NewTaskRef("query-1")
 
-	if ref.QueryID != "query-1" || ref.Revision != 1 {
+	if ref != (TaskRef{QueryID: "query-1"}) {
 		t.Fatalf("task ref = %+v", ref)
+	}
+}
+
+func TestTaskProtocolCarriesNoSyntheticRetryMetadata(t *testing.T) {
+	data, err := json.Marshal(TaskSnapshot{
+		Ref: NewTaskRef("query-1"),
+		Results: []ServiceResult{{
+			ServiceID: "zhipu",
+			State:     "streaming",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"revision"`, `"attempt"`} {
+		if strings.Contains(string(data), field) {
+			t.Fatalf("snapshot contains synthetic retry metadata %s: %s", field, data)
+		}
 	}
 }
 

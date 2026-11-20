@@ -65,12 +65,11 @@ type Intent struct {
 }
 
 type TaskRef struct {
-	QueryID  string `json:"query_id"`
-	Revision uint64 `json:"revision"`
+	QueryID string `json:"query_id"`
 }
 
 func NewTaskRef(queryID string) TaskRef {
-	return TaskRef{QueryID: queryID, Revision: 1}
+	return TaskRef{QueryID: queryID}
 }
 
 type ServiceInstance struct {
@@ -162,7 +161,6 @@ type ServiceResult struct {
 	ServiceID   string       `json:"service_id"`
 	ServiceName string       `json:"service_name"`
 	Preferred   bool         `json:"preferred"`
-	Attempt     uint64       `json:"attempt"`
 	State       string       `json:"state"`
 	PartialText string       `json:"partial_text,omitempty"`
 	Output      *Translation `json:"output,omitempty"`
@@ -187,7 +185,6 @@ type Event struct {
 	Kind      string         `json:"kind"`
 	Phase     string         `json:"phase,omitempty"`
 	ServiceID string         `json:"service_id,omitempty"`
-	Attempt   uint64         `json:"attempt,omitempty"`
 	Delta     string         `json:"delta,omitempty"`
 	Result    *ServiceResult `json:"result,omitempty"`
 	Task      *TaskSnapshot  `json:"task,omitempty"`

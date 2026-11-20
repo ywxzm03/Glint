@@ -199,7 +199,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 	}
 }
 
-func (m *Model) ApplyDelta(serviceID, delta string, attempt uint64, now time.Time) bool {
+func (m *Model) ApplyDelta(serviceID, delta string, now time.Time) bool {
 	if m.Task == nil {
 		return false
 	}
@@ -209,9 +209,6 @@ func (m *Model) ApplyDelta(serviceID, delta string, attempt uint64, now time.Tim
 			continue
 		}
 		result.State = "streaming"
-		if attempt != 0 {
-			result.Attempt = attempt
-		}
 		if m.streams == nil {
 			m.streams = make(map[string]*StreamingText)
 		}

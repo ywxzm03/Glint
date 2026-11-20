@@ -123,7 +123,7 @@ func (c *translationController) handleEvent(event domain.Event) {
 		if c.model.Task != nil && c.model.Task.Ref == event.Ref {
 			switch event.Kind {
 			case "delta":
-				if c.model.ApplyDelta(event.ServiceID, event.Delta, event.Attempt, now) {
+				if c.model.ApplyDelta(event.ServiceID, event.Delta, now) {
 					c.ui.startTranslationResizeAnimation()
 					return
 				}

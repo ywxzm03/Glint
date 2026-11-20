@@ -56,12 +56,12 @@ func TestModelAppliesStreamingDeltaWithoutReplacingTask(t *testing.T) {
 		State:  "running",
 		Phase:  "translate",
 		Results: []domain.ServiceResult{{
-			ServiceID: "zhipu", ServiceName: "智谱翻译", Attempt: 1, State: "queued",
+			ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued",
 		}},
 	}, now)
 	task := model.Task
 
-	if !model.ApplyDelta("zhipu", "增量", 1, now) {
+	if !model.ApplyDelta("zhipu", "增量", now) {
 		t.Fatal("streaming delta was not applied")
 	}
 	if model.Task != task {
@@ -71,7 +71,7 @@ func TestModelAppliesStreamingDeltaWithoutReplacingTask(t *testing.T) {
 		t.Fatalf("visible stream = %q", got)
 	}
 	result := model.Task.Results[0]
-	if result.State != "streaming" || result.Attempt != 1 {
+	if result.State != "streaming" {
 		t.Fatalf("result = %+v", result)
 	}
 }

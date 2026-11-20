@@ -406,7 +406,7 @@ func TestTranslationTimeoutIsRetryableFailure(t *testing.T) {
 	}
 }
 
-func TestStreamingSnapshotUsesAttemptOne(t *testing.T) {
+func TestStreamingSnapshotTracksPartialText(t *testing.T) {
 	deltaSeen := make(chan struct{})
 	releaseTranslator := make(chan struct{})
 	coordinator := New(Config{
@@ -440,7 +440,7 @@ func TestStreamingSnapshotUsesAttemptOne(t *testing.T) {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
 	result := snapshot.Results[0]
-	if result.Attempt != 1 || result.State != "streaming" || result.PartialText != "part" {
+	if result.State != "streaming" || result.PartialText != "part" {
 		t.Fatalf("result = %+v", result)
 	}
 }

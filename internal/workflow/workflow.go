@@ -417,7 +417,6 @@ func (c *Coordinator) serviceDone(
 			if snapshot.Results[i].ServiceID != service.ID {
 				continue
 			}
-			result.Attempt = 1
 			if partial := t.partials[service.ID]; partial != nil {
 				result.PartialText = partial.String()
 			}
@@ -428,7 +427,6 @@ func (c *Coordinator) serviceDone(
 				Ref:       t.ref,
 				Kind:      "service_done",
 				ServiceID: service.ID,
-				Attempt:   1,
 				Result:    cloneResult(&snapshot.Results[i]),
 			}
 			break
@@ -455,14 +453,9 @@ func (c *Coordinator) onDelta(t *task, serviceID, delta string) {
 	if delta == "" {
 		return
 	}
-	attempt := uint64(1)
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		for i := range snapshot.Results {
 			if snapshot.Results[i].ServiceID == serviceID {
-				if snapshot.Results[i].Attempt == 0 {
-					snapshot.Results[i].Attempt = 1
-				}
-				attempt = snapshot.Results[i].Attempt
 				if snapshot.Results[i].State == "queued" {
 					snapshot.Results[i].State = "streaming"
 				}
@@ -481,7 +474,7 @@ func (c *Coordinator) onDelta(t *task, serviceID, delta string) {
 		return
 	}
 	c.emit(domain.Event{
-		Ref: t.ref, Kind: "delta", ServiceID: serviceID, Attempt: attempt, Delta: delta,
+		Ref: t.ref, Kind: "delta", ServiceID: serviceID, Delta: delta,
 	})
 }
 
@@ -747,7 +740,6 @@ func queuedResults(
 			ServiceID:   service.ID,
 			ServiceName: service.Name,
 			Preferred:   service.ID == preferredID,
-			Attempt:     1,
 			State:       "queued",
 		})
 	}
