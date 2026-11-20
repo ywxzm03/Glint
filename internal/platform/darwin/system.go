@@ -97,19 +97,19 @@ func (s *System) DetectLanguage(ctx context.Context, text string) (string, error
 	return language, mapError(err)
 }
 
-func (s *System) ReadCredential(ctx context.Context, ref string) (map[string]string, error) {
+func (s *System) ReadCredential(ctx context.Context, ref string) (domain.CredentialValues, error) {
 	data, err := s.credentials.Read(ctx, ref)
 	if err != nil {
 		return nil, mapError(err)
 	}
-	var values map[string]string
+	var values domain.CredentialValues
 	if err := json.Unmarshal(data, &values); err != nil {
 		return nil, fmt.Errorf("decode credential: %w", err)
 	}
 	return values, nil
 }
 
-func (s *System) WriteCredential(ctx context.Context, ref string, values map[string]string) error {
+func (s *System) WriteCredential(ctx context.Context, ref string, values domain.CredentialValues) error {
 	data, err := json.Marshal(values)
 	if err != nil {
 		return fmt.Errorf("encode credential: %w", err)

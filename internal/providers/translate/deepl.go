@@ -15,26 +15,27 @@ import (
 )
 
 type DeepLAdapter struct {
-	client *http.Client
+	client   *http.Client
+	endpoint string
 }
 
 func NewDeepLAdapter(client *http.Client) *DeepLAdapter {
-	return &DeepLAdapter{client: httpclient.NoRedirect(client)}
+	return &DeepLAdapter{
+		client:   httpclient.NoRedirect(client),
+		endpoint: "https://api-free.deepl.com/v2/translate",
+	}
 }
 
 func (a *DeepLAdapter) Translate(
 	ctx context.Context,
 	req domain.TranslateRequest,
 	service domain.ServiceInstance,
-	credentials map[string]string,
+	credentials domain.CredentialValues,
 	_ EmitFunc,
 ) (domain.Translation, error) {
-	endpoint, ok, err := httpclient.Option[string](service, "endpoint")
+	apiKey, err := providers.Credential(credentials, domain.FieldAPIKey, "API Key")
 	if err != nil {
 		return domain.Translation{}, err
-	}
-	if !ok || endpoint == "" {
-		endpoint = "https://api-free.deepl.com/v2/translate"
 	}
 	target := strings.ToUpper(req.Target)
 	switch target {
@@ -54,13 +55,13 @@ func (a *DeepLAdapter) Translate(
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		endpoint,
+		a.endpoint,
 		bytes.NewBufferString(form.Encode()),
 	)
 	if err != nil {
 		return domain.Translation{}, fmt.Errorf("create DeepL request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "DeepL-Auth-Key "+credentials["api_key"])
+	httpReq.Header.Set("Authorization", "DeepL-Auth-Key "+apiKey)
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := a.client.Do(httpReq)

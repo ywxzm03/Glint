@@ -36,7 +36,7 @@ type Recognizer interface {
 	Recognize(ctx context.Context, req domain.OCRRequest, service domain.ServiceInstance) (domain.OCRResult, error)
 }
 
-type RecognizerFactory func(providerID string) (Recognizer, error)
+type RecognizerFactory func(providerID domain.ProviderID) (Recognizer, error)
 
 type Pipeline struct {
 	Area       AreaSource

@@ -105,8 +105,8 @@ func TestCredentialOperationsUseVersionedService(t *testing.T) {
 	if _, err := system.ReadCredential(context.Background(), "services/zhipu/live"); err != nil {
 		t.Fatal(err)
 	}
-	if err := system.WriteCredential(context.Background(), "services/zhipu/live", map[string]string{
-		"api_key": "secret",
+	if err := system.WriteCredential(context.Background(), "services/zhipu/live", domain.CredentialValues{
+		domain.FieldAPIKey: "secret",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,8 +162,8 @@ func TestLocalCredentialStoreAvoidsKeychain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credentials.json")
 	system := newSystemWithCredentials(native, newFileCredentialStore(path))
 
-	if err := system.WriteCredential(context.Background(), "services/zhipu/dev", map[string]string{
-		"api_key": "secret",
+	if err := system.WriteCredential(context.Background(), "services/zhipu/dev", domain.CredentialValues{
+		domain.FieldAPIKey: "secret",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestLocalCredentialStoreAvoidsKeychain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if values["api_key"] != "secret" {
+	if values[domain.FieldAPIKey] != "secret" {
 		t.Fatalf("credential = %#v", values)
 	}
 	info, err := os.Stat(path)
@@ -242,7 +242,7 @@ func TestDevelopmentCredentialStoreUsesProvidedProfileDirectory(t *testing.T) {
 	if err := system.WriteCredential(
 		context.Background(),
 		"services/zhipu/dev",
-		map[string]string{"api_key": "secret"},
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
 	); err != nil {
 		t.Fatal(err)
 	}

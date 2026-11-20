@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -12,11 +11,11 @@ func TestCloneConfigCopiesServicesAndOptions(t *testing.T) {
 	source := DefaultConfig()
 	source.Services = []domain.ServiceInstance{{
 		ID:         "translate",
-		ProviderID: "chat",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "Original",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"before"`),
+		Options: domain.ServiceOptions{
+			domain.FieldModel: "before",
 		},
 		SecretRef: "services/translate",
 	}}
@@ -27,13 +26,13 @@ func TestCloneConfigCopiesServicesAndOptions(t *testing.T) {
 	}
 
 	clone.Services[0].Name = "Changed"
-	clone.Services[0].Options["endpoint"][1] = 'a'
+	clone.Services[0].Options[domain.FieldModel] = "after"
 	clone.Services = append(clone.Services, domain.ServiceInstance{ID: "extra"})
 
 	if source.Services[0].Name != "Original" {
 		t.Fatalf("source service name = %q", source.Services[0].Name)
 	}
-	if got := string(source.Services[0].Options["endpoint"]); got != `"before"` {
+	if got := source.Services[0].Options[domain.FieldModel]; got != "before" {
 		t.Fatalf("source endpoint option = %s", got)
 	}
 	if len(source.Services) != 1 {

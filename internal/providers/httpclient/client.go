@@ -1,11 +1,8 @@
 package httpclient
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 
-	"glint/internal/domain"
 	"glint/internal/providers"
 )
 
@@ -19,19 +16,6 @@ func NoRedirect(base *http.Client) *http.Client {
 		return http.ErrUseLastResponse
 	}
 	return &cloned
-}
-
-func Option[T any](service domain.ServiceInstance, key string) (T, bool, error) {
-	var zero T
-	raw, ok := service.Options[key]
-	if !ok || len(raw) == 0 {
-		return zero, false, nil
-	}
-	var value T
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return zero, true, fmt.Errorf("decode option %s: %w", key, err)
-	}
-	return value, true, nil
 }
 
 func StatusError(resp *http.Response) error {

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"glint/internal/domain"
+	"glint/internal/providers/catalog"
 )
 
 var (
@@ -168,6 +169,9 @@ func decodeConfig(data []byte) (Config, error) {
 	if cfg.SchemaVersion != DefaultConfig().SchemaVersion {
 		return Config{}, ErrUnsupportedSchema
 	}
+	if err := validateServices(cfg); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -189,6 +193,11 @@ func migrateLegacyFields(data []byte) ([]byte, error) {
 		delete(values, "ocr_language")
 		changed = true
 	}
+	servicesChanged, err := migrateServiceOptions(values)
+	if err != nil {
+		return nil, err
+	}
+	changed = changed || servicesChanged
 	if !changed {
 		return data, nil
 	}
@@ -197,6 +206,52 @@ func migrateLegacyFields(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("migrate settings fields: %w", err)
 	}
 	return migrated, nil
+}
+
+func migrateServiceOptions(values map[string]json.RawMessage) (bool, error) {
+	rawServices, ok := values["services"]
+	if !ok {
+		return false, nil
+	}
+	var services []map[string]json.RawMessage
+	if err := json.Unmarshal(rawServices, &services); err != nil {
+		return false, fmt.Errorf("decode services for migration: %w", err)
+	}
+	changed := false
+	for _, service := range services {
+		rawOptions, ok := service["options"]
+		if !ok {
+			continue
+		}
+		serviceChanged := false
+		var options map[string]json.RawMessage
+		if err := json.Unmarshal(rawOptions, &options); err != nil {
+			return false, fmt.Errorf("decode service options for migration: %w", err)
+		}
+		for _, key := range []string{"endpoint", "region", "prompt"} {
+			if _, exists := options[key]; exists {
+				delete(options, key)
+				serviceChanged = true
+			}
+		}
+		if serviceChanged {
+			encoded, err := json.Marshal(options)
+			if err != nil {
+				return false, fmt.Errorf("encode service options migration: %w", err)
+			}
+			service["options"] = encoded
+			changed = true
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	encoded, err := json.Marshal(services)
+	if err != nil {
+		return false, fmt.Errorf("encode services migration: %w", err)
+	}
+	values["services"] = encoded
+	return true, nil
 }
 
 func requireEOF(decoder *json.Decoder) error {
@@ -227,6 +282,7 @@ func validateHotkeys(h Hotkeys) error {
 
 func validateServices(cfg Config) error {
 	ids := make(map[string]struct{}, len(cfg.Services))
+	definitions := make(map[domain.ProviderID]domain.ProviderDefinition, len(cfg.Services))
 	for _, service := range cfg.Services {
 		if service.ID == "" || service.ProviderID == "" || service.Name == "" {
 			return fmt.Errorf("%w: incomplete service", ErrInvalidServiceReference)
@@ -235,9 +291,21 @@ func validateServices(cfg Config) error {
 			return fmt.Errorf("%w: %s", ErrDuplicateService, service.ID)
 		}
 		ids[service.ID] = struct{}{}
+		definition, ok := catalog.Definition(service.ProviderID)
+		if !ok {
+			return fmt.Errorf("%w: unknown provider %s", ErrInvalidServiceReference, service.ProviderID)
+		}
+		if err := catalog.ValidateService(service); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrInvalidServiceReference, service.ID, err)
+		}
+		definitions[service.ProviderID] = definition
 	}
 	if cfg.OCRServiceID != "" {
 		if _, exists := ids[cfg.OCRServiceID]; !exists {
+			return fmt.Errorf("%w: OCR service %s", ErrInvalidServiceReference, cfg.OCRServiceID)
+		}
+		service := serviceByID(cfg.Services, cfg.OCRServiceID)
+		if !service.Enabled || definitions[service.ProviderID].Category != domain.ProviderOCR {
 			return fmt.Errorf("%w: OCR service %s", ErrInvalidServiceReference, cfg.OCRServiceID)
 		}
 	}
@@ -249,8 +317,25 @@ func validateServices(cfg Config) error {
 				cfg.PreferredTranslationServiceID,
 			)
 		}
+		service := serviceByID(cfg.Services, cfg.PreferredTranslationServiceID)
+		if !service.Enabled || definitions[service.ProviderID].Category != domain.ProviderTranslation {
+			return fmt.Errorf(
+				"%w: translation service %s",
+				ErrInvalidServiceReference,
+				cfg.PreferredTranslationServiceID,
+			)
+		}
 	}
 	return nil
+}
+
+func serviceByID(services []domain.ServiceInstance, id string) domain.ServiceInstance {
+	for _, service := range services {
+		if service.ID == id {
+			return service
+		}
+	}
+	return domain.ServiceInstance{}
 }
 
 func atomicWrite(path string, data []byte) error {

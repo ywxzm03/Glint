@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -20,11 +19,11 @@ func TestSaveServiceKeepsOldCredentialUntilInflightTaskReleasesIt(t *testing.T) 
 	cfg := settings.DefaultConfig()
 	cfg.Services = []domain.ServiceInstance{{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
 		SecretRef:  "services/deepl/old",
-		Options:    map[string]json.RawMessage{},
+		Options:    domain.ServiceOptions{},
 	}}
 	initial, err := store.Save(cfg)
 	if err != nil {
@@ -34,11 +33,11 @@ func TestSaveServiceKeepsOldCredentialUntilInflightTaskReleasesIt(t *testing.T) 
 	var mu sync.Mutex
 	var deleted []string
 	runtime := &runtimeServices{
-		WriteCredential: func(context.Context, string, map[string]string) error {
+		WriteCredential: func(context.Context, string, domain.CredentialValues) error {
 			return nil
 		},
-		ReadCredential: func(context.Context, string) (map[string]string, error) {
-			return map[string]string{"api_key": "new-secret"}, nil
+		ReadCredential: func(context.Context, string) (domain.CredentialValues, error) {
+			return domain.CredentialValues{domain.FieldAPIKey: "new-secret"}, nil
 		},
 		DeleteCredential: func(_ context.Context, ref string) error {
 			mu.Lock()
@@ -57,7 +56,10 @@ func TestSaveServiceKeepsOldCredentialUntilInflightTaskReleasesIt(t *testing.T) 
 
 	service := initial.Services[0]
 	service.SecretRef = ""
-	if _, err := app.saveService(service, map[string]string{"api_key": "new-secret"}); err != nil {
+	if _, err := app.saveService(
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "new-secret"},
+	); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

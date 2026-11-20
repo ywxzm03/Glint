@@ -15,10 +15,10 @@ type runtimeServices struct {
 	Translators      workflow.TranslatorFactory
 	Detector         workflow.LanguageDetector
 	Output           workflow.OCROutput
-	ReadCredential   func(context.Context, string) (map[string]string, error)
-	WriteCredential  func(context.Context, string, map[string]string) error
+	ReadCredential   func(context.Context, string) (domain.CredentialValues, error)
+	WriteCredential  func(context.Context, string, domain.CredentialValues) error
 	DeleteCredential func(context.Context, string) error
-	ValidateService  func(context.Context, domain.ServiceInstance, map[string]string) error
+	ValidateService  func(context.Context, domain.ServiceInstance, domain.CredentialValues) error
 	Start            func()
 	Close            func()
 }

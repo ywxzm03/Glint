@@ -1,10 +1,6 @@
 package settings
 
-import (
-	"encoding/json"
-
-	"glint/internal/domain"
-)
+import "glint/internal/domain"
 
 func CloneConfig(source Config) Config {
 	clone := source
@@ -16,9 +12,9 @@ func CloneConfig(source Config) Config {
 	for index, service := range source.Services {
 		clonedService := service
 		if service.Options != nil {
-			clonedService.Options = make(map[string]json.RawMessage, len(service.Options))
+			clonedService.Options = make(domain.ServiceOptions, len(service.Options))
 			for key, value := range service.Options {
-				clonedService.Options[key] = append(json.RawMessage(nil), value...)
+				clonedService.Options[key] = value
 			}
 		}
 		clone.Services[index] = clonedService

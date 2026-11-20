@@ -33,11 +33,12 @@ func TestDeepLAdapter(t *testing.T) {
 	defer server.Close()
 
 	adapter := NewDeepLAdapter(server.Client())
+	adapter.endpoint = server.URL
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{"endpoint": server.URL}),
-		map[string]string{"api_key": "secret"},
+		domain.ServiceInstance{ProviderID: domain.ProviderDeepL},
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
 		nil,
 	)
 	if err != nil {
@@ -66,9 +67,14 @@ func TestDeepLAdapterUsesSupportedCodesForSelectedLanguages(t *testing.T) {
 				_, _ = w.Write([]byte(`{"translations":[{"text":"Result"}]}`))
 			}))
 			defer server.Close()
-			_, err := NewDeepLAdapter(server.Client()).Translate(context.Background(),
+			adapter := NewDeepLAdapter(server.Client())
+			adapter.endpoint = server.URL
+			_, err := adapter.Translate(context.Background(),
 				domain.TranslateRequest{Text: "Example", Source: pair.source, Target: pair.target},
-				serviceWithOptions(t, map[string]any{"endpoint": server.URL}), nil, nil)
+				domain.ServiceInstance{ProviderID: domain.ProviderDeepL},
+				domain.CredentialValues{domain.FieldAPIKey: "secret"},
+				nil,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

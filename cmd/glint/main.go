@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"glint/internal/domain"
 	"glint/internal/preview"
 	"glint/internal/profilelock"
+	"glint/internal/providers"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 	"glint/internal/workflow"
@@ -794,7 +794,7 @@ func (a *appWindow) savePreferences(cfg settings.Config) (settings.Config, error
 	return saved, nil
 }
 
-func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (map[string]string, error) {
+func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (domain.CredentialValues, error) {
 	if service.SecretRef == "" {
 		return nil, nil
 	}
@@ -808,7 +808,7 @@ func (a *appWindow) loadServiceSecrets(service domain.ServiceInstance) (map[stri
 
 func (a *appWindow) startServiceValidation(
 	service domain.ServiceInstance,
-	secrets map[string]string,
+	secrets domain.CredentialValues,
 	token int,
 ) {
 	finish := func(err error) {
@@ -838,20 +838,20 @@ func (a *appWindow) startServiceValidation(
 
 func (a *appWindow) saveService(
 	service domain.ServiceInstance,
-	secrets map[string]string,
+	secrets domain.CredentialValues,
 ) (settings.Config, error) {
 	definition, ok := catalog.Definition(service.ProviderID)
 	if !ok {
 		return settings.Config{}, errors.New("未知服务")
 	}
-	values := make(map[string]string, len(secrets))
+	values := make(domain.CredentialValues, len(secrets))
 	for key, value := range secrets {
 		if value != "" {
 			values[key] = value
 		}
 	}
 
-	cfg := cloneSettings(a.currentConfig())
+	cfg := settings.CloneConfig(a.currentConfig())
 	oldRef := ""
 	replaced := false
 	serviceIndex := -1
@@ -922,7 +922,7 @@ func (a *appWindow) deleteService(id string) (settings.Config, error) {
 	if a.store == nil {
 		return settings.Config{}, errors.New("设置存储不可用")
 	}
-	cfg := cloneSettings(a.currentConfig())
+	cfg := settings.CloneConfig(a.currentConfig())
 	secretRef := ""
 	services := make([]domain.ServiceInstance, 0, len(cfg.Services))
 	for _, service := range cfg.Services {
@@ -976,8 +976,8 @@ func (a *appWindow) discardCredential(ref string) {
 
 func credentialValuesMatch(
 	definition domain.ProviderDefinition,
-	expected map[string]string,
-	actual map[string]string,
+	expected domain.CredentialValues,
+	actual domain.CredentialValues,
 ) bool {
 	for _, field := range definition.Fields {
 		if !field.Secret || expected[field.Key] == "" {
@@ -1005,8 +1005,11 @@ func configReferencesSecret(cfg settings.Config, ref string) bool {
 func validateService(
 	definition domain.ProviderDefinition,
 	service domain.ServiceInstance,
-	secrets map[string]string,
+	secrets domain.CredentialValues,
 ) error {
+	if err := catalog.ValidateService(service); err != nil {
+		return err
+	}
 	replaceSecrets := false
 	for _, field := range definition.Fields {
 		if field.Secret && secrets[field.Key] != "" {
@@ -1027,25 +1030,11 @@ func validateService(
 			}
 			continue
 		}
-		raw, ok := service.Options[field.Key]
-		if !ok || len(raw) == 0 || string(raw) == `""` {
-			return fmt.Errorf("请填写%s", field.Label)
-		}
+	}
+	if replaceSecrets && !providers.RequiredCredentialsPresent(definition.Fields, secrets) {
+		return errors.New("请填写完整的服务密钥")
 	}
 	return nil
-}
-
-func cloneSettings(source settings.Config) settings.Config {
-	clone := source
-	clone.Services = make([]domain.ServiceInstance, len(source.Services))
-	for i, service := range source.Services {
-		clone.Services[i] = service
-		clone.Services[i].Options = make(map[string]json.RawMessage, len(service.Options))
-		for key, value := range service.Options {
-			clone.Services[i].Options[key] = append(json.RawMessage(nil), value...)
-		}
-	}
-	return clone
 }
 
 func writePreviews(dir string) error {

@@ -382,9 +382,9 @@ func TestStreamingResultHasNoCopyAction(t *testing.T) {
 func TestTranslationViewPreviewsEnabledServicesBeforeQuery(t *testing.T) {
 	model := NewModel()
 	model.Config.Services = []domain.ServiceInstance{
-		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true},
-		{ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: true},
-		{ID: "disabled", ProviderID: "deepl", Name: "停用服务", Enabled: false},
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
+		{ID: "disabled", ProviderID: domain.ProviderDeepL, Name: "停用服务", Enabled: false},
 	}
 	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()

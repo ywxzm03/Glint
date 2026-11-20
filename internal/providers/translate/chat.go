@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"glint/internal/domain"
@@ -29,7 +28,7 @@ type Adapter interface {
 		ctx context.Context,
 		req domain.TranslateRequest,
 		service domain.ServiceInstance,
-		credentials map[string]string,
+		credentials domain.CredentialValues,
 		emit EmitFunc,
 	) (domain.Translation, error)
 }
@@ -57,9 +56,9 @@ type chatChoice struct {
 }
 
 type chatError struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-	Code    any    `json:"code"`
+	Message string          `json:"message"`
+	Type    string          `json:"type"`
+	Code    json.RawMessage `json:"code"`
 }
 
 type chatResponse struct {
@@ -69,67 +68,56 @@ type chatResponse struct {
 
 type ChatAdapter struct {
 	client        *http.Client
+	endpoint      string
 	defaultStream bool
 }
 
 func newChatAdapter(client *http.Client) *ChatAdapter {
-	return &ChatAdapter{client: httpclient.NoRedirect(client)}
+	return &ChatAdapter{client: httpclient.NoRedirect(client), endpoint: defaultChatEndpoint}
 }
 
 func NewStreamingChatAdapter(client *http.Client) *ChatAdapter {
-	return &ChatAdapter{client: httpclient.NoRedirect(client), defaultStream: true}
+	return &ChatAdapter{
+		client:        httpclient.NoRedirect(client),
+		endpoint:      defaultChatEndpoint,
+		defaultStream: true,
+	}
 }
 
 func (a *ChatAdapter) Translate(
 	ctx context.Context,
 	req domain.TranslateRequest,
 	service domain.ServiceInstance,
-	credentials map[string]string,
+	credentials domain.CredentialValues,
 	emit EmitFunc,
 ) (domain.Translation, error) {
-	endpoint, err := resolveChatEndpoint(service)
+	model := strings.TrimSpace(service.Options[domain.FieldModel])
+	apiKey, err := providers.Credential(credentials, domain.FieldAPIKey, "API Key")
 	if err != nil {
 		return domain.Translation{}, err
 	}
-	model, _, err := httpclient.Option[string](service, "model")
-	if err != nil {
-		return domain.Translation{}, err
-	}
-	prompt, _, err := httpclient.Option[string](service, "prompt")
-	if err != nil {
-		return domain.Translation{}, err
-	}
-	stream, configuredStream, err := httpclient.Option[bool](service, "stream")
-	if err != nil {
-		return domain.Translation{}, err
-	}
-	if !configuredStream {
-		stream = a.defaultStream
-	}
-	if strings.TrimSpace(model) == "" {
+	if model == "" {
 		return domain.Translation{}, errors.New("chat model is empty")
 	}
 	payload := chatRequest{
 		Model: model,
 		Messages: []chatMessage{
-			{Role: "system", Content: translationPrompt(req.Source, req.Target, prompt)},
+			{Role: "system", Content: translationPrompt(req.Source, req.Target, "")},
 			{Role: "user", Content: req.Text},
 		},
-		Stream: stream,
+		Stream: a.defaultStream,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return domain.Translation{}, fmt.Errorf("encode chat request: %w", err)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return domain.Translation{}, fmt.Errorf("create chat request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json, text/event-stream")
-	if apiKey := credentials["api_key"]; apiKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+apiKey)
-	}
+	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -140,7 +128,7 @@ func (a *ChatAdapter) Translate(
 		return domain.Translation{}, err
 	}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if stream || mediaType == "text/event-stream" {
+	if a.defaultStream || mediaType == "text/event-stream" {
 		text, err := readChatStream(resp.Body, emit)
 		if err != nil {
 			return domain.Translation{}, err
@@ -157,21 +145,6 @@ func (a *ChatAdapter) Translate(
 		return domain.Translation{}, err
 	}
 	return domain.Translation{Text: text, Source: req.Source, Target: req.Target, Format: "plain"}, nil
-}
-
-func resolveChatEndpoint(service domain.ServiceInstance) (string, error) {
-	endpoint, _, err := httpclient.Option[string](service, "endpoint")
-	if err != nil {
-		return "", err
-	}
-	endpoint = strings.TrimSpace(endpoint)
-	if endpoint == "" {
-		endpoint = defaultChatEndpoint
-	}
-	if _, err := url.ParseRequestURI(endpoint); err != nil {
-		return "", fmt.Errorf("invalid chat endpoint: %w", err)
-	}
-	return endpoint, nil
 }
 
 func readChatStream(body io.Reader, emit EmitFunc) (string, error) {

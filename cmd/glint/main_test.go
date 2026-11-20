@@ -102,19 +102,22 @@ func TestValidateServiceRequiresSecretForNewInstance(t *testing.T) {
 	}
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://open.bigmodel.cn/api/paas/v4/chat/completions"`),
-			"model":    json.RawMessage(`"gpt-test"`),
+		Options: domain.ServiceOptions{
+			domain.FieldModel: "gpt-test",
 		},
 	}
 
 	if err := validateService(definition, service, nil); err == nil {
 		t.Fatal("missing API key should reject the service")
 	}
-	if err := validateService(definition, service, map[string]string{"api_key": "secret"}); err != nil {
+	if err := validateService(
+		definition,
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+	); err != nil {
 		t.Fatalf("valid service rejected: %v", err)
 	}
 }
@@ -218,8 +221,8 @@ func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
 	model := preview.NewModel()
 	model.PrepareInputTranslation()
 	model.Config.Services = []domain.ServiceInstance{
-		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true},
-		{ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: true},
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
 	}
 	now := time.Unix(20, 0)
 	app := &appWindow{model: model}
@@ -277,12 +280,11 @@ func TestValidateServiceRequiresAllSecretsWhenReplacingCredentials(t *testing.T)
 	}
 	service := domain.ServiceInstance{
 		ID:         "volcengine-ocr",
-		ProviderID: "volcengine-ocr",
+		ProviderID: domain.ProviderVolcengineOCR,
 		Name:       "火山 OCR",
 		SecretRef:  "services/volcengine-ocr/old",
-		Options: map[string]json.RawMessage{
-			"region":   json.RawMessage(`"cn-north-1"`),
-			"endpoint": json.RawMessage(`"https://visual.volcengineapi.com"`),
+		Options: domain.ServiceOptions{
+			domain.FieldMode: "text_block",
 		},
 	}
 
@@ -292,14 +294,17 @@ func TestValidateServiceRequiresAllSecretsWhenReplacingCredentials(t *testing.T)
 	if err := validateService(
 		definition,
 		service,
-		map[string]string{"access_key": "new-access"},
+		domain.CredentialValues{domain.FieldAccessKey: "new-access"},
 	); err == nil {
 		t.Fatal("partial credential replacement should be rejected")
 	}
 	if err := validateService(
 		definition,
 		service,
-		map[string]string{"access_key": "new-access", "secret_key": "new-secret"},
+		domain.CredentialValues{
+			domain.FieldAccessKey: "new-access",
+			domain.FieldSecretKey: "new-secret",
+		},
 	); err != nil {
 		t.Fatalf("complete credential replacement rejected: %v", err)
 	}
@@ -326,12 +331,12 @@ func TestSaveServiceRemovesNewSecretWhenConfigCommitFails(t *testing.T) {
 	var writtenRef string
 	var deletedRef string
 	app.runtime = &runtimeServices{
-		WriteCredential: func(_ context.Context, ref string, _ map[string]string) error {
+		WriteCredential: func(_ context.Context, ref string, _ domain.CredentialValues) error {
 			writtenRef = ref
 			return nil
 		},
-		ReadCredential: func(_ context.Context, _ string) (map[string]string, error) {
-			return map[string]string{"api_key": "secret"}, nil
+		ReadCredential: func(_ context.Context, _ string) (domain.CredentialValues, error) {
+			return domain.CredentialValues{domain.FieldAPIKey: "secret"}, nil
 		},
 		DeleteCredential: func(_ context.Context, ref string) error {
 			deletedRef = ref
@@ -340,16 +345,15 @@ func TestSaveServiceRemovesNewSecretWhenConfigCommitFails(t *testing.T) {
 	}
 	service := domain.ServiceInstance{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://api.deepl.com/v2/translate"`),
-			"model":    json.RawMessage(`"default"`),
-		},
 	}
 
-	_, err = app.saveService(service, map[string]string{"api_key": "secret"})
+	_, err = app.saveService(
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+	)
 	if !errors.Is(err, settings.ErrRevisionConflict) {
 		t.Fatalf("error = %v, want ErrRevisionConflict", err)
 	}
@@ -371,14 +375,10 @@ func TestSaveServicePreservesExistingSecretRefWithoutReplacement(t *testing.T) {
 	cfg := settings.DefaultConfig()
 	cfg.Services = []domain.ServiceInstance{{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
 		SecretRef:  "services/deepl/existing",
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://api.deepl.com/v2/translate"`),
-			"model":    json.RawMessage(`"default"`),
-		},
 	}}
 	cfg.PreferredTranslationServiceID = "deepl"
 	initial, err := store.Save(cfg)
@@ -389,7 +389,7 @@ func TestSaveServicePreservesExistingSecretRefWithoutReplacement(t *testing.T) {
 	app := &appWindow{store: store}
 	app.setConfig(initial)
 	app.runtime = &runtimeServices{
-		WriteCredential: func(context.Context, string, map[string]string) error {
+		WriteCredential: func(context.Context, string, domain.CredentialValues) error {
 			t.Fatal("saving non-secret fields must not rotate credentials")
 			return nil
 		},
@@ -432,10 +432,10 @@ func TestSaveServiceVerifiesCredentialBeforeCommittingConfig(t *testing.T) {
 	app := &appWindow{store: store}
 	app.setConfig(initial)
 	app.runtime = &runtimeServices{
-		WriteCredential: func(context.Context, string, map[string]string) error {
+		WriteCredential: func(context.Context, string, domain.CredentialValues) error {
 			return nil
 		},
-		ReadCredential: func(context.Context, string) (map[string]string, error) {
+		ReadCredential: func(context.Context, string) (domain.CredentialValues, error) {
 			return nil, errors.New("credential missing")
 		},
 		DeleteCredential: func(_ context.Context, ref string) error {
@@ -445,16 +445,18 @@ func TestSaveServiceVerifiesCredentialBeforeCommittingConfig(t *testing.T) {
 	}
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://open.bigmodel.cn/api/paas/v4/chat/completions"`),
-			"model":    json.RawMessage(`"glm-4-flash"`),
+		Options: domain.ServiceOptions{
+			domain.FieldModel: "glm-4-flash",
 		},
 	}
 
-	if _, err := app.saveService(service, map[string]string{"api_key": "secret"}); err == nil {
+	if _, err := app.saveService(
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+	); err == nil {
 		t.Fatal("unreadable credential must reject the config commit")
 	}
 	if deletedRef == "" {
@@ -475,13 +477,13 @@ func TestServiceCredentialSurvivesSettingsStoreReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials := map[string]map[string]string{}
+	credentials := map[string]domain.CredentialValues{}
 	runtime := &runtimeServices{
-		WriteCredential: func(_ context.Context, ref string, values map[string]string) error {
+		WriteCredential: func(_ context.Context, ref string, values domain.CredentialValues) error {
 			credentials[ref] = values
 			return nil
 		},
-		ReadCredential: func(_ context.Context, ref string) (map[string]string, error) {
+		ReadCredential: func(_ context.Context, ref string) (domain.CredentialValues, error) {
 			values, ok := credentials[ref]
 			if !ok {
 				return nil, errors.New("credential missing")
@@ -497,15 +499,17 @@ func TestServiceCredentialSurvivesSettingsStoreReopen(t *testing.T) {
 	first.setConfig(initial)
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://open.bigmodel.cn/api/paas/v4/chat/completions"`),
-			"model":    json.RawMessage(`"glm-4-flash"`),
+		Options: domain.ServiceOptions{
+			domain.FieldModel: "glm-4-flash",
 		},
 	}
-	if _, err := first.saveService(service, map[string]string{"api_key": "secret"}); err != nil {
+	if _, err := first.saveService(
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -526,7 +530,7 @@ func TestServiceCredentialSurvivesSettingsStoreReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if values["api_key"] != "secret" {
+	if values[domain.FieldAPIKey] != "secret" {
 		t.Fatalf("reloaded credential = %#v", values)
 	}
 }

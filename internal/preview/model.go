@@ -92,26 +92,26 @@ type Model struct {
 
 	Config                   settings.Config
 	ServiceDraft             *domain.ServiceInstance
-	ServiceOptions           map[string]string
-	SecretValues             map[string]string
-	SecretVisible            map[string]bool
-	SecretChanged            map[string]bool
+	ServiceOptions           domain.ServiceOptions
+	SecretValues             domain.CredentialValues
+	SecretVisible            map[domain.ProviderFieldKey]bool
+	SecretChanged            map[domain.ProviderFieldKey]bool
 	SettingsNotice           string
 	ServiceValidating        bool
 	ServiceValidationMessage string
 	ServiceValidationOK      bool
 	OnSavePreferences        func(settings.Config) (settings.Config, error)
-	OnSaveService            func(domain.ServiceInstance, map[string]string) (settings.Config, error)
+	OnSaveService            func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error)
 	OnDeleteService          func(string) (settings.Config, error)
-	OnLoadServiceSecrets     func(domain.ServiceInstance) (map[string]string, error)
-	OnValidateService        func(domain.ServiceInstance, map[string]string, int)
+	OnLoadServiceSecrets     func(domain.ServiceInstance) (domain.CredentialValues, error)
+	OnValidateService        func(domain.ServiceInstance, domain.CredentialValues, int)
 	OnShortcutCapture        func(bool)
 	OnShortcutCaptureReady   func(time.Time)
 
 	addingService          bool
 	serviceValidationToken int
 	serviceBaseline        domain.ServiceInstance
-	secretBaseline         map[string]string
+	secretBaseline         domain.CredentialValues
 	servicePersisted       bool
 	shortcutCapture        shortcutTarget
 	shortcutCandidate      string

@@ -13,12 +13,9 @@ import (
 )
 
 func TestChatEndpointUsesBuiltInDefaultWhenNotConfigured(t *testing.T) {
-	endpoint, err := resolveChatEndpoint(serviceWithOptions(t, map[string]any{"model": "glm-4-flash"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if endpoint != "https://open.bigmodel.cn/api/paas/v4/chat/completions" {
-		t.Fatalf("endpoint = %q", endpoint)
+	adapter := newChatAdapter(nil)
+	if adapter.endpoint != "https://open.bigmodel.cn/api/paas/v4/chat/completions" {
+		t.Fatalf("endpoint = %q", adapter.endpoint)
 	}
 }
 
@@ -37,15 +34,12 @@ func TestChatAdapterCompleteJSON(t *testing.T) {
 	defer server.Close()
 
 	adapter := newChatAdapter(server.Client())
+	adapter.endpoint = server.URL
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{
-			"endpoint": server.URL,
-			"model":    "test-model",
-			"prompt":   "Translate faithfully",
-		}),
-		map[string]string{"api_key": "secret"},
+		chatService("test-model"),
+		chatCredentials(),
 		nil,
 	)
 	if err != nil {
@@ -58,9 +52,8 @@ func TestChatAdapterCompleteJSON(t *testing.T) {
 		t.Fatalf("request = %+v", got)
 	}
 	instructions := got.Messages[0]
-	if instructions.Role != "system" || !strings.Contains(instructions.Content, "Translate faithfully") ||
-		!strings.Contains(instructions.Content, "from en to zh-Hans") {
-		t.Fatalf("system message = %+v, want the custom prompt and selected translation direction", instructions)
+	if instructions.Role != "system" || !strings.Contains(instructions.Content, "from en to zh-Hans") {
+		t.Fatalf("system message = %+v, want the selected translation direction", instructions)
 	}
 }
 
@@ -90,14 +83,13 @@ func TestChatAdapterJSONRequiresFinishReason(t *testing.T) {
 			}))
 			defer server.Close()
 
-			result, err := newChatAdapter(server.Client()).Translate(
+			adapter := newChatAdapter(server.Client())
+			adapter.endpoint = server.URL
+			result, err := adapter.Translate(
 				context.Background(),
 				domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
-				serviceWithOptions(t, map[string]any{
-					"endpoint": server.URL,
-					"model":    "test-model",
-				}),
-				map[string]string{"api_key": "secret"},
+				chatService("test-model"),
+				chatCredentials(),
 				nil,
 			)
 			var providerErr *Error
@@ -122,16 +114,13 @@ func TestChatAdapterStreamsUTF8AcrossChunks(t *testing.T) {
 
 	var deltas []string
 	adapter := newChatAdapter(server.Client())
+	adapter.endpoint = server.URL
+	adapter.defaultStream = true
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hi", Source: "en", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{
-			"endpoint": server.URL,
-			"model":    "test-model",
-			"prompt":   "Translate",
-			"stream":   true,
-		}),
-		map[string]string{"api_key": "secret"},
+		chatService("test-model"),
+		chatCredentials(),
 		func(delta string) { deltas = append(deltas, delta) },
 	)
 	if err != nil {
@@ -159,14 +148,12 @@ func TestStreamingChatAdapterStreamsByDefault(t *testing.T) {
 	defer server.Close()
 
 	adapter := NewStreamingChatAdapter(server.Client())
+	adapter.endpoint = server.URL
 	result, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{
-			"endpoint": server.URL,
-			"model":    "test-model",
-		}),
-		map[string]string{"api_key": "secret"},
+		chatService("test-model"),
+		chatCredentials(),
 		nil,
 	)
 	if err != nil {
@@ -185,15 +172,13 @@ func TestChatAdapterRejectsTruncatedStream(t *testing.T) {
 	defer server.Close()
 
 	adapter := newChatAdapter(server.Client())
+	adapter.endpoint = server.URL
+	adapter.defaultStream = true
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hi", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{
-			"endpoint": server.URL,
-			"model":    "test-model",
-			"stream":   true,
-		}),
-		map[string]string{"api_key": "secret"},
+		chatService("test-model"),
+		chatCredentials(),
 		nil,
 	)
 	var providerErr *Error
@@ -202,23 +187,18 @@ func TestChatAdapterRejectsTruncatedStream(t *testing.T) {
 	}
 }
 
-func serviceWithOptions(t *testing.T, values map[string]any) domain.ServiceInstance {
-	t.Helper()
-	options := make(map[string]json.RawMessage, len(values))
-	for key, value := range values {
-		data, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		options[key] = data
-	}
+func chatService(model string) domain.ServiceInstance {
 	return domain.ServiceInstance{
 		ID:         "service-1",
-		ProviderID: "test",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "Test",
 		Enabled:    true,
-		Options:    options,
+		Options:    domain.ServiceOptions{domain.FieldModel: model},
 	}
+}
+
+func chatCredentials() domain.CredentialValues {
+	return domain.CredentialValues{domain.FieldAPIKey: "secret"}
 }
 
 func TestChatAdapterRejectsRedirect(t *testing.T) {
@@ -232,14 +212,12 @@ func TestChatAdapterRejectsRedirect(t *testing.T) {
 	defer source.Close()
 
 	adapter := newChatAdapter(source.Client())
+	adapter.endpoint = source.URL
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{
-			"endpoint": source.URL,
-			"model":    "test-model",
-		}),
-		map[string]string{"api_key": "secret"},
+		chatService("test-model"),
+		chatCredentials(),
 		nil,
 	)
 	var providerErr *Error
@@ -256,11 +234,12 @@ func TestChatAdapterRejectsEmptySuccessfulResponse(t *testing.T) {
 	defer server.Close()
 
 	adapter := newChatAdapter(server.Client())
+	adapter.endpoint = server.URL
 	_, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
-		serviceWithOptions(t, map[string]any{"endpoint": server.URL, "model": "model"}),
-		map[string]string{"api_key": "secret"},
+		chatService("model"),
+		chatCredentials(),
 		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), "empty") {

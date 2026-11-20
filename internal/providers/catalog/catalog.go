@@ -1,61 +1,55 @@
 package catalog
 
 import (
-	"encoding/json"
-	"sort"
+	"slices"
 
 	"glint/internal/domain"
 )
 
-var definitions = map[string]domain.ProviderDefinition{
-	"deepl": {
-		ID: "deepl", Name: "DeepL", Category: "translate",
+var definitions = map[domain.ProviderID]domain.ProviderDefinition{
+	domain.ProviderDeepL: {
+		ID: domain.ProviderDeepL, Name: "DeepL", Category: domain.ProviderTranslation,
 		Fields: []domain.ProviderField{
-			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
+			{Key: domain.FieldAPIKey, Label: "API Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
 		},
 	},
-	"zhipu": {
-		ID: "zhipu", Name: "智谱翻译", Category: "translate",
+	domain.ProviderZhipu: {
+		ID: domain.ProviderZhipu, Name: "智谱翻译", Category: domain.ProviderTranslation,
 		Fields: []domain.ProviderField{
 			{
-				Key: "model", Label: "模型", Kind: "text", Required: true,
-				Default: rawString("glm-4-flash"),
+				Key: domain.FieldModel, Label: "模型", Kind: domain.ProviderFieldText, Required: true,
+				Default: "glm-4-flash",
 			},
-			{Key: "api_key", Label: "API Key", Kind: "password", Required: true, Secret: true},
+			{Key: domain.FieldAPIKey, Label: "API Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
 		},
 	},
-	"volcengine-ocr": {
-		ID: "volcengine-ocr", Name: "火山 OCR", Category: "ocr",
+	domain.ProviderVolcengineOCR: {
+		ID: domain.ProviderVolcengineOCR, Name: "火山 OCR", Category: domain.ProviderOCR,
 		Fields: []domain.ProviderField{
-			{Key: "access_key", Label: "Access Key", Kind: "password", Required: true, Secret: true},
-			{Key: "secret_key", Label: "Secret Key", Kind: "password", Required: true, Secret: true},
+			{Key: domain.FieldAccessKey, Label: "Access Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
+			{Key: domain.FieldSecretKey, Label: "Secret Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
 			{
-				Key: "mode", Label: "识别模式", Kind: "select", Default: rawString("text_block"),
+				Key: domain.FieldMode, Label: "识别模式", Kind: domain.ProviderFieldSelect, Default: "text_block",
 				Choices: []string{"default", "text_block"},
 			},
 		},
 	},
 }
 
-func Definition(id string) (domain.ProviderDefinition, bool) {
+func Definition(id domain.ProviderID) (domain.ProviderDefinition, bool) {
 	definition, ok := definitions[id]
 	return definition, ok
 }
 
 func All() []domain.ProviderDefinition {
-	ids := make([]string, 0, len(definitions))
+	ids := make([]domain.ProviderID, 0, len(definitions))
 	for id := range definitions {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	result := make([]domain.ProviderDefinition, 0, len(ids))
 	for _, id := range ids {
 		result = append(result, definitions[id])
 	}
 	return result
-}
-
-func rawString(value string) json.RawMessage {
-	data, _ := json.Marshal(value)
-	return data
 }

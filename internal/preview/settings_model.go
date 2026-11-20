@@ -1,11 +1,9 @@
 package preview
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"maps"
 	"strconv"
 
 	"glint/internal/domain"
@@ -16,9 +14,9 @@ import (
 
 func cloneService(source domain.ServiceInstance) domain.ServiceInstance {
 	clone := source
-	clone.Options = make(map[string]json.RawMessage, len(source.Options))
+	clone.Options = make(domain.ServiceOptions, len(source.Options))
 	for key, value := range source.Options {
-		clone.Options[key] = append(json.RawMessage(nil), value...)
+		clone.Options[key] = value
 	}
 	return clone
 }
@@ -27,20 +25,20 @@ func serviceWithSupportedOptions(
 	service domain.ServiceInstance,
 	definition domain.ProviderDefinition,
 ) domain.ServiceInstance {
-	supported := make(map[string]json.RawMessage, len(definition.Fields))
+	supported := make(domain.ServiceOptions, len(definition.Fields))
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
 		}
 		if value, ok := service.Options[field.Key]; ok {
-			supported[field.Key] = append(json.RawMessage(nil), value...)
+			supported[field.Key] = value
 		}
 	}
 	service.Options = supported
 	return service
 }
 
-func (m *Model) servicesByCategory(category string) []domain.ServiceInstance {
+func (m *Model) servicesByCategory(category domain.ProviderCategory) []domain.ServiceInstance {
 	var services []domain.ServiceInstance
 	for _, service := range m.Config.Services {
 		definition, ok := catalog.Definition(service.ProviderID)
@@ -65,7 +63,7 @@ func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
 	var services []domain.ServiceInstance
 	for _, service := range m.Config.Services {
 		definition, ok := catalog.Definition(service.ProviderID)
-		if ok && definition.Category == "translate" && service.Enabled {
+		if ok && definition.Category == domain.ProviderTranslation && service.Enabled {
 			services = append(services, service)
 		}
 	}
@@ -78,18 +76,18 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.addingService = false
 	m.ServiceDraft = ptr(cloneService(service))
 	m.serviceBaseline = cloneService(service)
-	m.secretBaseline = map[string]string{}
+	m.secretBaseline = domain.CredentialValues{}
 	m.servicePersisted = m.hasService(service.ID)
-	m.ServiceOptions = map[string]string{}
-	m.SecretValues = map[string]string{}
-	m.SecretVisible = map[string]bool{}
-	m.SecretChanged = map[string]bool{}
+	m.ServiceOptions = domain.ServiceOptions{}
+	m.SecretValues = domain.CredentialValues{}
+	m.SecretVisible = map[domain.ProviderFieldKey]bool{}
+	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
 	m.invalidateServiceValidation()
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
 		}
-		m.ServiceOptions[field.Key] = optionText(service.Options[field.Key])
+		m.ServiceOptions[field.Key] = service.Options[field.Key]
 	}
 	m.SettingsNotice = ""
 	if service.SecretRef == "" || m.OnLoadServiceSecrets == nil {
@@ -113,10 +111,10 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.ServiceDraft.SecretRef = ""
 		m.SettingsNotice = "无法读取完整服务密钥，请重新输入"
 	}
-	m.secretBaseline = cloneStringMap(m.SecretValues)
+	m.secretBaseline = cloneCredentialValues(m.SecretValues)
 }
 
-func hasRequiredSecrets(definition domain.ProviderDefinition, values map[string]string) bool {
+func hasRequiredSecrets(definition domain.ProviderDefinition, values domain.CredentialValues) bool {
 	for _, field := range definition.Fields {
 		if field.Secret && field.Required && values[field.Key] == "" {
 			return false
@@ -131,13 +129,13 @@ func (m *Model) beginNewService(def domain.ProviderDefinition) {
 		ProviderID: def.ID,
 		Name:       def.Name,
 		Enabled:    true,
-		Options:    map[string]json.RawMessage{},
+		Options:    domain.ServiceOptions{},
 	}
 	for _, field := range def.Fields {
-		if field.Secret || len(field.Default) == 0 {
+		if field.Secret || field.Default == "" {
 			continue
 		}
-		service.Options[field.Key] = append(json.RawMessage(nil), field.Default...)
+		service.Options[field.Key] = field.Default
 	}
 	m.beginService(service)
 }
@@ -280,7 +278,7 @@ func (m *Model) serviceFromEditor() (domain.ServiceInstance, error) {
 		return domain.ServiceInstance{}, errors.New("未知服务")
 	}
 	service := cloneService(*m.ServiceDraft)
-	service.Options = make(map[string]json.RawMessage, len(definition.Fields))
+	service.Options = make(domain.ServiceOptions, len(definition.Fields))
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
@@ -289,16 +287,12 @@ func (m *Model) serviceFromEditor() (domain.ServiceInstance, error) {
 		if !exists || value == "" {
 			continue
 		}
-		raw, err := optionRaw(field.Kind, value)
-		if err != nil {
-			return domain.ServiceInstance{}, fmt.Errorf("%s格式不正确", field.Label)
-		}
-		service.Options[field.Key] = raw
+		service.Options[field.Key] = value
 	}
 	return service, nil
 }
 
-func (m *Model) secretUpdates() map[string]string {
+func (m *Model) secretUpdates() domain.CredentialValues {
 	changed := false
 	for _, value := range m.SecretChanged {
 		changed = changed || value
@@ -306,7 +300,7 @@ func (m *Model) secretUpdates() map[string]string {
 	if !changed {
 		return nil
 	}
-	values := make(map[string]string, len(m.SecretValues))
+	values := make(domain.CredentialValues, len(m.SecretValues))
 	for key, value := range m.SecretValues {
 		values[key] = value
 	}
@@ -325,9 +319,9 @@ func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID stri
 		m.serviceBaseline = cloneService(service)
 		break
 	}
-	m.secretBaseline = cloneStringMap(m.SecretValues)
+	m.secretBaseline = cloneCredentialValues(m.SecretValues)
 	m.servicePersisted = true
-	m.SecretChanged = map[string]bool{}
+	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
 	m.SettingsNotice = ""
 }
 
@@ -342,7 +336,7 @@ func (m *Model) serviceDirty() bool {
 	if err != nil || !sameService(current, m.serviceBaseline) {
 		return true
 	}
-	return !sameStringMap(m.SecretValues, m.secretBaseline)
+	return !maps.Equal(m.SecretValues, m.secretBaseline)
 }
 
 func (m *Model) hasService(id string) bool {
@@ -363,32 +357,14 @@ func sameService(left, right domain.ServiceInstance) bool {
 		len(left.Options) != len(right.Options) {
 		return false
 	}
-	for key, leftValue := range left.Options {
-		rightValue, ok := right.Options[key]
-		if !ok || !bytes.Equal(leftValue, rightValue) {
-			return false
-		}
-	}
-	return true
+	return maps.Equal(left.Options, right.Options)
 }
 
-func sameStringMap(left, right map[string]string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for key, leftValue := range left {
-		if right[key] != leftValue {
-			return false
-		}
-	}
-	return true
-}
-
-func cloneStringMap(source map[string]string) map[string]string {
+func cloneCredentialValues(source domain.CredentialValues) domain.CredentialValues {
 	if source == nil {
 		return nil
 	}
-	clone := make(map[string]string, len(source))
+	clone := make(domain.CredentialValues, len(source))
 	for key, value := range source {
 		clone[key] = value
 	}
@@ -412,7 +388,7 @@ func (m *Model) beginServiceValidation() {
 		m.finishServiceValidationWithToken(token, errors.New("服务验证不可用"))
 		return
 	}
-	secrets := make(map[string]string, len(m.SecretValues))
+	secrets := make(domain.CredentialValues, len(m.SecretValues))
 	for key, value := range m.SecretValues {
 		secrets[key] = value
 	}
@@ -474,54 +450,20 @@ func (m *Model) savePreferences() {
 	m.SettingsNotice = ""
 }
 
-func (m *Model) nextServiceID(providerID string) string {
+func (m *Model) nextServiceID(providerID domain.ProviderID) string {
+	base := string(providerID)
 	used := map[string]bool{}
 	for _, service := range m.Config.Services {
 		used[service.ID] = true
 	}
-	if !used[providerID] {
-		return providerID
+	if !used[base] {
+		return base
 	}
 	for i := 2; ; i++ {
-		id := providerID + "-" + strconv.Itoa(i)
+		id := base + "-" + strconv.Itoa(i)
 		if !used[id] {
 			return id
 		}
-	}
-}
-
-func optionText(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return text
-	}
-	return string(raw)
-}
-
-func optionRaw(kind, value string) (json.RawMessage, error) {
-	switch kind {
-	case "number":
-		var number json.Number = json.Number(value)
-		if _, err := number.Int64(); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(value), nil
-	case "boolean":
-		parsed, err := strconv.ParseBool(value)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(parsed)
-	case "json":
-		if !json.Valid([]byte(value)) {
-			return nil, fmt.Errorf("invalid JSON")
-		}
-		return json.RawMessage(value), nil
-	default:
-		return json.Marshal(value)
 	}
 }
 

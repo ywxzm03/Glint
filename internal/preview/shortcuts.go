@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"glint/internal/settings"
+
 	"github.com/egoist/mygo/ui"
 )
 

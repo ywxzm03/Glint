@@ -73,7 +73,7 @@ func (m *Model) serviceEditorField(c *ui.Context, d design, field domain.Provide
 			m.SecretChanged[field.Key] = true
 			m.invalidateServiceValidation()
 		}
-	case field.Kind == "select":
+	case field.Kind == domain.ProviderFieldSelect:
 		m.serviceSelect(c, d, field)
 	default:
 		value := m.ServiceOptions[field.Key]
@@ -84,16 +84,23 @@ func (m *Model) serviceEditorField(c *ui.Context, d design, field domain.Provide
 	}
 }
 
-func (m *Model) serviceTextInput(c *ui.Context, d design, key, label string, value *string, secret bool) bool {
-	shell := ui.Row(c.Key("service-field-"+key)).FillWidth().Height(serviceControlHeight).
+func (m *Model) serviceTextInput(
+	c *ui.Context,
+	d design,
+	key domain.ProviderFieldKey,
+	label string,
+	value *string,
+	secret bool,
+) bool {
+	shell := ui.Row(c.Key("service-field-"+string(key))).FillWidth().Height(serviceControlHeight).
 		AlignItems(ui.Center).Background(d.rail).Border(1, d.border).Radius(serviceControlRadius)
 	if secret {
-		shell.Label("secret-field-"+key).Padding(0, 2, 0, 0)
+		shell.Label("secret-field-"+string(key)).Padding(0, 2, 0, 0)
 	}
 	changed := false
 	shell.Children(func() {
 		visible := m.SecretVisible[key]
-		input := ui.TextInputBase(c.Key("service-value-"+key), value).Label(label).
+		input := ui.TextInputBase(c.Key("service-value-"+string(key)), value).Label(label).
 			Grow(1).MinWidth(0).FillHeight().PaddingX(serviceInputPadding).
 			Background(ui.Transparent).FontSize(serviceLabelSize).TextColor(d.text)
 		if secret && !visible {
@@ -110,12 +117,18 @@ func (m *Model) serviceTextInput(c *ui.Context, d design, key, label string, val
 	return changed
 }
 
-func secretVisibilityButton(c *ui.Context, d design, key, field string, visible bool) ui.Element {
+func secretVisibilityButton(
+	c *ui.Context,
+	d design,
+	key domain.ProviderFieldKey,
+	field string,
+	visible bool,
+) ui.Element {
 	label, icon := "显示 "+field, iconEye
 	if visible {
 		label, icon = "隐藏 "+field, iconEyeOff
 	}
-	button := ui.ButtonBase(c.Key("secret-visibility-"+key)).
+	button := ui.ButtonBase(c.Key("secret-visibility-"+string(key))).
 		Size(26, 26).Radius(5).Label(label)
 	if button.Hovered() {
 		button.Background(d.surfaceHover)
@@ -129,7 +142,7 @@ func secretVisibilityButton(c *ui.Context, d design, key, field string, visible 
 func (m *Model) serviceSelect(c *ui.Context, d design, field domain.ProviderField) {
 	value := m.ServiceOptions[field.Key]
 	if value == "" {
-		value = optionText(field.Default)
+		value = field.Default
 	}
 	selected := serviceChoiceLabel(field.Key, value)
 	labels := make([]string, len(field.Choices))
@@ -150,8 +163,8 @@ func (m *Model) serviceSelect(c *ui.Context, d design, field domain.ProviderFiel
 	}
 }
 
-func serviceChoiceLabel(field, value string) string {
-	if field == "mode" {
+func serviceChoiceLabel(field domain.ProviderFieldKey, value string) string {
+	if field == domain.FieldMode {
 		switch value {
 		case "default":
 			return "通用"

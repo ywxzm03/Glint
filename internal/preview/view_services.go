@@ -20,11 +20,11 @@ const (
 )
 
 var serviceGroups = [...]struct {
-	category string
+	category domain.ProviderCategory
 	title    string
 }{
-	{category: "translate", title: "翻译"},
-	{category: "ocr", title: "OCR"},
+	{category: domain.ProviderTranslation, title: "翻译"},
+	{category: domain.ProviderOCR, title: "OCR"},
 }
 
 func (m *Model) servicesPage(c *ui.Context, d design) {
@@ -69,7 +69,7 @@ func (m *Model) serviceListPane(c *ui.Context, d design) {
 	})
 }
 
-func (m *Model) servicesForList(category string) []domain.ServiceInstance {
+func (m *Model) servicesForList(category domain.ProviderCategory) []domain.ServiceInstance {
 	services := m.servicesByCategory(category)
 	if m.ServiceDraft == nil || m.servicePersisted {
 		return services
@@ -219,7 +219,7 @@ func (m *Model) addServiceDialog(c *ui.Context, d design) {
 	}).Label("添加服务")
 }
 
-func catalogForCategory(category string) []domain.ProviderDefinition {
+func catalogForCategory(category domain.ProviderCategory) []domain.ProviderDefinition {
 	var definitions []domain.ProviderDefinition
 	for _, definition := range catalog.All() {
 		if definition.Category == category {
@@ -235,7 +235,7 @@ func addServiceProviderButton(
 	definition domain.ProviderDefinition,
 	onClick func(),
 ) {
-	button := ui.ButtonBase(c.Key("add-provider-"+definition.ID)).Label(definition.Name).
+	button := ui.ButtonBase(c.Key("add-provider-"+string(definition.ID))).Label(definition.Name).
 		FillWidth().Height(38).PaddingX(10).Gap(8).Radius(8).
 		Background(d.surface).Border(1, d.border)
 	if button.Hovered() {

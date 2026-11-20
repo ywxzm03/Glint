@@ -1,7 +1,6 @@
 package preview
 
 import (
-	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
@@ -73,10 +72,10 @@ func TestSettingsPagesOmitPreferredServiceSelectors(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
-		{ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true, Options: map[string]json.RawMessage{}},
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true, Options: domain.ServiceOptions{}},
 		{
-			ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Name: "火山 OCR", Enabled: true,
-			Options: map[string]json.RawMessage{},
+			ID: "volcengine-ocr", ProviderID: domain.ProviderVolcengineOCR, Name: "火山 OCR", Enabled: true,
+			Options: domain.ServiceOptions{},
 		},
 	}
 	cfg.PreferredTranslationServiceID = "deepl"
@@ -221,10 +220,10 @@ func TestServicesPagePreservesFullWidthAndShiftsDown(t *testing.T) {
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
-		Options:    map[string]json.RawMessage{},
+		Options:    domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -405,18 +404,16 @@ func TestServicesPageKeepsListAndEditorSideBySide(t *testing.T) {
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
 		{
-			ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-			Options: map[string]json.RawMessage{
-				"endpoint": json.RawMessage(`"https://api-free.deepl.com/v2/translate"`),
-			},
+			ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+			Options: domain.ServiceOptions{},
 		},
 		{
-			ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: false,
-			Options: map[string]json.RawMessage{},
+			ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: false,
+			Options: domain.ServiceOptions{},
 		},
 		{
-			ID: "volcengine-ocr", ProviderID: "volcengine-ocr", Name: "火山 OCR", Enabled: true,
-			Options: map[string]json.RawMessage{},
+			ID: "volcengine-ocr", ProviderID: domain.ProviderVolcengineOCR, Name: "火山 OCR", Enabled: true,
+			Options: domain.ServiceOptions{domain.FieldMode: "text_block"},
 		},
 	}
 	model.SetConfig(cfg)
@@ -471,8 +468,8 @@ func TestServiceListUsesNavigationSizeAndCompactSwitch(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{{
-		ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-		Options: map[string]json.RawMessage{},
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		Options: domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -495,8 +492,8 @@ func TestServiceListActionsHaveNoHoverTooltip(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{{
-		ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-		Options: map[string]json.RawMessage{},
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		Options: domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -566,12 +563,12 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
 		{
-			ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-			Options: map[string]json.RawMessage{},
+			ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+			Options: domain.ServiceOptions{},
 		},
 		{
-			ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: false,
-			Options: map[string]json.RawMessage{},
+			ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: false,
+			Options: domain.ServiceOptions{domain.FieldModel: "glm-4-flash"},
 		},
 	}
 	model.SetConfig(cfg)
@@ -587,7 +584,7 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	if model.Config.Services[0].Enabled {
 		t.Fatal("clicking the list switch should disable the service")
 	}
-	if _, ok := model.Config.Services[0].Options["endpoint"]; ok {
+	if _, ok := model.Config.Services[0].Options[domain.ProviderFieldKey("endpoint")]; ok {
 		t.Fatal("toggling a service should remove the legacy endpoint option")
 	}
 	if _, ok := tester.AccessByRole(ui.RoleButton, "DeepL"); !ok {
@@ -608,11 +605,11 @@ func TestServiceListToggleFailureKeepsStateAndShowsNotice(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{{
-		ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-		Options: map[string]json.RawMessage{},
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		Options: domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
-	model.OnSaveService = func(domain.ServiceInstance, map[string]string) (settings.Config, error) {
+	model.OnSaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
 		return settings.Config{}, errors.New("保存失败")
 	}
 	model.beginService(cfg.Services[0])
@@ -637,8 +634,8 @@ func TestServiceListEnabledSwitchUsesVividBlue(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{{
-		ID: "deepl", ProviderID: "deepl", Name: "DeepL", Enabled: true,
-		Options: map[string]json.RawMessage{},
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		Options: domain.ServiceOptions{},
 	}}
 	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -666,7 +663,7 @@ func TestServiceListEnabledSwitchUsesVividBlue(t *testing.T) {
 
 func TestServiceEditorOmitsNameEndpointAndPromptFields(t *testing.T) {
 	for _, definition := range catalog.All() {
-		t.Run(definition.ID, func(t *testing.T) {
+		t.Run(string(definition.ID), func(t *testing.T) {
 			model := NewModel()
 			model.Section = SectionServices
 			model.beginNewService(definition)
@@ -1018,7 +1015,7 @@ func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 		t.Fatalf("services = %+v", model.Config.Services)
 	}
 	added := model.Config.Services[0]
-	if added.ProviderID != "deepl" || !added.Enabled {
+	if added.ProviderID != domain.ProviderDeepL || !added.Enabled {
 		t.Fatalf("added service = %+v", added)
 	}
 }
@@ -1029,25 +1026,25 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	if !ok {
 		t.Fatal("missing DeepL definition")
 	}
-	model.OnSaveService = func(service domain.ServiceInstance, _ map[string]string) (settings.Config, error) {
+	model.OnSaveService = func(service domain.ServiceInstance, _ domain.CredentialValues) (settings.Config, error) {
 		service.SecretRef = "services/deepl/live"
 		cfg := model.Config
 		cfg.Services = []domain.ServiceInstance{service}
 		return cfg, nil
 	}
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
-		return map[string]string{"api_key": "saved-secret"}, nil
+	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
+		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
 	}
 
 	model.beginNewService(definition)
-	model.SecretValues["api_key"] = "saved-secret"
-	model.SecretChanged["api_key"] = true
+	model.SecretValues[domain.FieldAPIKey] = "saved-secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
 	model.saveService()
 
 	if model.ServiceDraft == nil {
 		t.Fatal("saving should keep the service editor open")
 	}
-	if got := model.SecretValues["api_key"]; got != "saved-secret" {
+	if got := model.SecretValues[domain.FieldAPIKey]; got != "saved-secret" {
 		t.Fatalf("saved secret = %q", got)
 	}
 	if model.serviceDirty() {
@@ -1057,23 +1054,23 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	saved := model.Config.Services[0]
 	model.closeServiceEditor()
 	model.beginService(saved)
-	if got := model.SecretValues["api_key"]; got != "saved-secret" {
+	if got := model.SecretValues[domain.FieldAPIKey]; got != "saved-secret" {
 		t.Fatalf("reloaded secret = %q", got)
 	}
 }
 
 func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
+	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
 		return nil, errors.New("credential missing")
 	}
 	model.beginService(domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
 		SecretRef:  "services/zhipu/missing",
-		Options:    map[string]json.RawMessage{},
+		Options:    domain.ServiceOptions{},
 	})
 
 	if model.ServiceDraft.SecretRef != "" {
@@ -1086,16 +1083,16 @@ func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T
 
 func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
-		return map[string]string{"api_key": "saved-secret"}, nil
+	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
+		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
 	}
 	model.beginService(domain.ServiceInstance{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
 		SecretRef:  "services/deepl/live",
-		Options:    map[string]json.RawMessage{"endpoint": json.RawMessage(`"https://api-free.deepl.com/v2/translate"`)},
+		Options:    domain.ServiceOptions{},
 	})
 	model.Section = SectionServices
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -1131,7 +1128,7 @@ func TestSecretFieldEyeTogglesPasswordRendering(t *testing.T) {
 
 func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 	for _, definition := range catalog.All() {
-		t.Run(definition.ID, func(t *testing.T) {
+		t.Run(string(definition.ID), func(t *testing.T) {
 			model := NewModel()
 			model.Section = SectionServices
 			model.beginNewService(definition)
@@ -1175,19 +1172,19 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 
 func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	model := NewModel()
-	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (map[string]string, error) {
-		return map[string]string{"api_key": "saved-secret"}, nil
+	model.OnLoadServiceSecrets = func(domain.ServiceInstance) (domain.CredentialValues, error) {
+		return domain.CredentialValues{domain.FieldAPIKey: "saved-secret"}, nil
 	}
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
 		SecretRef:  "services/zhipu/live",
-		Options: map[string]json.RawMessage{
-			"endpoint": json.RawMessage(`"https://open.bigmodel.cn/api/paas/v4/chat/completions"`),
-			"model":    json.RawMessage(`"glm-4-flash"`),
-			"prompt":   json.RawMessage(`"legacy prompt"`),
+		Options: domain.ServiceOptions{
+			domain.ProviderFieldKey("endpoint"): "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+			domain.FieldModel:                   "glm-4-flash",
+			domain.ProviderFieldKey("prompt"):   "legacy prompt",
 		},
 	}
 	model.Config.Services = []domain.ServiceInstance{service}
@@ -1217,13 +1214,13 @@ func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	if err := tester.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
-	if got := optionText(model.Config.Services[0].Options["model"]); got != "glm-4-flash-plus" {
+	if got := model.Config.Services[0].Options[domain.FieldModel]; got != "glm-4-flash-plus" {
 		t.Fatalf("saved model = %q", got)
 	}
-	if _, ok := model.Config.Services[0].Options["endpoint"]; ok {
+	if _, ok := model.Config.Services[0].Options[domain.ProviderFieldKey("endpoint")]; ok {
 		t.Fatal("saving should remove the legacy endpoint option")
 	}
-	if _, ok := model.Config.Services[0].Options["prompt"]; ok {
+	if _, ok := model.Config.Services[0].Options[domain.ProviderFieldKey("prompt")]; ok {
 		t.Fatal("saving should remove the legacy prompt option")
 	}
 	assertSaveDisabled(true)
@@ -1256,7 +1253,7 @@ func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 	if err := tester.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
-	if mode := optionText(model.Config.Services[0].Options["mode"]); mode != "default" {
+	if mode := model.Config.Services[0].Options[domain.FieldMode]; mode != "default" {
 		t.Fatalf("saved OCR mode = %q, want default", mode)
 	}
 }
@@ -1269,12 +1266,12 @@ func TestServiceEditorDropsUndefinedProviderOptions(t *testing.T) {
 		t.Fatal("missing Volcengine OCR definition")
 	}
 	model.beginNewService(definition)
-	model.ServiceDraft.Options["region"] = json.RawMessage(`"cn-north-1"`)
+	model.ServiceDraft.Options[domain.ProviderFieldKey("region")] = "cn-north-1"
 
 	if err := model.persistService(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := model.Config.Services[0].Options["region"]; ok {
+	if _, ok := model.Config.Services[0].Options[domain.ProviderFieldKey("region")]; ok {
 		t.Fatal("undefined provider option was persisted")
 	}
 }
@@ -1287,22 +1284,26 @@ func TestServiceValidationButtonReportsSuccess(t *testing.T) {
 	}
 	var token int
 	var gotService domain.ServiceInstance
-	var gotSecrets map[string]string
-	model.OnValidateService = func(service domain.ServiceInstance, secrets map[string]string, startedToken int) {
+	var gotSecrets domain.CredentialValues
+	model.OnValidateService = func(
+		service domain.ServiceInstance,
+		secrets domain.CredentialValues,
+		startedToken int,
+	) {
 		gotService = service
 		gotSecrets = secrets
 		token = startedToken
 	}
 	model.beginNewService(definition)
-	model.SecretValues["api_key"] = "secret"
-	model.SecretChanged["api_key"] = true
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
 	model.Section = SectionServices
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 
 	if err := tester.Click("验证"); err != nil {
 		t.Fatal(err)
 	}
-	if gotService.ProviderID != "deepl" || gotSecrets["api_key"] != "secret" {
+	if gotService.ProviderID != domain.ProviderDeepL || gotSecrets[domain.FieldAPIKey] != "secret" {
 		t.Fatalf("validation request = %+v, secrets = %#v", gotService, gotSecrets)
 	}
 	if !model.ServiceValidating {
@@ -1327,17 +1328,21 @@ func TestServiceValidationSuccessDoesNotSaveDraft(t *testing.T) {
 	}
 	var token int
 	saveCount := 0
-	model.OnValidateService = func(_ domain.ServiceInstance, _ map[string]string, startedToken int) {
+	model.OnValidateService = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		startedToken int,
+	) {
 		token = startedToken
 	}
-	model.OnSaveService = func(domain.ServiceInstance, map[string]string) (settings.Config, error) {
+	model.OnSaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
 		saveCount++
 		return model.Config, nil
 	}
 
 	model.beginNewService(definition)
-	model.SecretValues["api_key"] = "secret"
-	model.SecretChanged["api_key"] = true
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
 	model.beginServiceValidation()
 	if saveCount != 0 {
 		t.Fatal("validation should not save the draft")
@@ -1359,8 +1364,8 @@ func TestServiceSelectionKeepsTheSplitLayoutVisible(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
-		{ID: "production-deepl", ProviderID: "deepl", Name: "DeepL Pro", Enabled: true},
-		{ID: "zhipu", ProviderID: "zhipu", Name: "智谱翻译", Enabled: true},
+		{ID: "production-deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL Pro", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
 	}
 	model.SetConfig(cfg)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -1387,17 +1392,17 @@ func TestDeletingSelectedServiceClearsSelections(t *testing.T) {
 	cfg.Services = []domain.ServiceInstance{
 		{
 			ID:         "deepl",
-			ProviderID: "deepl",
+			ProviderID: domain.ProviderDeepL,
 			Name:       "DeepL",
 			Enabled:    true,
-			Options:    map[string]json.RawMessage{},
+			Options:    domain.ServiceOptions{},
 		},
 		{
 			ID:         "volcengine-ocr",
-			ProviderID: "volcengine-ocr",
+			ProviderID: domain.ProviderVolcengineOCR,
 			Name:       "火山 OCR",
 			Enabled:    true,
-			Options:    map[string]json.RawMessage{},
+			Options:    domain.ServiceOptions{domain.FieldMode: "text_block"},
 		},
 	}
 	cfg.PreferredTranslationServiceID = "deepl"

@@ -13,8 +13,8 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 	selected := &fakeRecognizer{result: domain.OCRResult{Text: "Hello\n世界"}}
 	pipeline := &Pipeline{
 		Area: area,
-		Recognizer: func(providerID string) (Recognizer, error) {
-			if providerID != "volcengine-ocr" {
+		Recognizer: func(providerID domain.ProviderID) (Recognizer, error) {
+			if providerID != domain.ProviderVolcengineOCR {
 				t.Fatalf("provider = %q", providerID)
 			}
 			return selected, nil
@@ -24,7 +24,7 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 
 	result, err := pipeline.Run(
 		context.Background(),
-		domain.ServiceInstance{ID: "ocr-1", ProviderID: "volcengine-ocr", Enabled: true},
+		domain.ServiceInstance{ID: "ocr-1", ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
 		func() { recognized = true },
 	)
 	if err != nil {
@@ -48,14 +48,14 @@ func TestPipelineStopsBeforeCaptureWithoutRecognizer(t *testing.T) {
 	area := &fakeArea{}
 	pipeline := &Pipeline{
 		Area: area,
-		Recognizer: func(string) (Recognizer, error) {
+		Recognizer: func(domain.ProviderID) (Recognizer, error) {
 			return nil, ErrUnsupportedProvider
 		},
 	}
 
 	_, err := pipeline.Run(
 		context.Background(),
-		domain.ServiceInstance{ProviderID: "missing", Enabled: true},
+		domain.ServiceInstance{ProviderID: domain.ProviderID("missing"), Enabled: true},
 		nil,
 	)
 	if !errors.Is(err, ErrUnsupportedProvider) {
@@ -70,14 +70,14 @@ func TestPipelineRejectsBlankOCR(t *testing.T) {
 	area := &fakeArea{image: domain.Image{PNG: []byte("png"), Width: 320, Height: 256}}
 	pipeline := &Pipeline{
 		Area: area,
-		Recognizer: func(string) (Recognizer, error) {
+		Recognizer: func(domain.ProviderID) (Recognizer, error) {
 			return &fakeRecognizer{result: domain.OCRResult{Text: " \n\t "}}, nil
 		},
 	}
 
 	_, err := pipeline.Run(
 		context.Background(),
-		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
+		domain.ServiceInstance{ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
 		nil,
 	)
 	var pipelineErr *Error
@@ -92,14 +92,14 @@ func TestPipelineDoesNotStartSelectionWhenCanceled(t *testing.T) {
 	area := &fakeArea{}
 	pipeline := &Pipeline{
 		Area: area,
-		Recognizer: func(string) (Recognizer, error) {
+		Recognizer: func(domain.ProviderID) (Recognizer, error) {
 			return &fakeRecognizer{}, nil
 		},
 	}
 
 	_, err := pipeline.Run(
 		ctx,
-		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
+		domain.ServiceInstance{ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
 		nil,
 	)
 	if !errors.Is(err, context.Canceled) {
@@ -121,14 +121,14 @@ func TestPipelineDropsCapturedImageWhenCanceledBeforeOCR(t *testing.T) {
 	}
 	pipeline := &Pipeline{
 		Area: area,
-		Recognizer: func(string) (Recognizer, error) {
+		Recognizer: func(domain.ProviderID) (Recognizer, error) {
 			return recognizer, nil
 		},
 	}
 
 	_, err := pipeline.Run(
 		ctx,
-		domain.ServiceInstance{ProviderID: "volcengine-ocr", Enabled: true},
+		domain.ServiceInstance{ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
 		nil,
 	)
 	if !errors.Is(err, context.Canceled) {

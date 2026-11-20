@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"glint/internal/domain"
@@ -18,27 +19,29 @@ import (
 
 func TestTranslationAdapterSupportsInitialProviders(t *testing.T) {
 	client := &http.Client{}
-	tests := map[string]any{
-		"deepl": (*translate.DeepLAdapter)(nil),
-		"zhipu": (*translate.ChatAdapter)(nil),
+	tests := []struct {
+		provider domain.ProviderID
+		match    func(translate.Adapter) bool
+	}{
+		{domain.ProviderDeepL, func(adapter translate.Adapter) bool {
+			_, ok := adapter.(*translate.DeepLAdapter)
+			return ok
+		}},
+		{domain.ProviderZhipu, func(adapter translate.Adapter) bool {
+			_, ok := adapter.(*translate.ChatAdapter)
+			return ok
+		}},
 	}
-	for providerID, wantType := range tests {
-		adapter, err := translationAdapter(providerID, client)
+	for _, test := range tests {
+		adapter, err := translationAdapter(test.provider, client)
 		if err != nil {
-			t.Fatalf("%s: %v", providerID, err)
+			t.Fatalf("%s: %v", test.provider, err)
 		}
-		switch wantType.(type) {
-		case *translate.DeepLAdapter:
-			if _, ok := adapter.(*translate.DeepLAdapter); !ok {
-				t.Errorf("%s adapter = %T", providerID, adapter)
-			}
-		case *translate.ChatAdapter:
-			if _, ok := adapter.(*translate.ChatAdapter); !ok {
-				t.Errorf("%s adapter = %T", providerID, adapter)
-			}
+		if !test.match(adapter) {
+			t.Errorf("%s adapter = %T", test.provider, adapter)
 		}
 	}
-	for _, providerID := range []string{"apple-translate", "openai", "claude", "gemini"} {
+	for _, providerID := range []domain.ProviderID{"apple-translate", "openai", "claude", "gemini"} {
 		if _, err := translationAdapter(providerID, client); err == nil {
 			t.Errorf("%s should be outside the initial scope", providerID)
 		}
@@ -70,27 +73,22 @@ func TestZhipuRuntimeUsesStreamingChatRequests(t *testing.T) {
 	}))
 	defer server.Close()
 
-	adapter, err := translationAdapter("zhipu", server.Client())
+	adapter, err := translationAdapter(domain.ProviderZhipu, routeRequests(server.Client(), server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint, _ := json.Marshal(server.URL)
-	model, _ := json.Marshal("glm-4-flash")
 	service := domain.ServiceInstance{
 		ID:         "zhipu",
-		ProviderID: "zhipu",
+		ProviderID: domain.ProviderZhipu,
 		Name:       "智谱翻译",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": endpoint,
-			"model":    model,
-		},
+		Options:    domain.ServiceOptions{domain.FieldModel: "glm-4-flash"},
 	}
 	if _, err := adapter.Translate(
 		context.Background(),
 		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
 		service,
-		map[string]string{"api_key": "secret"},
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
 		nil,
 	); err != nil {
 		t.Fatal(err)
@@ -123,19 +121,17 @@ func TestValidateServiceConnectionChecksTranslationProvider(t *testing.T) {
 	}))
 	defer server.Close()
 
-	endpoint, _ := json.Marshal(server.URL)
 	service := domain.ServiceInstance{
 		ID:         "deepl",
-		ProviderID: "deepl",
+		ProviderID: domain.ProviderDeepL,
 		Name:       "DeepL",
 		Enabled:    true,
-		Options:    map[string]json.RawMessage{"endpoint": endpoint},
 	}
 	if err := validateServiceConnection(
 		context.Background(),
 		service,
-		map[string]string{"api_key": "secret"},
-		server.Client(),
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+		routeRequests(server.Client(), server.URL),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -158,23 +154,41 @@ func TestValidateServiceConnectionChecksOCRProvider(t *testing.T) {
 	}))
 	defer server.Close()
 
-	endpoint, _ := json.Marshal(server.URL)
 	service := domain.ServiceInstance{
 		ID:         "volcengine-ocr",
-		ProviderID: "volcengine-ocr",
+		ProviderID: domain.ProviderVolcengineOCR,
 		Name:       "火山 OCR",
 		Enabled:    true,
-		Options: map[string]json.RawMessage{
-			"endpoint": endpoint,
-			"region":   json.RawMessage(`"cn-north-1"`),
-		},
 	}
 	if err := validateServiceConnection(
 		context.Background(),
 		service,
-		map[string]string{"access_key": "AK", "secret_key": "SK"},
-		server.Client(),
+		domain.CredentialValues{
+			domain.FieldAccessKey: "AK",
+			domain.FieldSecretKey: "SK",
+		},
+		routeRequests(server.Client(), server.URL),
 	); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func routeRequests(client *http.Client, targetURL string) *http.Client {
+	target, err := url.Parse(targetURL)
+	if err != nil {
+		panic(err)
+	}
+	base := client.Transport
+	return &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		clone := req.Clone(req.Context())
+		clone.URL.Scheme = target.Scheme
+		clone.URL.Host = target.Host
+		return base.RoundTrip(clone)
+	})}
 }

@@ -1,6 +1,40 @@
 package domain
 
-import "encoding/json"
+type ProviderID string
+
+const (
+	ProviderDeepL         ProviderID = "deepl"
+	ProviderZhipu         ProviderID = "zhipu"
+	ProviderVolcengineOCR ProviderID = "volcengine-ocr"
+)
+
+type ProviderCategory string
+
+const (
+	ProviderTranslation ProviderCategory = "translate"
+	ProviderOCR         ProviderCategory = "ocr"
+)
+
+type ProviderFieldKind string
+
+const (
+	ProviderFieldText     ProviderFieldKind = "text"
+	ProviderFieldPassword ProviderFieldKind = "password"
+	ProviderFieldSelect   ProviderFieldKind = "select"
+)
+
+type ProviderFieldKey string
+
+const (
+	FieldAPIKey    ProviderFieldKey = "api_key"
+	FieldModel     ProviderFieldKey = "model"
+	FieldAccessKey ProviderFieldKey = "access_key"
+	FieldSecretKey ProviderFieldKey = "secret_key"
+	FieldMode      ProviderFieldKey = "mode"
+)
+
+type ServiceOptions map[ProviderFieldKey]string
+type CredentialValues map[ProviderFieldKey]string
 
 type Action string
 
@@ -38,29 +72,29 @@ func NewTaskRef(queryID string) TaskRef {
 }
 
 type ServiceInstance struct {
-	ID         string                     `json:"id"`
-	ProviderID string                     `json:"provider_id"`
-	Name       string                     `json:"name"`
-	Enabled    bool                       `json:"enabled"`
-	Options    map[string]json.RawMessage `json:"options"`
-	SecretRef  string                     `json:"secret_ref,omitempty"`
+	ID         string         `json:"id"`
+	ProviderID ProviderID     `json:"provider_id"`
+	Name       string         `json:"name"`
+	Enabled    bool           `json:"enabled"`
+	Options    ServiceOptions `json:"options"`
+	SecretRef  string         `json:"secret_ref,omitempty"`
 }
 
 type ProviderField struct {
-	Key      string          `json:"key"`
-	Label    string          `json:"label"`
-	Kind     string          `json:"kind"`
-	Required bool            `json:"required"`
-	Secret   bool            `json:"secret"`
-	Default  json.RawMessage `json:"default,omitempty"`
-	Choices  []string        `json:"choices,omitempty"`
+	Key      ProviderFieldKey  `json:"key"`
+	Label    string            `json:"label"`
+	Kind     ProviderFieldKind `json:"kind"`
+	Required bool              `json:"required"`
+	Secret   bool              `json:"secret"`
+	Default  string            `json:"default,omitempty"`
+	Choices  []string          `json:"choices,omitempty"`
 }
 
 type ProviderDefinition struct {
-	ID       string          `json:"id"`
-	Name     string          `json:"name"`
-	Category string          `json:"category"`
-	Fields   []ProviderField `json:"fields"`
+	ID       ProviderID       `json:"id"`
+	Name     string           `json:"name"`
+	Category ProviderCategory `json:"category"`
+	Fields   []ProviderField  `json:"fields"`
 }
 
 type Region struct {

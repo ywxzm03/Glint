@@ -50,7 +50,7 @@ func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, e
 	output := newMyGoOutput()
 	capturePipeline := &capture.Pipeline{
 		Area: &captureArea{selector: selector, system: system},
-		Recognizer: func(providerID string) (capture.Recognizer, error) {
+		Recognizer: func(providerID domain.ProviderID) (capture.Recognizer, error) {
 			return newOCRRecognizer(providerID, system, client)
 		},
 	}
@@ -71,10 +71,10 @@ func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, e
 		},
 		Detector: languageDetector{system: system},
 		Output:   output,
-		ReadCredential: func(ctx context.Context, ref string) (map[string]string, error) {
+		ReadCredential: func(ctx context.Context, ref string) (domain.CredentialValues, error) {
 			return system.ReadCredential(ctx, ref)
 		},
-		WriteCredential: func(ctx context.Context, ref string, values map[string]string) error {
+		WriteCredential: func(ctx context.Context, ref string, values domain.CredentialValues) error {
 			return system.WriteCredential(ctx, ref, values)
 		},
 		DeleteCredential: func(ctx context.Context, ref string) error {
@@ -83,7 +83,7 @@ func newRuntime(config settingsProvider, profileDir string) (*runtimeServices, e
 		ValidateService: func(
 			ctx context.Context,
 			service domain.ServiceInstance,
-			credentials map[string]string,
+			credentials domain.CredentialValues,
 		) error {
 			return validateServiceConnection(ctx, service, credentials, client)
 		},
@@ -109,9 +109,9 @@ func queryOptions(cfg settings.Config) workflow.QueryOptions {
 			continue
 		}
 		switch definition.Category {
-		case "translate":
+		case domain.ProviderTranslation:
 			options.Services = append(options.Services, service)
-		case "ocr":
+		case domain.ProviderOCR:
 			if options.OCRService == nil || service.ID == cfg.OCRServiceID {
 				selected := service
 				options.OCRService = &selected
@@ -169,11 +169,11 @@ type secureOCRRecognizer struct {
 }
 
 func newOCRRecognizer(
-	providerID string,
+	providerID domain.ProviderID,
 	system *darwin.System,
 	client *http.Client,
 ) (capture.Recognizer, error) {
-	if providerID != "volcengine-ocr" {
+	if providerID != domain.ProviderVolcengineOCR {
 		return nil, fmt.Errorf("%w: %s", capture.ErrUnsupportedProvider, providerID)
 	}
 	return secureOCRRecognizer{
@@ -213,13 +213,13 @@ func (t credentialTranslator) Translate(
 }
 
 func translationAdapter(
-	providerID string,
+	providerID domain.ProviderID,
 	client *http.Client,
 ) (translate.Adapter, error) {
 	switch providerID {
-	case "deepl":
+	case domain.ProviderDeepL:
 		return translate.NewDeepLAdapter(client), nil
-	case "zhipu":
+	case domain.ProviderZhipu:
 		return translate.NewStreamingChatAdapter(client), nil
 	default:
 		return nil, fmt.Errorf("unsupported translation provider: %s", providerID)
@@ -230,7 +230,7 @@ func loadCredentials(
 	ctx context.Context,
 	system *darwin.System,
 	ref string,
-) (map[string]string, error) {
+) (domain.CredentialValues, error) {
 	if ref == "" {
 		return nil, providers.NewError("credential_unavailable", "服务密钥需要重新输入", false)
 	}
@@ -244,7 +244,7 @@ func loadCredentials(
 func validateServiceConnection(
 	ctx context.Context,
 	service domain.ServiceInstance,
-	credentials map[string]string,
+	credentials domain.CredentialValues,
 	client *http.Client,
 ) error {
 	definition, ok := catalog.Definition(service.ProviderID)
@@ -252,7 +252,7 @@ func validateServiceConnection(
 		return fmt.Errorf("未知服务: %s", service.ProviderID)
 	}
 	switch definition.Category {
-	case "translate":
+	case domain.ProviderTranslation:
 		adapter, err := translationAdapter(service.ProviderID, client)
 		if err != nil {
 			return err
@@ -265,8 +265,8 @@ func validateServiceConnection(
 			nil,
 		)
 		return err
-	case "ocr":
-		if service.ProviderID != "volcengine-ocr" {
+	case domain.ProviderOCR:
+		if service.ProviderID != domain.ProviderVolcengineOCR {
 			return fmt.Errorf("不支持验证 OCR 服务: %s", service.ProviderID)
 		}
 		sampleImage, err := validationOCRImage()

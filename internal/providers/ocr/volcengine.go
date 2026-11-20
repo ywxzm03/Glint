@@ -41,19 +41,21 @@ type Adapter interface {
 		ctx context.Context,
 		req domain.OCRRequest,
 		service domain.ServiceInstance,
-		credentials map[string]string,
+		credentials domain.CredentialValues,
 	) (domain.OCRResult, error)
 }
 
 type VolcengineOCRAdapter struct {
-	client *http.Client
-	now    func() time.Time
+	client   *http.Client
+	endpoint string
+	now      func() time.Time
 }
 
 func NewVolcengineOCRAdapter(client *http.Client) *VolcengineOCRAdapter {
 	return &VolcengineOCRAdapter{
-		client: httpclient.NoRedirect(client),
-		now:    func() time.Time { return time.Now().UTC() },
+		client:   httpclient.NoRedirect(client),
+		endpoint: "https://visual.volcengineapi.com",
+		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -61,24 +63,22 @@ func (a *VolcengineOCRAdapter) Recognize(
 	ctx context.Context,
 	req domain.OCRRequest,
 	service domain.ServiceInstance,
-	credentials map[string]string,
+	credentials domain.CredentialValues,
 ) (domain.OCRResult, error) {
+	accessKey, err := providers.Credential(credentials, domain.FieldAccessKey, "Access Key")
+	if err != nil {
+		return domain.OCRResult{}, err
+	}
+	secretKey, err := providers.Credential(credentials, domain.FieldSecretKey, "Secret Key")
+	if err != nil {
+		return domain.OCRResult{}, err
+	}
 	preparedImage, err := prepareVolcengineImage(req.Image)
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
 
-	endpoint, ok, err := httpclient.Option[string](service, "endpoint")
-	if err != nil {
-		return domain.OCRResult{}, err
-	}
-	if !ok || endpoint == "" {
-		endpoint = "https://visual.volcengineapi.com"
-	}
-	mode, _, err := httpclient.Option[string](service, "mode")
-	if err != nil {
-		return domain.OCRResult{}, err
-	}
+	mode := service.Options[domain.FieldMode]
 	if mode == "" {
 		mode = "text_block"
 	}
@@ -93,7 +93,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 		return domain.OCRResult{}, providers.NewError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
 	}
 
-	apiURL, err := url.Parse(endpoint)
+	apiURL, err := url.Parse(a.endpoint)
 	if err != nil {
 		return domain.OCRResult{}, fmt.Errorf("parse Volcengine endpoint: %w", err)
 	}
@@ -107,7 +107,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 	}
 	httpReq.Host = apiURL.Host
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	signVolcengine(httpReq, body, credentials, a.now())
+	signVolcengine(httpReq, body, accessKey, secretKey, a.now())
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -268,13 +268,16 @@ func parseConfidence(raw json.RawMessage) (float64, bool) {
 	return number, err == nil && number >= 0 && number <= 1
 }
 
-func signVolcengine(req *http.Request, body []byte, credentials map[string]string, now time.Time) {
+func signVolcengine(
+	req *http.Request,
+	body []byte,
+	accessKey string,
+	secretKey string,
+	now time.Time,
+) {
 	date := now.Format("20060102T150405Z")
 	shortDate := date[:8]
-	region := credentials["region"]
-	if region == "" {
-		region = "cn-north-1"
-	}
+	region := "cn-north-1"
 	service := "cv"
 	bodyHash := sha256Hex(body)
 	req.Header.Set("X-Date", date)
@@ -296,12 +299,12 @@ func signVolcengine(req *http.Request, body []byte, credentials map[string]strin
 		credentialScope,
 		sha256Hex([]byte(canonicalRequest)),
 	}, "\n")
-	key := hmacSHA256([]byte(credentials["secret_key"]), shortDate)
+	key := hmacSHA256([]byte(secretKey), shortDate)
 	key = hmacSHA256(key, region)
 	key = hmacSHA256(key, service)
 	key = hmacSHA256(key, "request")
 	signature := hex.EncodeToString(hmacSHA256(key, stringToSign))
-	req.Header.Set("Authorization", "HMAC-SHA256 Credential="+credentials["access_key"]+"/"+credentialScope+
+	req.Header.Set("Authorization", "HMAC-SHA256 Credential="+accessKey+"/"+credentialScope+
 		", SignedHeaders="+strings.Join(signedHeaders, ";")+", Signature="+signature)
 }
 

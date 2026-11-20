@@ -61,11 +61,12 @@ func TestVolcengineOCRRequestAndResponse(t *testing.T) {
 	defer server.Close()
 
 	adapter := NewVolcengineOCRAdapter(server.Client())
+	adapter.endpoint = server.URL
 	result, err := adapter.Recognize(
 		context.Background(),
 		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 320, Height: 256}},
-		serviceWithOptions(t, map[string]any{"endpoint": server.URL, "mode": "text_block"}),
-		map[string]string{"access_key": "AK", "secret_key": "SK"},
+		ocrService("text_block"),
+		ocrCredentials(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +132,8 @@ func TestVolcengineAuthorizationUsesRootPathWithoutExplicitPath(t *testing.T) {
 	signVolcengine(
 		req,
 		[]byte("hello"),
-		map[string]string{"access_key": "AKLTEXAMPLE", "secret_key": "SECRET"},
+		"AKLTEXAMPLE",
+		"SECRET",
 		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	)
 
@@ -151,11 +153,12 @@ func TestVolcengineOCRRejectsOversizeBeforeRequest(t *testing.T) {
 	defer server.Close()
 
 	adapter := NewVolcengineOCRAdapter(server.Client())
+	adapter.endpoint = server.URL
 	_, err := adapter.Recognize(
 		context.Background(),
 		domain.OCRRequest{Image: domain.Image{PNG: []byte("x"), Width: 4096, Height: 200}},
-		serviceWithOptions(t, map[string]any{"endpoint": server.URL}),
-		map[string]string{"access_key": "AK", "secret_key": "SK"},
+		ocrService(""),
+		ocrCredentials(),
 	)
 	var providerErr *Error
 	if !errors.As(err, &providerErr) || providerErr.Failure.Code != "image_too_large" {
@@ -195,11 +198,12 @@ func TestVolcengineOCRUpscalesSmallScreenshots(t *testing.T) {
 	defer server.Close()
 
 	adapter := NewVolcengineOCRAdapter(server.Client())
+	adapter.endpoint = server.URL
 	result, err := adapter.Recognize(
 		context.Background(),
 		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 200, Height: 100}},
-		serviceWithOptions(t, map[string]any{"endpoint": server.URL}),
-		map[string]string{"access_key": "AK", "secret_key": "SK"},
+		ocrService(""),
+		ocrCredentials(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -209,17 +213,22 @@ func TestVolcengineOCRUpscalesSmallScreenshots(t *testing.T) {
 	}
 }
 
-func serviceWithOptions(t *testing.T, values map[string]any) domain.ServiceInstance {
-	t.Helper()
-	options := make(map[string]json.RawMessage, len(values))
-	for key, value := range values {
-		data, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		options[key] = data
+func ocrService(mode string) domain.ServiceInstance {
+	options := domain.ServiceOptions{}
+	if mode != "" {
+		options[domain.FieldMode] = mode
 	}
-	return domain.ServiceInstance{ID: "ocr-1", ProviderID: "volcengine-ocr", Name: "Volcengine OCR", Enabled: true, Options: options}
+	return domain.ServiceInstance{
+		ID: "ocr-1", ProviderID: domain.ProviderVolcengineOCR,
+		Name: "Volcengine OCR", Enabled: true, Options: options,
+	}
+}
+
+func ocrCredentials() domain.CredentialValues {
+	return domain.CredentialValues{
+		domain.FieldAccessKey: "AK",
+		domain.FieldSecretKey: "SK",
+	}
 }
 
 func testPNG(t *testing.T, width, height int) []byte {
