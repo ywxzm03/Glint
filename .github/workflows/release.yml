@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    if: ${{ !github.event.deleted }}
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: darwin-universal
+            asset: dist/darwin-universal/*.dmg
+          - os: windows-latest
+            target: windows-amd64
+            asset: dist/windows-amd64/*-setup-*-amd64.exe
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set package version from tag
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if [[ -z "$version" ]]; then
+            echo 'The tag must include a version after v.' >&2
+            exit 1
+          fi
+          jq --arg version "$version" '.version = $version' mygo.json > mygo.release.json
+          mv mygo.release.json mygo.json
+
+      - name: Build universal macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          go tool mygo build -platform darwin/universal -o dist -sign - -skip-notarize
+          app=dist/darwin-universal/Glint.app
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Glint"
+          codesign --verify --deep --strict "$app"
+
+      - name: Build Windows x64 installer
+        if: runner.os == 'Windows'
+        run: go tool mygo build -platform windows/amd64 -o dist
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: glint-${{ matrix.target }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          overwrite: true
+
+  draft:
+    name: Create draft release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: glint-*
+          path: packages
+          merge-multiple: true
+
+      - name: Create or update draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mac=(packages/*.dmg)
+          windows=(packages/*-setup-*-amd64.exe)
+          if [[ ! -s "${mac[0]}" || ! -s "${windows[0]}" ]]; then
+            echo 'The macOS DMG and Windows installer are both required.' >&2
+            exit 1
+          fi
+
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo 'This release has already been published.' >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
