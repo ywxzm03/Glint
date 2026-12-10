@@ -467,23 +467,49 @@ func TestPrepareSelectionTranslationClearsStaleDraftAndPreservesLanguages(t *tes
 	}
 }
 
-func TestTranslationLanguageSwapWorksWithAutomaticSource(t *testing.T) {
+func TestTranslationLanguageSwapConvertsAutoToEnglishRetranslatesAndIgnoresEnter(t *testing.T) {
 	model := NewModel()
+	model.Draft = "你好"
+	var submitted []string
+	model.OnSubmit = func(text string) {
+		submitted = append(submitted, text)
+	}
 	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	if err := tester.Click("交换语言"); err != nil {
 		t.Fatal(err)
 	}
-	if languages := model.TranslationLanguages(); languages.Source != "zh-Hans" || languages.Target != automaticLanguage {
-		t.Fatalf("languages after first swap = %+v, want Chinese to automatic", languages)
+	if languages := model.TranslationLanguages(); languages.Source != "zh-Hans" || languages.Target != "en" {
+		t.Fatalf("languages after first swap = %+v, want Chinese to English", languages)
+	}
+	if len(submitted) != 1 || submitted[0] != "你好" {
+		t.Fatalf("submitted after first swap = %q, want auto re-translation", submitted)
+	}
+
+	// Pressing Enter after clicking swap must not trigger another swap.
+	tester.Key(0, ui.KeyEnter)
+	if languages := model.TranslationLanguages(); languages.Source != "zh-Hans" || languages.Target != "en" {
+		t.Fatalf("languages after Enter = %+v, want unchanged Chinese to English", languages)
+	}
+
+	// Even when the swap button explicitly has focus, Enter must not trigger it.
+	if err := tester.Focus("交换语言"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	if languages := model.TranslationLanguages(); languages.Source != "zh-Hans" || languages.Target != "en" {
+		t.Fatalf("languages after focused Enter = %+v, want unchanged Chinese to English", languages)
 	}
 
 	if err := tester.Click("交换语言"); err != nil {
 		t.Fatal(err)
 	}
-	if languages := model.TranslationLanguages(); languages.Source != automaticLanguage || languages.Target != "zh-Hans" {
-		t.Fatalf("languages after second swap = %+v, want automatic to Chinese", languages)
+	if languages := model.TranslationLanguages(); languages.Source != "en" || languages.Target != "zh-Hans" {
+		t.Fatalf("languages after second swap = %+v, want English to Chinese", languages)
+	}
+	if got := swappedLanguages(domain.LanguageChoice{Source: automaticLanguage, Target: "en"}, "zh-Hans"); got.Source != "en" || got.Target != "zh-Hans" {
+		t.Fatalf("swapping auto -> en = %+v, want en -> zh-Hans", got)
 	}
 }
 

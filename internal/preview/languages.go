@@ -2,6 +2,7 @@ package preview
 
 import (
 	"cmp"
+	"strings"
 
 	"glint/internal/domain"
 
@@ -9,7 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const automaticLanguage = "auto"
+const (
+	automaticLanguage   = "auto"
+	defaultSwapFallback = "en"
+)
 
 var translationLanguages = [...]struct{ code, label, english string }{
 	{"zh-Hans", "简体中文", "Simplified Chinese"},
@@ -29,10 +33,29 @@ var translationLanguages = [...]struct{ code, label, english string }{
 }
 
 func (m *Model) TranslationLanguages() domain.LanguageChoice {
+	target := cmp.Or(m.languages.Target, m.Config.DefaultTarget, "zh-Hans")
+	if target == automaticLanguage {
+		target = defaultSwapFallback
+	}
 	return domain.LanguageChoice{
 		Source: cmp.Or(m.languages.Source, automaticLanguage),
-		Target: cmp.Or(m.languages.Target, m.Config.DefaultTarget, "zh-Hans"),
+		Target: target,
 	}
+}
+
+func swappedLanguages(current domain.LanguageChoice, defaultTarget string) domain.LanguageChoice {
+	nextSource := current.Target
+	nextTarget := current.Source
+	if nextTarget == automaticLanguage {
+		nextTarget = defaultSwapFallback
+		if nextSource == nextTarget {
+			nextTarget = cmp.Or(defaultTarget, "zh-Hans")
+			if nextTarget == automaticLanguage || nextTarget == nextSource {
+				nextTarget = "zh-Hans"
+			}
+		}
+	}
+	return domain.LanguageChoice{Source: nextSource, Target: nextTarget}
 }
 
 func translationLanguageLabel(code string) string {
@@ -61,21 +84,27 @@ func (m *Model) languageBar(d design) {
 				languages.Source = code
 				update(languages)
 			})
-			swap := ui.ButtonBase().Key("交换语言").Label("交换语言").
+			swap := ui.ButtonBase().Key("交换语言").Label("交换语言").KeepFocus().
 				Disabled(func() bool { return choice.Get().Source == choice.Get().Target }).
 				Style(s.Width(26), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
 					s.Disabled(s.TextColor(d.muted.Alpha(0.45))), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 					s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.90)), buttonPressMotion)
+			swap.OnKey(func(ev ui.KeyEvent) bool {
+				return ev.Key == ui.KeyEnter
+			})
 			swap.OnClick(func() {
-				languages := choice.Peek()
-				update(domain.LanguageChoice{Source: languages.Target, Target: languages.Source})
+				languages := swappedLanguages(choice.Peek(), m.Config.DefaultTarget)
+				update(languages)
 				m.swapCount++
 				angle.Set(float32(m.swapCount) * 180)
+				if strings.TrimSpace(m.Draft) != "" {
+					m.submitDraft(m.Draft)
+				}
 			}).Children(func() {
 				ui.Icon(iconSwap).Style(s.Width(13.5), s.Height(13.5), s.Rotate(angle),
 					ui.Animate(&ui.Transition{Animation: swapSpringAnim, Pose: true}))
 			})
-			languageButton(d, func() string { return choice.Get().Target }, "目标语言", "自动选择", func(code string) {
+			languageButton(d, func() string { return choice.Get().Target }, "目标语言", "", func(code string) {
 				languages := choice.Peek()
 				languages.Target = code
 				update(languages)
@@ -92,7 +121,7 @@ func languageButton(d design, code func() string, accessibleLabel, autoLabel str
 	button.Children(func() {
 		ui.Text(func() string {
 			current := code()
-			if current == automaticLanguage {
+			if autoLabel != "" && current == automaticLanguage {
 				return autoLabel
 			}
 			return translationLanguageLabel(current)
@@ -101,9 +130,11 @@ func languageButton(d design, code func() string, accessibleLabel, autoLabel str
 	})
 	button.Menu(func(menu *ui.Menu) {
 		current := code()
-		menu.Item(autoLabel).ID(automaticLanguage).Checked(current == automaticLanguage).OnClick(func() {
-			choose(automaticLanguage)
-		})
+		if autoLabel != "" {
+			menu.Item(autoLabel).ID(automaticLanguage).Checked(current == automaticLanguage).OnClick(func() {
+				choose(automaticLanguage)
+			})
+		}
 		for _, language := range translationLanguages {
 			menu.Item(language.label + "  " + language.english).ID(language.code).Checked(current == language.code).OnClick(func() {
 				choose(language.code)

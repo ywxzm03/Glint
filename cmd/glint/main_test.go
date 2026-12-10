@@ -115,18 +115,33 @@ func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 	if !tester.HasText("自动检测") || !tester.HasText("简体中文") {
 		t.Fatal("the language bar should start on automatic detection and simplified Chinese")
 	}
-	for _, choice := range []struct{ button, automatic, language string }{
-		{"源语言", "自动检测", "日语  Japanese"},
-		{"目标语言", "自动选择", "德语  German"},
+	for _, choice := range []struct {
+		button    string
+		automatic string
+		wantCount int
+		language  string
+	}{
+		{button: "源语言", automatic: "自动检测", wantCount: 15, language: "日语  Japanese"},
+		{button: "目标语言", wantCount: 14, language: "德语  German"},
 	} {
 		if err := tester.Click(choice.button); err != nil {
 			t.Fatal(err)
 		}
 		menu := tester.Menu()
-		if len(menu) != 15 || menu[0] != choice.automatic || menu[len(menu)-1] != "阿拉伯语  Arabic" {
-			t.Fatalf("%s menu = %q, want the automatic option and the 14 supported languages", choice.button, menu)
+		if len(menu) != choice.wantCount || menu[len(menu)-1] != "阿拉伯语  Arabic" {
+			t.Fatalf("%s menu = %q, want %d supported language entries", choice.button, menu, choice.wantCount)
 		}
-		if menu[3] != "中文繁体  Traditional Chinese" {
+		if choice.automatic != "" && menu[0] != choice.automatic {
+			t.Fatalf("%s menu[0] = %q, want %q", choice.button, menu[0], choice.automatic)
+		}
+		if choice.automatic == "" && (menu[0] == "自动检测" || menu[0] == "自动选择") {
+			t.Fatalf("%s menu should not include an automatic option: %q", choice.button, menu)
+		}
+		traditionalIndex := 2
+		if choice.automatic != "" {
+			traditionalIndex = 3
+		}
+		if menu[traditionalIndex] != "中文繁体  Traditional Chinese" {
 			t.Fatalf("%s menu = %q, want 中文繁体 in the supported language list", choice.button, menu)
 		}
 		if err := tester.ChooseMenuItem(choice.language); err != nil {
