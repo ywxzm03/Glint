@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    env:
+      CGO_ENABLED: ${{ matrix.os == 'windows-latest' && '0' || '1' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Verify dependencies
+        run: go mod verify
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with the race detector
+        if: runner.os != 'Windows'
+        run: go test -count=1 -race ./...
+
+      - name: Test on Windows
+        if: runner.os == 'Windows'
+        run: go test -count=1 ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet MyGo UI
+        if: runner.os == 'macOS'
+        run: go tool mygo vet
+
+      - name: Build macOS app bundle
+        if: runner.os == 'macOS'
+        env:
+          CGO_ENABLED: '0'
+        run: go tool mygo build -sign - -skip-dmg -skip-notarize
+
+      - name: Build Windows executable
+        if: runner.os == 'Windows'
+        run: go tool mygo build -platform windows/amd64 -skip-installer
