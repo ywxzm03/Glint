@@ -127,7 +127,6 @@ type Messages struct {
 	OCRAutoCopyD       string
 
 	// About & updates
-	AboutSubtitle     string
 	AboutTagline      string
 	UpdatesGroup      string
 	AutoCheckUpdates  string
@@ -147,8 +146,6 @@ type Messages struct {
 	ServiceGroupTranslate  string
 	ServiceGroupOCR        string
 	UnsavedBadge           string
-	NoServicesTitle        string
-	NoServicesHint         string
 	AddService             string
 	DeleteService          string
 	SelectServicePrompt    string
@@ -251,8 +248,7 @@ var zhMessages = Messages{
 	OCRAutoCopy:        "自动复制结果",
 	OCRAutoCopyD:       "识别完成后写入剪贴板",
 
-	AboutSubtitle:     "一个简洁、安静、且优雅的翻译工具",
-	AboutTagline:      "轻量级跨平台划词翻译与截图识别工具",
+	AboutTagline:      "一个简洁、安静、且优雅的翻译工具",
 	UpdatesGroup:      "更新",
 	AutoCheckUpdates:  "自动检查更新",
 	AutoCheckBase:     "每天检查一次是否有新版本",
@@ -270,8 +266,6 @@ var zhMessages = Messages{
 	ServiceGroupTranslate:  "翻译",
 	ServiceGroupOCR:        "OCR",
 	UnsavedBadge:           "未保存",
-	NoServicesTitle:        "尚未添加服务",
-	NoServicesHint:         "使用下方 + 添加",
 	AddService:             "添加服务",
 	DeleteService:          "删除服务",
 	SelectServicePrompt:    "选择一个服务",
@@ -370,8 +364,7 @@ var enMessages = Messages{
 	OCRAutoCopy:        "Auto-Copy Result",
 	OCRAutoCopyD:       "Copy recognized text to clipboard automatically",
 
-	AboutSubtitle:     "A minimal, quiet, and refined translation tool",
-	AboutTagline:      "Lightweight cross-platform selection translator & OCR tool",
+	AboutTagline:      "A minimal, quiet, and refined translation tool",
 	UpdatesGroup:      "Updates",
 	AutoCheckUpdates:  "Check for updates automatically",
 	AutoCheckBase:     "Check for new versions once a day",
@@ -389,8 +382,6 @@ var enMessages = Messages{
 	ServiceGroupTranslate:  "Translation",
 	ServiceGroupOCR:        "OCR",
 	UnsavedBadge:           "Unsaved",
-	NoServicesTitle:        "No Services Added",
-	NoServicesHint:         "Click + below to add one",
 	AddService:             "Add Service",
 	DeleteService:          "Delete Service",
 	SelectServicePrompt:    "Select a service",

@@ -29,6 +29,8 @@ const (
 	settingsNavItemGap    = 3
 	settingsRowHeight     = 44
 	settingsSelectWidth   = 114
+	settingsContentPadX   = 24
+	settingsHeadingHeight = 26
 )
 
 func (m *Model) SettingsView() {
@@ -90,13 +92,15 @@ func (m *Model) settingsPageScrolls() bool {
 func (m *Model) settingsContent(d design) {
 	bar := ui.Current().TitleBar()
 	if m.Section == SectionServices {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(26, 18, 18, 18)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(func() s.Edges {
+			return s.Pad(settingsContentTopInset(bar.Get()), settingsContentPadX, 20, settingsContentPadX)
+		})).Children(func() {
 			m.servicesPage(d)
 		})
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(func() s.Edges {
-		return s.Pad(settingsContentTopInset(bar.Get()), 30, 26, 30)
+		return s.Pad(settingsContentTopInset(bar.Get()), settingsContentPadX, 26, settingsContentPadX)
 	}), s.Gap(16)).Children(func() {
 		switch m.Section {
 		case SectionOCR:
@@ -196,22 +200,10 @@ func settingsNavSelectorTop(section Section) float32 {
 	}
 }
 
-func (m *Model) pageHeader(d design, title string, subtitles ...string) {
-	if len(subtitles) > 0 {
-		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(4)).Children(func() {
-			settingsHeading(d, title)
-
-			ui.Text(subtitles[0]).Style(s.Width(s.Fill), s.FontSize(11.5), s.FixedLineHeight(17), s.TextColor(d.muted))
-		})
-		return
-	}
-	settingsHeading(d, title).Style(s.Width(s.Fill), s.Height(26))
-}
-
 func settingsHeading(d design, title string) ui.Element {
-
 	return ui.Text(title).Role(ui.RoleHeading).Level(1).
-		Style(s.FontSize(19), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
+		Style(s.Width(s.Fill), s.Height(settingsHeadingHeight), s.NoShrink(true),
+			s.FontSize(19), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
 }
 
 func settingsCard(d design, body func()) {
@@ -235,7 +227,7 @@ func settingsRowDivider(d design) {
 
 func (m *Model) generalPage(d design) {
 	t := m.messages()
-	m.pageHeader(d, t.NavGeneral)
+	settingsHeading(d, t.NavGeneral)
 
 	settingsCard(d, func() {
 		m.appLanguageRow(d)
@@ -263,7 +255,7 @@ func (m *Model) generalPage(d design) {
 
 func (m *Model) ocrPage(d design) {
 	t := m.messages()
-	m.pageHeader(d, t.NavOCR)
+	settingsHeading(d, t.NavOCR)
 
 	settingsGroup(d, t.ScreenshotOCRGroup, func() {
 		m.shortcutRow(d, shortcutOCR, t.ShortcutLabel, t.HotkeyOCRD, func() string { return m.Config.Hotkeys.OCR })
@@ -280,7 +272,7 @@ func (m *Model) ocrPage(d design) {
 
 func (m *Model) aboutPage(d design) {
 	t := m.messages()
-	m.pageHeader(d, t.NavAbout, t.AboutSubtitle)
+	settingsHeading(d, t.NavAbout)
 
 	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 	applyCardElevation(hero, d).Children(func() {

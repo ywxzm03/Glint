@@ -313,45 +313,60 @@ func TestFailedPreferenceSaveRestoresPersistedConfig(t *testing.T) {
 	}
 }
 
-func TestServicesPagePreservesFullWidthAndShiftsDown(t *testing.T) {
-	model := NewModel()
-	cfg := model.Config
-	cfg.Services = []domain.ServiceInstance{{
-		ID:         "deepl",
-		ProviderID: domain.ProviderDeepL,
-		Name:       "DeepL",
-		Enabled:    true,
-		Options:    domain.ServiceOptions{},
-	}}
-	model.SetConfig(cfg)
-	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-	tester.Frame()
-	general, ok := tester.AccessByRole(ui.RoleHeading, "通用")
-	if !ok {
-		t.Fatal("general heading is missing")
+func TestSettingsHeadingsAlignAcrossAllSections(t *testing.T) {
+	titleBars := []struct {
+		name string
+		bar  ui.TitleBar
+	}{
+		{name: "macos", bar: ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28}},
+		{name: "windows", bar: ui.TitleBar{Height: 32, Right: 138, Bottom: 32}},
 	}
-	if err := tester.Click("服务"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Advance(260 * time.Millisecond)
-	heading, ok := tester.AccessByRole(ui.RoleHeading, "服务")
-	if !ok {
-		t.Fatal("services heading is missing")
-	}
-	list, ok := tester.Find("service-list-pane")
-	if !ok {
-		t.Fatal("service list pane is missing")
-	}
-	if absFloat(heading.Bounds.X-list.X) > 0.5 {
-		t.Fatalf("services heading x = %.1f, list x = %.1f", heading.Bounds.X, list.X)
-	}
-	if heading.Bounds.Y <= 18 || heading.Bounds.Y >= general.Bounds.Y {
-		t.Fatalf("services heading y = %.1f, want a small downward shift below 18 and above %.1f",
-			heading.Bounds.Y, general.Bounds.Y)
-	}
-	if list.X >= general.Bounds.X {
-		t.Fatalf("service content x = %.1f, should keep the original full-width origin before %.1f",
-			list.X, general.Bounds.X)
+	for _, tb := range titleBars {
+		t.Run(tb.name, func(t *testing.T) {
+			model := NewModel()
+			cfg := model.Config
+			cfg.Services = []domain.ServiceInstance{{
+				ID:         "deepl",
+				ProviderID: domain.ProviderDeepL,
+				Name:       "DeepL",
+				Enabled:    true,
+				Options:    domain.ServiceOptions{},
+			}}
+			model.SetConfig(cfg)
+			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+			tester.SetTitleBar(tb.bar)
+			tester.Frame()
+
+			general, ok := tester.AccessByRole(ui.RoleHeading, "通用")
+			if !ok {
+				t.Fatal("general heading is missing")
+			}
+
+			for _, tab := range []string{"服务", "OCR", "关于"} {
+				if err := tester.Click(tab); err != nil {
+					t.Fatal(err)
+				}
+				tester.Advance(260 * time.Millisecond)
+				heading, ok := tester.AccessByRole(ui.RoleHeading, tab)
+				if !ok {
+					t.Fatalf("%q heading is missing", tab)
+				}
+				if absFloat(heading.Bounds.X-general.Bounds.X) > 0.5 ||
+					absFloat(heading.Bounds.Y-general.Bounds.Y) > 0.5 ||
+					absFloat(heading.Bounds.H-general.Bounds.H) > 0.5 {
+					t.Fatalf("%q heading = %+v, want aligned with general %+v", tab, heading.Bounds, general.Bounds)
+				}
+				if tab == "服务" {
+					list, ok := tester.Find("service-list-pane")
+					if !ok {
+						t.Fatal("service list pane is missing")
+					}
+					if absFloat(heading.Bounds.X-list.X) > 0.5 {
+						t.Fatalf("services heading x = %.1f, list x = %.1f", heading.Bounds.X, list.X)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -577,6 +592,13 @@ func TestServicesPageKeepsListAndEditorSideBySide(t *testing.T) {
 	if list.X+list.W > editor.X || absFloat(list.Y-editor.Y) > 0.5 || absFloat(list.H-editor.H) > 0.5 {
 		t.Fatalf("service panes should sit side by side: list=%+v editor=%+v", list, editor)
 	}
+	listLeftMargin := list.X - (settingsRailWidth + 1)
+	listRightMargin := (editor.X - (list.X + list.W) - 1) / 2
+	editorRightMargin := SettingsWidth - (editor.X + editor.W)
+	if absFloat(listLeftMargin-listRightMargin) > 0.5 || absFloat(listLeftMargin-editorRightMargin) > 0.5 {
+		t.Fatalf("service panes should be horizontally centered with equal margins: listLeft=%.1f listRight=%.1f editorRight=%.1f",
+			listLeftMargin, listRightMargin, editorRightMargin)
+	}
 	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
 		if _, ok := tester.AccessByRole(ui.RoleButton, name); !ok {
 			t.Errorf("configured service %q is missing from the persistent list", name)
@@ -661,6 +683,9 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	if err := tester.Click("服务"); err != nil {
 		t.Fatal(err)
+	}
+	if tester.HasText("尚未添加服务") || tester.HasText("使用下方") {
+		t.Fatalf("empty service list should remain blank, texts=%q", tester.Texts())
 	}
 	if err := tester.Click("添加服务"); err != nil {
 		t.Fatal(err)
@@ -1713,6 +1738,12 @@ func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
 
 	if tester.HasText("核心能力") {
 		t.Fatal("about page should not show core capabilities")
+	}
+	if tester.HasText("轻量级") {
+		t.Fatal("about page should not show the removed legacy tagline")
+	}
+	if !tester.HasText("一个简洁、安静、且优雅的翻译工具") {
+		t.Fatalf("about page should show the tagline in the hero card, texts=%q", tester.Texts())
 	}
 	if tester.HasText("v0.1.0") {
 		t.Fatal("about page should not show the hardcoded version badge")

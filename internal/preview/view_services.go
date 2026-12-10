@@ -14,13 +14,12 @@ import (
 const (
 	serviceLabelSize     = 12.5
 	serviceTitleSize     = 12
-	serviceSecondarySize = 10.5
 	serviceControlHeight = 32
 	serviceControlRadius = 7
 	serviceRowHeight     = 42
 	serviceGroupRadius   = 10
-	serviceListWidth     = 176
-	servicePaneGap       = 14
+	serviceListWidth     = 170
+	servicePaneGap       = settingsContentPadX
 )
 
 var (
@@ -43,8 +42,8 @@ var serviceCategories = [...]domain.ProviderCategory{
 
 func (m *Model) servicesPage(d design) {
 	t := m.messages()
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(14)).Children(func() {
-		settingsHeading(d, t.NavServices).Style(s.Width(s.Fill), s.NoShrink(true))
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(16)).Children(func() {
+		settingsHeading(d, t.NavServices)
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Gap(servicePaneGap)).Children(func() {
 			m.serviceListPane(d)
 
@@ -64,13 +63,11 @@ func (m *Model) serviceListPane(d design) {
 					m.configView.Get()
 					m.serviceView.Get()
 					t := m.messages()
-					hasServices := false
 					for _, category := range serviceCategories {
 						services := m.servicesForList(category)
 						if len(services) == 0 {
 							continue
 						}
-						hasServices = true
 						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 							serviceSectionTitle(d, serviceGroupTitle(t, category))
 							ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
@@ -79,9 +76,6 @@ func (m *Model) serviceListPane(d design) {
 								}
 							})
 						})
-					}
-					if !hasServices {
-						m.emptyServiceList(d)
 					}
 				})
 			})
@@ -159,17 +153,6 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 				}
 			}
 		})
-	})
-}
-
-func (m *Model) emptyServiceList(d design) {
-	t := m.messages()
-	card := ui.Column().Style(s.Width(s.Fill), s.Padding(14, 12), s.Gap(5), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
-	applyCardElevation(card, d).Children(func() {
-
-		ui.Text(t.NoServicesTitle).Style(s.FontSize(12), s.FontWeight(560), s.TextColor(d.secondary))
-
-		ui.Text(t.NoServicesHint).Style(s.FontSize(serviceSecondarySize), s.TextColor(d.muted))
 	})
 }
 
