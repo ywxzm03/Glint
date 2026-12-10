@@ -70,7 +70,7 @@ func (m *Model) finishShortcutCaptureIfReady(now time.Time) {
 	if m.shortcutConflict(m.shortcutCandidate) {
 		m.shortcutCandidate = ""
 		m.shortcutReadyAt = time.Time{}
-		m.shortcutError = "快捷键已被占用"
+		m.shortcutError = m.messages().ShortcutConflict
 		return
 	}
 	cfg := settings.CloneConfig(m.Config)
@@ -87,14 +87,14 @@ func (m *Model) finishShortcutCaptureIfReady(now time.Time) {
 	if m.SettingsCommands.SavePreferences == nil {
 		m.shortcutCandidate = ""
 		m.shortcutReadyAt = time.Time{}
-		m.shortcutError = "无法保存快捷键"
+		m.shortcutError = m.messages().ShortcutSaveFailed
 		return
 	}
 	saved, err := m.SettingsCommands.SavePreferences(cfg)
 	if err != nil {
 		m.shortcutCandidate = ""
 		m.shortcutReadyAt = time.Time{}
-		m.shortcutError = "无法保存快捷键"
+		m.shortcutError = m.messages().ShortcutSaveFailed
 		return
 	}
 	m.SetConfig(saved)
@@ -237,9 +237,9 @@ func shortcutKeyName(key ui.Key) string {
 	}
 }
 
-func shortcutDisplay(chord string) string {
+func (m *Model) shortcutDisplay(chord string) string {
 	if chord == "" {
-		return "未设置"
+		return m.messages().ShortcutUnset
 	}
 	return formatShortcutForOS(chord, runtime.GOOS)
 }

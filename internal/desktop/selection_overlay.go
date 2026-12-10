@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"glint/internal/domain"
+	"glint/internal/i18n"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -55,7 +56,7 @@ func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
 // Create initializes the reusable native selection panel.
 func (o *SelectionOverlay) Create() {
 	o.window = mygo.NewWindow(mygo.WindowOptions{
-		Title:             "Glint 截图",
+		Title:             i18n.Current().OverlayTitle,
 		Hidden:            true,
 		Frameless:         true,
 		Transparent:       true,
@@ -194,7 +195,7 @@ func (o *SelectionOverlay) view() {
 }
 
 func drawSelectionHint(p *ui.Painter, r ui.Rect) {
-	const text = "拖拽框选区域 · Esc 取消"
+	text := i18n.Current().OverlayHint
 	layout := p.ShapeText(text, s.Of(s.FontSize(12), s.FontWeight(500)), 0)
 	tw, th := layout.Width, layout.Height
 	pw := tw + 24

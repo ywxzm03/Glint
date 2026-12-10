@@ -262,9 +262,7 @@ func TestThemeSelectionSlidesAndResizes(t *testing.T) {
 	if !ok {
 		t.Fatal("system theme option is missing")
 	}
-	if err := tester.Click("跟随系统"); err != nil {
-		t.Fatal(err)
-	}
+	tester.ClickAt(ui.Point{X: system.Bounds.X + system.Bounds.W/2, Y: system.Bounds.Y + system.Bounds.H/2})
 	tester.Advance(80 * time.Millisecond)
 	middle, ok := tester.Find("theme-selector")
 	if !ok {
@@ -290,10 +288,11 @@ func TestFailedPreferenceSaveRestoresPersistedConfig(t *testing.T) {
 		return settings.Config{}, errors.New("保存失败")
 	}
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-
-	if err := tester.Click("跟随系统"); err != nil {
-		t.Fatal(err)
+	system, ok := tester.AccessByRole(ui.RoleButton, "跟随系统")
+	if !ok {
+		t.Fatal("system theme option is missing")
 	}
+	tester.ClickAt(ui.Point{X: system.Bounds.X + system.Bounds.W/2, Y: system.Bounds.Y + system.Bounds.H/2})
 	tester.Frame()
 
 	if model.Config.Theme != "dark" || !model.Dark {
@@ -1749,5 +1748,106 @@ func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
 	}
 	if checkedCount != 1 {
 		t.Fatalf("checkForUpdates calls = %d, want 1", checkedCount)
+	}
+}
+
+func TestSettingsLanguageOptionSwitchesInterfaceBetweenSystemChineseAndEnglish(t *testing.T) {
+	model := NewModel()
+	installPreferenceCommand(model)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	langSelect, ok := tester.AccessByRole(ui.RolePopUpButton, "语言")
+	if !ok || langSelect.Value != "跟随系统" {
+		t.Fatalf("language selector = %+v (ok=%v), want 跟随系统", langSelect, ok)
+	}
+	shortcutBtn, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
+	if !ok || langSelect.Bounds.Y >= shortcutBtn.Bounds.Y {
+		t.Fatalf("language row (y=%.1f) should appear above shortcuts (y=%.1f)", langSelect.Bounds.Y, shortcutBtn.Bounds.Y)
+	}
+	tester.ClickAt(ui.Point{X: langSelect.Bounds.X + langSelect.Bounds.W/2, Y: langSelect.Bounds.Y + langSelect.Bounds.H/2})
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+
+	if model.Config.Language != "en" || model.Locale != "en" {
+		t.Fatalf("language/locale = %q/%q, want en/en", model.Config.Language, model.Locale)
+	}
+	if !tester.HasText("General") || !tester.HasText("Appearance") || !tester.HasText("Language") {
+		t.Fatalf("settings page should switch to English, texts=%q", tester.Texts())
+	}
+
+	if err := tester.Click("About"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(250 * time.Millisecond)
+	if !tester.HasText("Version Unknown") || !tester.HasText("Check for Updates") {
+		t.Fatalf("about page should switch to English, texts=%q", tester.Texts())
+	}
+
+	// Switch back to Follow System and verify it tracks system locale updates.
+	if err := tester.Click("General"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(250 * time.Millisecond)
+	langSelect, ok = tester.AccessByRole(ui.RolePopUpButton, "Language")
+	if !ok || langSelect.Value != "English" {
+		t.Fatalf("English language selector = %+v (ok=%v), want English", langSelect, ok)
+	}
+	tester.ClickAt(ui.Point{X: langSelect.Bounds.X + langSelect.Bounds.W/2, Y: langSelect.Bounds.Y + langSelect.Bounds.H/2})
+	tester.Key(0, ui.KeyHome)
+	tester.Key(0, ui.KeyEnter)
+	model.SetSystemLocale("zh-Hans")
+	tester.Frame()
+
+	if model.Config.Language != "system" || model.Locale != "zh-Hans" {
+		t.Fatalf("language/locale = %q/%q, want system/zh-Hans", model.Config.Language, model.Locale)
+	}
+	if !tester.HasText("通用") || !tester.HasText("语言") {
+		t.Fatalf("settings page should follow system Chinese locale, texts=%q", tester.Texts())
+	}
+}
+
+func TestSettingsGeneralPageFitsWithoutScrollbar(t *testing.T) {
+	cases := []struct {
+		name     string
+		locale   string
+		titleBar ui.TitleBar
+	}{
+		{
+			name:     "macos-zh",
+			locale:   "zh-Hans",
+			titleBar: ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+		},
+		{
+			name:     "macos-en",
+			locale:   "en",
+			titleBar: ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+		},
+		{
+			name:     "windows-zh",
+			locale:   "zh-Hans",
+			titleBar: ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+		},
+		{
+			name:     "windows-en",
+			locale:   "en",
+			titleBar: ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model := NewModel()
+			model.SetSystemLocale(tc.locale)
+			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+			tester.SetTitleBar(tc.titleBar)
+			tester.Frame()
+
+			probe := ui.Point{X: SettingsWidth - 80, Y: SettingsHeight / 2}
+			if tester.SurfaceScrollsAt(probe, 24) || tester.SurfaceScrollsAt(probe, -24) {
+				t.Fatalf("general page should fit without scrolling at %dx%d", SettingsWidth, SettingsHeight)
+			}
+		})
 	}
 }

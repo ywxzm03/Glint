@@ -2,6 +2,7 @@ package preview
 
 import (
 	"glint/internal/domain"
+	"glint/internal/i18n"
 	"glint/internal/providers/catalog"
 
 	s "github.com/egoist/mygo/style"
@@ -29,10 +30,11 @@ func (m *Model) serviceEditorHeader(
 	d design,
 	definition domain.ProviderDefinition,
 ) {
+	t := m.messages()
 	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Align(s.Center), s.Gap(10)).Children(func() {
 		providerMark(d, definition.Name, 26)
 
-		ui.Text(definition.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14), s.FontWeight(600), s.LetterSpacing(-0.1), s.TextColor(d.text))
+		ui.Text(t.ProviderName(string(definition.ID), definition.Name)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14), s.FontWeight(600), s.LetterSpacing(-0.1), s.TextColor(d.text))
 	})
 }
 
@@ -41,8 +43,8 @@ func (m *Model) serviceForm(
 	d design,
 	definition domain.ProviderDefinition,
 ) {
-
-	form := ui.Column().Key("service-editor-form").Label("服务配置表单").
+	t := m.messages()
+	form := ui.Column().Key("service-editor-form").Label(t.ServiceFormLabel).
 		Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius))
 	applyCardElevation(form, d).Children(func() {
 		for index, field := range definition.Fields {
@@ -50,8 +52,9 @@ func (m *Model) serviceForm(
 
 				ui.Divider().Style(s.Background(d.divider))
 			}
-			serviceFieldBlock(d, field.Label, func() {
-				m.serviceEditorField(d, field)
+			label := t.ProviderFieldLabel(string(field.Key), field.Label)
+			serviceFieldBlock(d, label, func() {
+				m.serviceEditorField(d, field, label)
 			})
 		}
 	})
@@ -65,21 +68,21 @@ func serviceFieldBlock(d design, label string, control func()) {
 	})
 }
 
-func (m *Model) serviceEditorField(d design, field domain.ProviderField) {
+func (m *Model) serviceEditorField(d design, field domain.ProviderField, label string) {
 	switch {
 	case field.Secret:
 		value := ui.NewSignal(m.SecretValues[field.Key])
-		m.serviceTextInput(d, field.Key, field.Label, value, true).OnChange(func() {
+		m.serviceTextInput(d, field.Key, label, value, true).OnChange(func() {
 			m.invalidateServiceSecrets()
 			m.SecretValues[field.Key] = value.Peek()
 			m.SecretChanged[field.Key] = true
 			m.invalidateServiceValidation()
 		})
 	case field.Kind == domain.ProviderFieldSelect:
-		m.serviceSelect(d, field)
+		m.serviceSelect(d, field, label)
 	default:
 		value := ui.NewSignal(m.ServiceOptions[field.Key])
-		m.serviceTextInput(d, field.Key, field.Label, value, false).OnChange(func() {
+		m.serviceTextInput(d, field.Key, label, value, false).OnChange(func() {
 			m.ServiceOptions[field.Key] = value.Peek()
 			m.invalidateServiceValidation()
 		})
@@ -105,7 +108,7 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 			OnFocus(func(on bool) { focused.Set(on) })
 		if secret {
 			input.Password(func() bool { return !visible.Get() })
-			secretVisibilityButton(d, key, label, visible).OnClick(func() {
+			secretVisibilityButton(d, m.messages(), key, label, visible).OnClick(func() {
 				on := !visible.Peek()
 				m.SecretVisible[key] = on
 				visible.Set(on)
@@ -115,12 +118,12 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 	return input
 }
 
-func secretVisibilityButton(d design, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
+func secretVisibilityButton(d design, t i18n.Messages, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
 	button := ui.ButtonBase().Key("secret-visibility-"+string(key)).Label(func() string {
 		if visible.Get() {
-			return "隐藏 " + field
+			return t.HideFieldLabel(field)
 		}
-		return "显示 " + field
+		return t.ShowFieldLabel(field)
 	}).Style(s.Width(26), s.Height(26), s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
 		s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
@@ -135,17 +138,18 @@ func secretVisibilityButton(d design, key domain.ProviderFieldKey, field string,
 	return button
 }
 
-func (m *Model) serviceSelect(d design, field domain.ProviderField) {
+func (m *Model) serviceSelect(d design, field domain.ProviderField, fieldLabel string) {
+	t := m.messages()
 	value := m.ServiceOptions[field.Key]
 	if value == "" {
 		value = field.Default
 	}
-	selected := ui.NewSignal(serviceChoiceLabel(field.Key, value))
+	selected := ui.NewSignal(serviceChoiceLabel(t, field.Key, value))
 	labels := make([]string, len(field.Choices))
 	for i, choice := range field.Choices {
-		labels[i] = serviceChoiceLabel(field.Key, choice)
+		labels[i] = serviceChoiceLabel(t, field.Key, choice)
 	}
-	ui.Select(selected, labels).Key("service-value-"+field.Key).Label(field.Label).
+	ui.Select(selected, labels).Key("service-value-"+field.Key).Label(fieldLabel).
 		Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Padding(0, 10), s.Radius(serviceControlRadius),
 			s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Cursor(s.CursorPointer), s.FontSize(serviceLabelSize)).
 		OnChange(func() {
@@ -159,20 +163,21 @@ func (m *Model) serviceSelect(d design, field domain.ProviderField) {
 		})
 }
 
-func serviceChoiceLabel(field domain.ProviderFieldKey, value string) string {
+func serviceChoiceLabel(t i18n.Messages, field domain.ProviderFieldKey, value string) string {
 	if field == domain.FieldMode {
 		switch value {
 		case "default":
-			return "通用"
+			return t.ModeGeneral
 		case "text_block":
-			return "文本块"
+			return t.ModeTextBlock
 		}
 	}
 	return value
 }
 
 func (m *Model) serviceFooter(d design) {
-	ui.Column().Key("service-action-bar").Label("服务操作").
+	t := m.messages()
+	ui.Column().Key("service-action-bar").Label(t.ServiceActionsLabel).
 		Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 0), s.Gap(8)).Children(func() {
 		ui.Divider().Style(s.Background(d.divider))
 		ui.Dynamic(func() {
@@ -181,7 +186,7 @@ func (m *Model) serviceFooter(d design) {
 				statusPill("service-save-notice", m.SettingsNotice, d.errorText, d.errorQuiet, d.errorText)
 			}
 			if m.ServiceSecretsLoading {
-				statusPill("service-secrets-loading", "正在读取服务密钥…", d.accentSoft, d.accentQuiet, d.secondary)
+				statusPill("service-secrets-loading", t.LoadingSecrets, d.accentSoft, d.accentQuiet, d.secondary)
 			}
 			if m.ServiceValidationMessage != "" {
 				if m.ServiceValidationOK {
@@ -200,12 +205,12 @@ func (m *Model) serviceFooter(d design) {
 			label := func() string {
 				m.serviceStatus.Get()
 				if m.ServiceValidating {
-					return "验证中…"
+					return t.Validating
 				}
-				return "验证"
+				return t.Validate
 			}
 			serviceActionButton(d, "validate-service", label, false, disabled).OnClick(m.beginServiceValidation)
-			serviceActionButton(d, "save-service", func() string { return "保存" }, true,
+			serviceActionButton(d, "save-service", func() string { return t.Save }, true,
 				func() bool { return disabled() || !m.serviceDirty() }).OnClick(m.saveService)
 		})
 	})

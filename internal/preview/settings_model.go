@@ -114,13 +114,13 @@ func (m *Model) FinishServiceSecrets(
 	m.ServiceSecretsLoading = false
 	if err != nil {
 		m.ServiceDraft.SecretRef = ""
-		m.SettingsNotice = "无法读取服务密钥，请重新输入"
+		m.SettingsNotice = m.messages().SecretsReadFailed
 		return
 	}
 	definition, ok := catalog.Definition(m.ServiceDraft.ProviderID)
 	if !ok {
 		m.ServiceDraft.SecretRef = ""
-		m.SettingsNotice = "未知服务"
+		m.SettingsNotice = m.messages().UnknownService
 		return
 	}
 	for _, field := range definition.Fields {
@@ -133,7 +133,7 @@ func (m *Model) FinishServiceSecrets(
 	}
 	if !hasRequiredSecrets(definition, m.SecretValues) {
 		m.ServiceDraft.SecretRef = ""
-		m.SettingsNotice = "无法读取完整服务密钥，请重新输入"
+		m.SettingsNotice = m.messages().SecretsIncomplete
 	}
 	m.secretBaseline = cloneCredentialValues(m.SecretValues)
 }
@@ -189,7 +189,7 @@ func (m *Model) persistService() error {
 		return nil
 	}
 	if m.SettingsCommands.SaveService == nil {
-		return errors.New("服务保存不可用")
+		return errors.New(m.messages().ServiceSaveUnavail)
 	}
 	service, err := m.serviceFromEditor()
 	if err != nil {
@@ -216,7 +216,7 @@ func (m *Model) deleteService() {
 		return
 	}
 	if m.SettingsCommands.DeleteService == nil {
-		m.SettingsNotice = "服务删除不可用"
+		m.SettingsNotice = m.messages().ServiceDeleteUnavail
 		return
 	}
 	saved, err := m.SettingsCommands.DeleteService(id)
@@ -244,7 +244,7 @@ func (m *Model) setServiceEnabled(id string, enabled bool) {
 	service := cloneService(m.Config.Services[index])
 	service.Enabled = enabled
 	if m.SettingsCommands.SaveService == nil {
-		m.SettingsNotice = "服务保存不可用"
+		m.SettingsNotice = m.messages().ServiceSaveUnavail
 		return
 	}
 	saved, err := m.SettingsCommands.SaveService(service, nil)
@@ -281,7 +281,7 @@ func (m *Model) closeServiceEditor() {
 func (m *Model) serviceFromEditor() (domain.ServiceInstance, error) {
 	definition, ok := catalog.Definition(m.ServiceDraft.ProviderID)
 	if !ok {
-		return domain.ServiceInstance{}, errors.New("未知服务")
+		return domain.ServiceInstance{}, errors.New(m.messages().UnknownService)
 	}
 	service := cloneService(*m.ServiceDraft)
 	service.Options = make(domain.ServiceOptions, len(definition.Fields))
@@ -396,7 +396,7 @@ func (m *Model) beginServiceValidation() {
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false
 	if m.SettingsCommands.ValidateService == nil {
-		m.finishServiceValidationWithToken(token, errors.New("服务验证不可用"))
+		m.finishServiceValidationWithToken(token, errors.New(m.messages().ServiceValidateUnavail))
 		return
 	}
 	secrets := make(domain.CredentialValues, len(m.SecretValues))
@@ -418,11 +418,11 @@ func (m *Model) finishServiceValidationWithToken(token int, err error) {
 	m.ServiceValidating = false
 	if err != nil {
 		m.ServiceValidationOK = false
-		m.ServiceValidationMessage = serviceValidationError(err)
+		m.ServiceValidationMessage = m.serviceValidationError(err)
 		return
 	}
 	m.ServiceValidationOK = true
-	m.ServiceValidationMessage = "验证通过"
+	m.ServiceValidationMessage = m.messages().ValidationPassed
 }
 
 func (m *Model) nextServiceValidationToken() int {
@@ -438,13 +438,13 @@ func (m *Model) invalidateServiceValidation() {
 	m.ServiceValidationOK = false
 }
 
-func serviceValidationError(err error) string {
+func (m *Model) serviceValidationError(err error) string {
 	var failureErr *domain.FailureError
 	switch {
 	case errors.As(err, &failureErr):
 		return failureErr.Failure.Message
 	case errors.Is(err, context.DeadlineExceeded):
-		return "验证超时"
+		return m.messages().ValidationTimedOut
 	default:
 		return err.Error()
 	}
@@ -454,7 +454,7 @@ func (m *Model) savePreferences() {
 	defer m.serviceStatus.Update(nextRevision)
 	if m.SettingsCommands.SavePreferences == nil {
 		m.SetConfig(m.persistedConfig)
-		m.SettingsNotice = "设置保存不可用"
+		m.SettingsNotice = m.messages().PrefsSaveUnavail
 		return
 	}
 	saved, err := m.SettingsCommands.SavePreferences(settings.CloneConfig(m.Config))

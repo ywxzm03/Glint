@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"glint/internal/domain"
+	"glint/internal/i18n"
 	"glint/internal/preview"
 	"glint/internal/profilelock"
 	"glint/internal/settings"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/updater"
 )
 
@@ -90,6 +92,7 @@ func main() {
 	defer instanceLock.Close()
 
 	configureApplicationChrome()
+	mygo.App.SetLanguages(i18n.LangEN, i18n.LangZH)
 	mygo.Use(updater.Plugin)
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) {

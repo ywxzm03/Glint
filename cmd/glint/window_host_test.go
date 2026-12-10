@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"glint/internal/i18n"
 	"glint/internal/preview"
 	"glint/internal/settings"
 
@@ -143,5 +144,41 @@ func TestWindowHostTracksManualTranslationResize(t *testing.T) {
 	host.recordTranslationResize(mygo.Rectangle{Width: 560, Height: 480})
 	if host.resizeWidth != 560 || host.resizeHeight != 480 || !host.manualHeight {
 		t.Fatalf("after height resize: width=%d height=%d manualHeight=%v", host.resizeWidth, host.resizeHeight, host.manualHeight)
+	}
+}
+
+func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
+	t.Cleanup(func() { i18n.SetActive(i18n.LangZH) })
+
+	model := preview.NewModel()
+	host := newWindowHost(model)
+	host.menuSettings = &mygo.MenuItem{Label: "设置…"}
+	host.traySettings = &mygo.MenuItem{Label: "设置…"}
+	host.menuInput = &mygo.MenuItem{Label: "输入翻译"}
+	host.trayInput = &mygo.MenuItem{Label: "输入翻译"}
+
+	cfg := model.Config
+	cfg.Language = i18n.LangEN
+	model.SetConfig(cfg)
+	host.applyResolvedLocale(i18n.LangEN)
+
+	if i18n.Active() != i18n.LangEN {
+		t.Fatalf("active locale = %q, want %q", i18n.Active(), i18n.LangEN)
+	}
+	if host.menuSettings.Label != "Settings…" || host.traySettings.Label != "Settings…" {
+		t.Fatalf("settings menu labels = %q / %q", host.menuSettings.Label, host.traySettings.Label)
+	}
+	if host.menuInput.Label != "Input Translate" || host.trayInput.Label != "Input Translate" {
+		t.Fatalf("input menu labels = %q / %q", host.menuInput.Label, host.trayInput.Label)
+	}
+
+	cfg.Language = i18n.SettingSystem
+	model.SetConfig(cfg)
+	host.applyResolvedLocale(i18n.LangZH)
+	if i18n.Active() != i18n.LangZH || model.Locale != i18n.LangZH {
+		t.Fatalf("system zh locale = %q / %q, want %q", i18n.Active(), model.Locale, i18n.LangZH)
+	}
+	if host.menuSettings.Label != "设置…" || host.trayInput.Label != "输入翻译" {
+		t.Fatalf("restored zh menu labels = %q / %q", host.menuSettings.Label, host.trayInput.Label)
 	}
 }

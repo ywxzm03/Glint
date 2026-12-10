@@ -16,6 +16,7 @@ import (
 	"glint/internal/capture"
 	"glint/internal/desktop"
 	"glint/internal/domain"
+	"glint/internal/i18n"
 	"glint/internal/providers/catalog"
 	"glint/internal/providers/ocr"
 	"glint/internal/providers/translate"
@@ -289,7 +290,7 @@ func (o *myGoOutput) NotifyResult(ctx context.Context, id string, text string) e
 	note := mygo.NewNotification(mygo.NotificationOptions{
 		ID:    id,
 		Title: "Glint",
-		Body:  "截图 OCR 已完成，点按复制识别结果",
+		Body:  i18n.Current().OCRNotificationBody,
 	})
 	note.OnClick(func() {
 		if err := o.copyPending(id); err != nil {

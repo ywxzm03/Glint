@@ -12,6 +12,7 @@ import (
 
 	"glint/internal/domain"
 	"glint/internal/globalhotkey"
+	"glint/internal/i18n"
 	"glint/internal/preview"
 	"glint/internal/settings"
 
@@ -44,16 +45,21 @@ type windowHost struct {
 	settingsRequested bool
 	themeSource       mygo.ThemeSource
 	themeUnsub        func()
+	localeSetting     string
+	localeSynced      bool
+	localeUnsub       func()
 
 	shortcutChords  []string
 	shortcutCapture bool
 	shortcutMu      sync.Mutex
 	shortcutTimer   *time.Timer
 	shortcutSeq     uint64
+	menuSettings    *mygo.MenuItem
 	menuInput       *mygo.MenuItem
 	menuSelection   *mygo.MenuItem
 	menuScreenshot  *mygo.MenuItem
 	menuOCR         *mygo.MenuItem
+	traySettings    *mygo.MenuItem
 	trayInput       *mygo.MenuItem
 	traySelection   *mygo.MenuItem
 	trayScreenshot  *mygo.MenuItem
@@ -113,6 +119,13 @@ func (h *windowHost) install(
 			h.syncWindowAppearance()
 		}
 	})
+	h.localeUnsub = mygo.App.OnLocaleChanged(func(locale string) {
+		if h.stopping {
+			return
+		}
+		h.applyResolvedLocale(locale)
+	})
+	h.syncLanguage()
 	bgHex := preview.WindowBackgroundHex(h.model.Dark)
 
 	settingsOptions := mygo.WindowOptions{
@@ -240,14 +253,20 @@ func (h *windowHost) renderTranslation() {
 }
 
 func (h *windowHost) installMenu() {
+	t := i18n.Current()
 	items := h.newTranslationMenuItems(h.hotkeys())
+	h.menuSettings = &mygo.MenuItem{
+		Label:       t.MenuSettings,
+		Accelerator: settingsMenuShortcut,
+		Click:       func(*mygo.MenuItem, *mygo.Window) { h.showSettings() },
+	}
 	h.menuInput = items.input
 	h.menuSelection = items.selection
 	h.menuScreenshot = items.screenshot
 	h.menuOCR = items.ocr
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Glint", Submenu: []*mygo.MenuItem{
-			{Label: "设置…", Accelerator: settingsMenuShortcut, Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			h.menuSettings,
 			items.input,
 			items.selection,
 			items.screenshot,
@@ -261,7 +280,12 @@ func (h *windowHost) installMenu() {
 }
 
 func (h *windowHost) installTray() {
+	t := i18n.Current()
 	items := h.newTranslationMenuItems(h.hotkeys())
+	h.traySettings = &mygo.MenuItem{
+		Label: t.MenuSettings,
+		Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() },
+	}
 	h.trayInput = items.input
 	h.traySelection = items.selection
 	h.trayScreenshot = items.screenshot
@@ -272,7 +296,7 @@ func (h *windowHost) installTray() {
 		IconIsTemplate: true,
 		ToolTip:        "Glint",
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() }},
+			h.traySettings,
 			items.input,
 			items.selection,
 			items.screenshot,
@@ -297,23 +321,24 @@ type translationMenuItems struct {
 }
 
 func (h *windowHost) newTranslationMenuItems(hotkeys settings.Hotkeys) translationMenuItems {
+	t := i18n.Current()
 	return translationMenuItems{
 		input: &mygo.MenuItem{
-			Label:       "输入翻译",
+			Label:       t.MenuInput,
 			Accelerator: hotkeys.Input,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				h.runController(func(controller translationActions) { controller.OpenInput() })
 			},
 		},
 		selection: &mygo.MenuItem{
-			Label:       "划词翻译",
+			Label:       t.MenuSelection,
 			Accelerator: hotkeys.Selection,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				h.runController(func(controller translationActions) { controller.OpenSelection() })
 			},
 		},
 		screenshot: &mygo.MenuItem{
-			Label:       "截图翻译",
+			Label:       t.MenuScreenshot,
 			Accelerator: hotkeys.Screenshot,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				h.runController(func(controller translationActions) {
@@ -322,7 +347,7 @@ func (h *windowHost) newTranslationMenuItems(hotkeys settings.Hotkeys) translati
 			},
 		},
 		ocr: &mygo.MenuItem{
-			Label:       "截图 OCR",
+			Label:       t.MenuOCR,
 			Accelerator: hotkeys.OCR,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				h.runController(func(controller translationActions) {
@@ -438,12 +463,54 @@ func (h *windowHost) applySettings(previous, saved settings.Config) {
 	if previous.Theme != saved.Theme {
 		h.syncWindowAppearance()
 	}
+	if previous.Language != saved.Language {
+		h.syncLanguage()
+	}
 	if previous.Hotkeys == saved.Hotkeys {
 		return
 	}
 	h.refreshShortcutLabels(saved.Hotkeys)
 	if !h.shortcutCapture {
 		h.reloadShortcuts()
+	}
+}
+
+func (h *windowHost) syncLanguage() {
+	setting := i18n.NormalizeSetting(h.model.Config.Language)
+	if !h.localeSynced || h.localeSetting != setting {
+		h.localeSynced = true
+		h.localeSetting = setting
+		mygo.App.SetLocale(i18n.MyGoLocaleTag(setting))
+	}
+	h.applyResolvedLocale(mygo.App.Locale())
+}
+
+func (h *windowHost) applyResolvedLocale(appLocale string) {
+	resolved := i18n.Resolve(h.model.Config.Language, appLocale)
+	i18n.SetActive(resolved)
+	h.model.SetSystemLocale(appLocale)
+	h.refreshMenuLabels()
+}
+
+func (h *windowHost) refreshMenuLabels() {
+	t := i18n.Current()
+	for _, item := range []struct {
+		menu  *mygo.MenuItem
+		tray  *mygo.MenuItem
+		label string
+	}{
+		{h.menuSettings, h.traySettings, t.MenuSettings},
+		{h.menuInput, h.trayInput, t.MenuInput},
+		{h.menuSelection, h.traySelection, t.MenuSelection},
+		{h.menuScreenshot, h.trayScreenshot, t.MenuScreenshot},
+		{h.menuOCR, h.trayOCR, t.MenuOCR},
+	} {
+		if item.menu != nil {
+			item.menu.SetLabel(item.label)
+		}
+		if item.tray != nil {
+			item.tray.SetLabel(item.label)
+		}
 	}
 }
 
@@ -770,6 +837,10 @@ func (h *windowHost) stopInteractions() {
 	if h.themeUnsub != nil {
 		h.themeUnsub()
 		h.themeUnsub = nil
+	}
+	if h.localeUnsub != nil {
+		h.localeUnsub()
+		h.localeUnsub = nil
 	}
 	h.unregisterShortcuts()
 	h.stopShortcutCommit()

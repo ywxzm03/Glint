@@ -1,7 +1,6 @@
 package preview
 
 import (
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -45,9 +44,10 @@ func (m *Model) OCRResultView() {
 }
 
 func (m *Model) ocrResultContent(d design) {
+	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 12, 12), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
-			pinButton(d, m.OCRResultPinned, func() {
+			pinButton(d, t, m.OCRResultPinned, func() {
 				m.OCRResultPinned = !m.OCRResultPinned
 				if m.OnOCRResultPinChange != nil {
 					m.OnOCRResultPinChange(m.OCRResultPinned)
@@ -66,7 +66,7 @@ func (m *Model) ocrResultContent(d design) {
 				}
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(7), s.Background(d.rail), s.BorderWidth(1), s.BorderColor(d.divider), s.Padding(8), s.Overflow(s.Clip)).Children(func() {
-					ui.Box().Key("ocr-result-image-canvas").Role(ui.RoleImage).Label("OCR 截图").
+					ui.Box().Key("ocr-result-image-canvas").Role(ui.RoleImage).Label(t.OCRImageLabel).
 						Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Draw(func(p *ui.Painter, r ui.Rect) {
 						p.Image(m.ocrResultImage, r, ui.Contain)
 						for _, block := range m.ocrResultBlocks {
@@ -88,16 +88,16 @@ func (m *Model) ocrResultContent(d design) {
 
 				text := ui.NewSignal(m.ocrResultText)
 				ui.TextAreaBase(text).OnChange(func() { m.ocrResultText = text.Peek() }).
-					Key("ocr-result-text").Label("OCR 识别文本").
+					Key("ocr-result-text").Label(t.OCRTextLabel).
 					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.accent), s.TextColor(d.text))
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
 				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Align(s.Center)).Children(func() {
-					m.copyButton(d, "ocr-result-copy", "复制 OCR 文本", text.Peek, 24)
+					m.copyButton(d, "ocr-result-copy", t.CopyOCRText, text.Peek, 24)
 					ui.Spacer()
 					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(text.Get())) }
 					ui.Show(func() bool { return count() > 0 }, func() {
-						ui.Text(func() string { return fmt.Sprintf("%d 字", count()) }).
+						ui.Text(func() string { return t.CharacterCount(count()) }).
 							Style(s.Padding(0, 5), s.FontSize(10.5), s.TextColor(d.muted))
 					})
 				})

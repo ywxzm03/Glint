@@ -58,9 +58,12 @@ func swappedLanguages(current domain.LanguageChoice, defaultTarget string) domai
 	return domain.LanguageChoice{Source: nextSource, Target: nextTarget}
 }
 
-func translationLanguageLabel(code string) string {
+func translationLanguageLabel(code string, english bool) string {
 	for _, language := range translationLanguages {
 		if language.code == code {
+			if english {
+				return language.english
+			}
 			return language.label
 		}
 	}
@@ -68,6 +71,8 @@ func translationLanguageLabel(code string) string {
 }
 
 func (m *Model) languageBar(d design) {
+	t := m.messages()
+	english := t.IsEnglish()
 	choice := ui.NewSignal(m.TranslationLanguages())
 	ui.Watch(m.configView.Get, func(uint64, uint64) { choice.Set(m.TranslationLanguages()) })
 	angle := ui.NewSignal(float32(m.swapCount) * 180)
@@ -79,12 +84,12 @@ func (m *Model) languageBar(d design) {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(3), s.Gap(4), s.Align(s.Center),
 			s.Radius(8), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
 		applyCardElevation(bar, d).Children(func() {
-			languageButton(d, func() string { return choice.Get().Source }, "源语言", "自动检测", func(code string) {
+			languageButton(d, "source-language", func() string { return choice.Get().Source }, t.SourceLabel, t.AutoDetect, english, func(code string) {
 				languages := choice.Peek()
 				languages.Source = code
 				update(languages)
 			})
-			swap := ui.ButtonBase().Key("交换语言").Label("交换语言").KeepFocus().
+			swap := ui.ButtonBase().Key("swap-languages").Label(t.SwapLanguages).KeepFocus().
 				Disabled(func() bool { return choice.Get().Source == choice.Get().Target }).
 				Style(s.Width(26), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
 					s.Disabled(s.TextColor(d.muted.Alpha(0.45))), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
@@ -104,7 +109,7 @@ func (m *Model) languageBar(d design) {
 				ui.Icon(iconSwap).Style(s.Width(13.5), s.Height(13.5), s.Rotate(angle),
 					ui.Animate(&ui.Transition{Animation: swapSpringAnim, Pose: true}))
 			})
-			languageButton(d, func() string { return choice.Get().Target }, "目标语言", "", func(code string) {
+			languageButton(d, "target-language", func() string { return choice.Get().Target }, t.TargetLabel, "", english, func(code string) {
 				languages := choice.Peek()
 				languages.Target = code
 				update(languages)
@@ -113,8 +118,8 @@ func (m *Model) languageBar(d design) {
 	})
 }
 
-func languageButton(d design, code func() string, accessibleLabel, autoLabel string, choose func(string)) {
-	button := ui.ButtonBase().Key(accessibleLabel).Label(accessibleLabel).Style(s.Height(24), s.Basis(0),
+func languageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, choose func(string)) {
+	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(24), s.Basis(0),
 		s.Grow(1), s.Padding(0, 8), s.Gap(4), s.Justify(s.Center), s.Align(s.Center), s.Radius(5.5),
 		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
@@ -124,7 +129,7 @@ func languageButton(d design, code func() string, accessibleLabel, autoLabel str
 			if autoLabel != "" && current == automaticLanguage {
 				return autoLabel
 			}
-			return translationLanguageLabel(current)
+			return translationLanguageLabel(current, english)
 		}).Style(s.FontSize(11.5), s.FontWeight(530))
 		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted.Mix(d.secondary, 0.35)), s.Rotate(90))
 	})
@@ -136,7 +141,11 @@ func languageButton(d design, code func() string, accessibleLabel, autoLabel str
 			})
 		}
 		for _, language := range translationLanguages {
-			menu.Item(language.label + "  " + language.english).ID(language.code).Checked(current == language.code).OnClick(func() {
+			label := language.label + "  " + language.english
+			if english {
+				label = language.english + "  " + language.label
+			}
+			menu.Item(label).ID(language.code).Checked(current == language.code).OnClick(func() {
 				choose(language.code)
 			})
 		}

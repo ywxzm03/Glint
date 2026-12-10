@@ -229,3 +229,35 @@ func TestStoreRejectsMissingSelectedOCR(t *testing.T) {
 		t.Fatalf("error = %v, want ErrInvalidServiceReference", err)
 	}
 }
+
+func TestStorePersistsLanguageAndDefaultsLegacyConfigsToSystem(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"schema_version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Language != "system" {
+		t.Fatalf("legacy language = %q, want system", loaded.Language)
+	}
+
+	loaded.Language = "en"
+	saved, err := store.Save(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Language != "en" || reloaded.Language != "en" {
+		t.Fatalf("saved/reloaded language = %q / %q, want en", saved.Language, reloaded.Language)
+	}
+}

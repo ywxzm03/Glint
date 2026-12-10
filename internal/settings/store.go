@@ -38,6 +38,7 @@ type Config struct {
 	PreferredTranslationServiceID string                   `json:"preferred_translation_service_id"`
 	KeepTranslationParagraphs     bool                     `json:"keep_translation_paragraphs"`
 	Theme                         string                   `json:"theme"`
+	Language                      string                   `json:"language,omitempty"`
 	OCRServiceID                  string                   `json:"ocr_service_id"`
 	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
 	OCRAutoCopy                   bool                     `json:"ocr_auto_copy"`
@@ -51,6 +52,7 @@ func DefaultConfig() Config {
 		DefaultTarget:             "zh-Hans",
 		KeepTranslationParagraphs: true,
 		Theme:                     "dark",
+		Language:                  "system",
 		KeepOCRParagraphs:         true,
 		OCRAutoCopy:               true,
 	}
@@ -162,6 +164,9 @@ func decodeConfig(data []byte) (Config, error) {
 	}
 	if cfg.SchemaVersion == 0 {
 		cfg.SchemaVersion = DefaultConfig().SchemaVersion
+	}
+	if cfg.Language == "" {
+		cfg.Language = DefaultConfig().Language
 	}
 	if cfg.SchemaVersion != DefaultConfig().SchemaVersion {
 		return Config{}, ErrUnsupportedSchema

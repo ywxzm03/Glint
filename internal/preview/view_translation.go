@@ -88,7 +88,7 @@ func (m *Model) translationAnimating(now time.Time) bool {
 
 func (m *Model) translationHeader(d design) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
-		pinButton(d, m.Pinned, func() {
+		pinButton(d, m.messages(), m.Pinned, func() {
 			m.Pinned = !m.Pinned
 			if m.OnPinChange != nil {
 				m.OnPinChange(m.Pinned)
@@ -106,7 +106,7 @@ func (m *Model) translationComposer(d design) {
 			s.Hover(s.BorderColor(d.borderStrong)), s.When(focus, s.BorderColor(d.borderStrong.Mix(d.accent, 0.32))), buttonMotion)
 	applyCardElevation(composer, d).Children(func() {
 		input := ui.TextAreaBase(m.draftView).Lines(4, 8)
-		input.Element.Key("draft").AutoFocus().Label("原文").
+		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
 			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focus.Set(on) })
 		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
@@ -185,10 +185,11 @@ func (m *Model) translationResults(d design, now *ui.Signal[time.Time]) {
 }
 
 func (m *Model) translationResult(id string) domain.ServiceResult {
+	t := m.messages()
 	switch id {
 	case "demo-zhipu":
-		return domain.ServiceResult{ServiceID: id, ServiceName: "智谱翻译", State: "succeeded",
-			Preferred: true, Output: &domain.Translation{Text: "设计并不是装饰，而是让复杂的事情显得自然。"}}
+		return domain.ServiceResult{ServiceID: id, ServiceName: t.ProviderName("zhipu", "智谱翻译"), State: "succeeded",
+			Preferred: true, Output: &domain.Translation{Text: t.DemoZhipuResult}}
 	case "demo-deepl":
 		return domain.ServiceResult{ServiceID: id, ServiceName: "DeepL", State: "succeeded",
 			Output: &domain.Translation{Text: "Design is not decoration. It makes complex things feel natural."}}
@@ -208,7 +209,7 @@ func (m *Model) translationResult(id string) domain.ServiceResult {
 }
 
 func (m *Model) translationResultsScroll(d design, children func()) {
-	scroll := ui.ScrollView().Key("translation-results-scroll").Label("翻译结果").
+	scroll := ui.ScrollView().Key("translation-results-scroll").Label(m.messages().ResultsLabel).
 		Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(m.resultsScroll)
 	showScroll := showScrollIndicator(scroll, d, &m.resultsScrollActivity)
 	scroll.OnScroll(func(ui.ScrollEvent) bool {
@@ -327,7 +328,7 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 				ui.Show(copyable, func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(resultCopyFooterHeight), s.Align(s.Center)).Children(func() {
 						provider := ui.Untrack(func() string { return result().ServiceName })
-						m.copyButton(d, "copy-"+id, "复制 "+provider+" 译文", func() string { return ui.Untrack(text) }, 22).
+						m.copyButton(d, "copy-"+id, m.messages().CopyTranslationLabel(provider), func() string { return ui.Untrack(text) }, 22).
 							Style(s.MarginLeft(-4))
 						ui.Spacer()
 					})
@@ -360,6 +361,7 @@ func serviceActivityVisible(state string) bool {
 }
 
 func (m *Model) emptyTranslation(d design) {
+	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 
 		badge := ui.Box().Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center))
@@ -368,8 +370,8 @@ func (m *Model) emptyTranslation(d design) {
 			ui.Icon(iconSwap).Style(s.Width(15), s.Height(15), s.TextColor(d.muted))
 		})
 
-		ui.Text("输入文字后按 Enter").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(d.secondary))
-		hint := "也可以使用 " + shortcutDisplay(m.Config.Hotkeys.Selection) + " 翻译当前选区"
+		ui.Text(t.EmptyInputPrompt).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(d.secondary))
+		hint := t.SelectionHint(m.shortcutDisplay(m.Config.Hotkeys.Selection))
 
 		ui.Text(hint).Style(s.FontSize(10), s.TextColor(d.muted))
 	})

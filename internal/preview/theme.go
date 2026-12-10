@@ -147,6 +147,11 @@ func lightDesign() design {
 	}
 }
 
+type viewKey struct {
+	dark   bool
+	locale string
+}
+
 func (m *Model) themedView(draw func(design)) {
 	c := ui.Current()
 	c.Root().Style(s.Background(func() s.Color {
@@ -155,7 +160,9 @@ func (m *Model) themedView(draw func(design)) {
 		}
 		return s.Hex(lightBackgroundHex)
 	}))
-	ui.DynamicOn(m.darkView.Get, func(bool) {
+	ui.DynamicOn(func() viewKey {
+		return viewKey{dark: m.darkView.Get(), locale: m.localeView.Get()}
+	}, func(viewKey) {
 		theme, d := m.theme()
 		ui.Themed(theme).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { draw(d) })
 	})

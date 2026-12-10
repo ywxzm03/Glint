@@ -3,6 +3,8 @@ package preview
 import (
 	"time"
 
+	"glint/internal/i18n"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -41,13 +43,13 @@ func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Ele
 	return toggle
 }
 
-func pinButton(d design, pinned bool, toggle func()) {
+func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 	on := ui.NewSignal(pinned)
 	button := ui.ButtonBase().Key("window-pin").Label(func() string {
 		if on.Get() {
-			return "取消固定窗口"
+			return t.UnpinWindow
 		}
-		return "固定窗口"
+		return t.PinWindow
 	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.X(-2), s.Y(-3.5), s.Cursor(s.CursorPointer),
 		s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),

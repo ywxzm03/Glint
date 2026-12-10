@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"glint/internal/domain"
+	"glint/internal/i18n"
 	"glint/internal/settings"
 
 	"github.com/egoist/mygo/ui"
@@ -15,7 +16,7 @@ import (
 
 const (
 	SettingsWidth             = 720
-	SettingsHeight            = 500
+	SettingsHeight            = 532
 	TranslationWidth          = 416
 	TranslationHeight         = 312
 	TranslationMinWidth       = 340
@@ -80,15 +81,17 @@ type SettingsCommands struct {
 }
 
 type Model struct {
-	Section     Section
-	Draft       string
-	ShowDemo    bool
-	Dark        bool
-	systemDark  bool
-	Task        *domain.TaskSnapshot
-	OnSubmit    func(string)
-	Pinned      bool
-	OnPinChange func(bool)
+	Section      Section
+	Draft        string
+	ShowDemo     bool
+	Dark         bool
+	systemDark   bool
+	Locale       string
+	systemLocale string
+	Task         *domain.TaskSnapshot
+	OnSubmit     func(string)
+	Pinned       bool
+	OnPinChange  func(bool)
 
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
@@ -113,6 +116,7 @@ type Model struct {
 	ocrResultBlocks        []domain.OCRBlock
 
 	darkView      *ui.Signal[bool]
+	localeView    *ui.Signal[string]
 	draftView     *ui.Signal[string]
 	resultsView   *ui.Signal[uint64]
 	configView    *ui.Signal[uint64]
@@ -161,10 +165,12 @@ func NewModel() *Model {
 		Section:         SectionGeneral,
 		Dark:            true,
 		systemDark:      true,
+		Locale:          i18n.LangZH,
 		UpdateState:     UpdateState{AutomaticChecks: true},
 		Config:          cfg,
 		persistedConfig: settings.CloneConfig(cfg),
 		darkView:        ui.NewSignal(true),
+		localeView:      ui.NewSignal(i18n.LangZH),
 		draftView:       ui.NewSignal(""),
 		resultsView:     ui.NewSignal(uint64(0)),
 		configView:      ui.NewSignal(uint64(0)),
@@ -189,6 +195,7 @@ func (m *Model) SetConfig(cfg settings.Config) {
 	m.Config = settings.CloneConfig(cfg)
 	m.persistedConfig = settings.CloneConfig(cfg)
 	m.syncDarkMode()
+	m.syncLocale()
 	m.configView.Update(nextRevision)
 }
 
@@ -208,6 +215,21 @@ func (m *Model) SetSystemDark(dark bool) {
 	m.syncDarkMode()
 }
 
+// SetSystemLocale updates the resolved system locale used when Language is "system".
+func (m *Model) SetSystemLocale(locale string) {
+	m.systemLocale = locale
+	m.syncLocale()
+}
+
+func (m *Model) syncLocale() {
+	m.Locale = i18n.Resolve(m.Config.Language, m.systemLocale)
+	m.localeView.Set(m.Locale)
+}
+
+func (m *Model) messages() i18n.Messages {
+	return i18n.For(m.Locale)
+}
+
 func (m *Model) syncDarkMode() {
 	switch m.Config.Theme {
 	case "light":
@@ -221,7 +243,7 @@ func (m *Model) syncDarkMode() {
 }
 
 func (m *Model) ShowTranslationDemo() {
-	m.SetDraft("设计不是装饰，而是让复杂的事情显得自然。")
+	m.SetDraft(m.messages().DemoSource)
 	m.ShowDemo = true
 	m.resultsView.Update(nextRevision)
 }

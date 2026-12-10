@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"glint/internal/domain"
+	"glint/internal/i18n"
 	"glint/internal/providers/catalog"
 
 	s "github.com/egoist/mygo/style"
@@ -28,17 +29,22 @@ var (
 	dialogPanelTransition    = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.08}}, Pose: true, Opacity: true}), s.Enter(s.Y(10), s.Scale(0.96), s.Opacity(0)), s.Exit(s.Y(6), s.Scale(0.97), s.Opacity(0)))
 )
 
-var serviceGroups = [...]struct {
-	category domain.ProviderCategory
-	title    string
-}{
-	{category: domain.ProviderTranslation, title: "翻译"},
-	{category: domain.ProviderOCR, title: "OCR"},
+func serviceGroupTitle(t i18n.Messages, category domain.ProviderCategory) string {
+	if category == domain.ProviderOCR {
+		return t.ServiceGroupOCR
+	}
+	return t.ServiceGroupTranslate
+}
+
+var serviceCategories = [...]domain.ProviderCategory{
+	domain.ProviderTranslation,
+	domain.ProviderOCR,
 }
 
 func (m *Model) servicesPage(d design) {
+	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(14)).Children(func() {
-		settingsHeading(d, "服务").Style(s.Width(s.Fill), s.NoShrink(true))
+		settingsHeading(d, t.NavServices).Style(s.Width(s.Fill), s.NoShrink(true))
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Gap(servicePaneGap)).Children(func() {
 			m.serviceListPane(d)
 
@@ -57,15 +63,16 @@ func (m *Model) serviceListPane(d design) {
 				ui.Dynamic(func() {
 					m.configView.Get()
 					m.serviceView.Get()
+					t := m.messages()
 					hasServices := false
-					for _, group := range serviceGroups {
-						services := m.servicesForList(group.category)
+					for _, category := range serviceCategories {
+						services := m.servicesForList(category)
 						if len(services) == 0 {
 							continue
 						}
 						hasServices = true
 						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-							serviceSectionTitle(d, group.title)
+							serviceSectionTitle(d, serviceGroupTitle(t, category))
 							ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 								for _, service := range services {
 									m.serviceListItem(d, service)
@@ -100,9 +107,10 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 	if !ok {
 		return
 	}
+	t := m.messages()
 	name := service.Name
-	if name == "" {
-		name = definition.Name
+	if name == "" || name == definition.Name {
+		name = t.ProviderName(string(definition.ID), definition.Name)
 	}
 	selected := m.ServiceDraft != nil && m.ServiceDraft.ID == service.ID
 	row := ui.Row().Key("service-row-"+service.ID).Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 6),
@@ -137,12 +145,12 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 
 			ui.Box().Style(s.Padding(2, 6), s.Radius(4), s.Background(d.accentQuiet), s.NoShrink(true)).Children(func() {
 
-				ui.Text("未保存").Style(s.FontSize(9.5), s.FontWeight(600), s.TextColor(d.accentSoft))
+				ui.Text(t.UnsavedBadge).Style(s.FontSize(9.5), s.FontWeight(600), s.TextColor(d.accentSoft))
 			})
 			return
 		}
 		enabled := ui.NewSignal(service.Enabled)
-		compactSwitch(d, enabled, "service-enabled-"+service.ID, "启用 "+name).OnChange(func() {
+		compactSwitch(d, enabled, "service-enabled-"+service.ID, t.EnableServiceLabel(name)).OnChange(func() {
 			m.setServiceEnabled(service.ID, enabled.Peek())
 			for _, saved := range m.Config.Services {
 				if saved.ID == service.ID {
@@ -155,21 +163,21 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 }
 
 func (m *Model) emptyServiceList(d design) {
-
+	t := m.messages()
 	card := ui.Column().Style(s.Width(s.Fill), s.Padding(14, 12), s.Gap(5), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
 	applyCardElevation(card, d).Children(func() {
 
-		ui.Text("尚未添加服务").Style(s.FontSize(12), s.FontWeight(560), s.TextColor(d.secondary))
+		ui.Text(t.NoServicesTitle).Style(s.FontSize(12), s.FontWeight(560), s.TextColor(d.secondary))
 
-		ui.Text("使用下方 + 添加").Style(s.FontSize(serviceSecondarySize), s.TextColor(d.muted))
+		ui.Text(t.NoServicesHint).Style(s.FontSize(serviceSecondarySize), s.TextColor(d.muted))
 	})
 }
 
 func (m *Model) serviceListActions(d design) {
-
+	t := m.messages()
 	bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceControlRadius), s.Overflow(s.Clip))
 	applyCardElevation(bar, d).Children(func() {
-		add := serviceListActionButton(d, "add-service", "添加服务", iconAdd, func() bool { return false })
+		add := serviceListActionButton(d, "add-service", t.AddService, iconAdd, func() bool { return false })
 
 		add.OnClick(func() {
 			m.addingService.Set(true)
@@ -178,7 +186,7 @@ func (m *Model) serviceListActions(d design) {
 		})
 
 		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(d.divider))
-		remove := serviceListActionButton(d, "delete-service", "删除服务", iconMinus, func() bool { m.serviceView.Get(); return m.ServiceDraft == nil })
+		remove := serviceListActionButton(d, "delete-service", t.DeleteService, iconMinus, func() bool { m.serviceView.Get(); return m.ServiceDraft == nil })
 		remove.OnClick(func() {
 			m.deleteService()
 		})
@@ -211,6 +219,7 @@ func (m *Model) serviceEditorPane(d design) {
 }
 
 func (m *Model) emptyServiceEditor(d design) {
+	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
 
 		badge := ui.Box().Style(s.Width(44), s.Height(44), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center))
@@ -219,11 +228,12 @@ func (m *Model) emptyServiceEditor(d design) {
 			ui.Icon(iconServices).Style(s.Width(19), s.Height(19), s.TextColor(d.muted))
 		})
 
-		ui.Text("选择一个服务").Style(s.FontSize(12.5), s.FontWeight(540), s.TextColor(d.secondary))
+		ui.Text(t.SelectServicePrompt).Style(s.FontSize(12.5), s.FontWeight(540), s.TextColor(d.secondary))
 	})
 }
 
 func (m *Model) addServiceDialog(d design) {
+	t := m.messages()
 	scrim := s.RGBA(0, 0, 0, 0.52)
 	if !d.dark {
 		scrim = s.RGBA(15, 23, 42, 0.24)
@@ -232,7 +242,7 @@ func (m *Model) addServiceDialog(d design) {
 	ui.DialogBase(m.addingService, func(backdrop, panel ui.Element) {
 
 		backdrop.Style(s.Background(scrim), dialogBackdropTransition)
-		panel.Role(ui.RoleDialog).Label("添加服务").
+		panel.Role(ui.RoleDialog).Label(t.AddService).
 			Style(s.Width(432), s.Padding(18), s.Radius(12), s.Background(d.background), s.BorderWidth(1),
 				s.BorderColor(d.borderStrong), dialogPanelTransition,
 				s.Shadow(s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
@@ -240,16 +250,16 @@ func (m *Model) addServiceDialog(d design) {
 			Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 
-					for _, group := range serviceGroups {
-						definitions := catalogForCategory(group.category)
+					for _, category := range serviceCategories {
+						definitions := catalogForCategory(category)
 						if len(definitions) == 0 {
 							continue
 						}
 						ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-							serviceSectionTitle(d, group.title)
+							serviceSectionTitle(d, serviceGroupTitle(t, category))
 							ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
 								for _, definition := range definitions {
-									addServiceProviderButton(d, definition, func() {
+									addServiceProviderButton(d, t, definition, func() {
 										m.beginNewService(definition)
 									})
 								}
@@ -257,7 +267,7 @@ func (m *Model) addServiceDialog(d design) {
 						})
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(2, 0, 0, 0)).Children(func() {
-						cancel := serviceActionButton(d, "cancel-add-service", func() string { return "取消" }, false, func() bool { return false })
+						cancel := serviceActionButton(d, "cancel-add-service", func() string { return t.Cancel }, false, func() bool { return false })
 
 						cancel.OnClick(func() {
 							m.addingService.Set(false)
@@ -281,10 +291,12 @@ func catalogForCategory(category domain.ProviderCategory) []domain.ProviderDefin
 func addServiceProviderButton(
 
 	d design,
+	t i18n.Messages,
 	definition domain.ProviderDefinition,
 	onClick func(),
 ) {
-	button := ui.ButtonBase().Key("add-provider-"+string(definition.ID)).Label(definition.Name).
+	label := t.ProviderName(string(definition.ID), definition.Name)
+	button := ui.ButtonBase().Key("add-provider-"+string(definition.ID)).Label(label).
 		Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 10), s.Gap(9), s.Radius(9), s.Cursor(s.CursorPointer),
 			s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border),
 			s.Pressed(s.Background(d.surfaceActive), s.BorderColor(d.accent.Alpha(0.55)), s.Scale(0.98)),
@@ -292,7 +304,7 @@ func addServiceProviderButton(
 	applyCardElevation(button, d).Children(func() {
 		providerMark(d, definition.Name, 24)
 
-		ui.Text(definition.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(serviceLabelSize), s.FontWeight(540), s.TextColor(d.text))
+		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(serviceLabelSize), s.FontWeight(540), s.TextColor(d.text))
 
 		ui.Icon(iconAdd).Style(s.Width(13), s.Height(13), s.TextColor(d.muted))
 	})

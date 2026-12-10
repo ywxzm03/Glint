@@ -24,7 +24,7 @@ func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	if !ok {
 		t.Fatal("selection shortcut control is missing")
 	}
-	if !tester.HasText(shortcutDisplay(model.Config.Hotkeys.Selection)) {
+	if !tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Selection)) {
 		t.Fatal("recording should keep showing the existing shortcut")
 	}
 	if tester.HasText("请按快捷键") {
@@ -39,7 +39,7 @@ func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	if model.Config.Hotkeys.Selection != "Alt+Shift+J" {
 		t.Fatalf("selection shortcut = %q", model.Config.Hotkeys.Selection)
 	}
-	if !tester.HasText(shortcutDisplay(model.Config.Hotkeys.Selection)) {
+	if !tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Selection)) {
 		t.Fatal("saved shortcut should remain visible after recording")
 	}
 
@@ -87,7 +87,7 @@ func TestShortcutCaptureRejectsDuplicateCombination(t *testing.T) {
 		t.Fatalf("duplicate shortcut replaced screenshot binding: %q", model.Config.Hotkeys.Screenshot)
 	}
 	if !tester.HasText("快捷键已被占用") ||
-		!tester.HasText(shortcutDisplay(model.Config.Hotkeys.Screenshot)) ||
+		!tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Screenshot)) ||
 		tester.HasText("请按快捷键") {
 		t.Fatal("duplicate shortcut should keep recording without changing the label")
 	}
@@ -207,8 +207,9 @@ func TestShortcutDisplayUsesCurrentPlatformFormatter(t *testing.T) {
 			t.Fatalf("formatShortcutForOS(%q, %q) = %q, want %q", tc.chord, tc.goos, got, tc.want)
 		}
 	}
+	model := NewModel()
 	want := formatShortcutForOS("CmdOrCtrl+Shift+K", runtime.GOOS)
-	if got := shortcutDisplay("CmdOrCtrl+Shift+K"); got != want {
+	if got := model.shortcutDisplay("CmdOrCtrl+Shift+K"); got != want {
 		t.Fatalf("shortcutDisplay() = %q, want %q", got, want)
 	}
 }

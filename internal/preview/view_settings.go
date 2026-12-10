@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"glint/internal/i18n"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -36,7 +38,17 @@ const (
 	themeOptionHeight     = 22
 )
 
-var themeOptionWidths = [...]float32{44, 44, 68}
+var (
+	themeOptionWidthsZH = [...]float32{44, 44, 68}
+	themeOptionWidthsEN = [...]float32{48, 48, 56}
+)
+
+func themeOptionWidthsFor(t i18n.Messages) [3]float32 {
+	if t.IsEnglish() {
+		return themeOptionWidthsEN
+	}
+	return themeOptionWidthsZH
+}
 
 func (m *Model) SettingsView() {
 	c := ui.Current()
@@ -156,11 +168,12 @@ func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
 						return s.Top(settingsNavSelectorTop(section.Get()))
 					}), settingsNavSelectorTransition).IgnoreInput(true)
 			applyCardElevation(selector, d)
-			m.navItem(d, section, SectionGeneral, "通用", iconGeneral)
-			m.navItem(d, section, SectionServices, "服务", iconServices)
-			m.navItem(d, section, SectionOCR, "OCR", iconOCR)
+			t := m.messages()
+			m.navItem(d, section, SectionGeneral, t.NavGeneral, iconGeneral)
+			m.navItem(d, section, SectionServices, t.NavServices, iconServices)
+			m.navItem(d, section, SectionOCR, t.NavOCR, iconOCR)
 			ui.Spacer()
-			m.navItem(d, section, SectionAbout, "关于", iconAbout)
+			m.navItem(d, section, SectionAbout, t.NavAbout, iconAbout)
 		})
 	})
 }
@@ -220,13 +233,15 @@ func settingsHeading(d design, title string) ui.Element {
 		Style(s.FontSize(19), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
 }
 
+func settingsCard(d design, body func()) {
+	card := ui.Column().Style(s.Width(s.Fill), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
+	applyCardElevation(card, d).Children(body)
+}
+
 func settingsGroup(d design, title string, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-
 		ui.Text(title).Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(d.muted), s.Padding(0, 2))
-
-		card := ui.Column().Style(s.Width(s.Fill), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
-		applyCardElevation(card, d).Children(body)
+		settingsCard(d, body)
 	})
 }
 
@@ -238,28 +253,32 @@ func settingsRowDivider(d design) {
 }
 
 func (m *Model) generalPage(d design) {
-	m.pageHeader(d, "通用")
+	t := m.messages()
+	m.pageHeader(d, t.NavGeneral)
 
-	settingsGroup(d, "快捷键", func() {
-		m.shortcutRow(d, shortcutSelection, "划词翻译", "翻译当前选中的文字", func() string { return m.Config.Hotkeys.Selection })
-		settingsRowDivider(d)
-		m.shortcutRow(d, shortcutScreenshot, "截图翻译", "框选屏幕区域并翻译", func() string { return m.Config.Hotkeys.Screenshot })
-		settingsRowDivider(d)
-		m.shortcutRow(d, shortcutInput, "输入翻译", "打开输入翻译窗口", func() string { return m.Config.Hotkeys.Input })
+	settingsCard(d, func() {
+		m.appLanguageRow(d)
 	})
 
-	settingsGroup(d, "翻译", func() {
+	settingsGroup(d, t.ShortcutsGroup, func() {
+		m.shortcutRow(d, shortcutSelection, t.HotkeySelection, t.HotkeySelectionD, func() string { return m.Config.Hotkeys.Selection })
+		settingsRowDivider(d)
+		m.shortcutRow(d, shortcutScreenshot, t.HotkeyScreenshot, t.HotkeyScreenshotD, func() string { return m.Config.Hotkeys.Screenshot })
+		settingsRowDivider(d)
+		m.shortcutRow(d, shortcutInput, t.HotkeyInput, t.HotkeyInputD, func() string { return m.Config.Hotkeys.Input })
+	})
+
+	settingsGroup(d, t.TranslationGroup, func() {
 		m.languageRow(d)
 		settingsRowDivider(d)
-		m.configToggleRow(d, "保留原文分段", "翻译时保留换行和段落",
+		m.configToggleRow(d, t.KeepParagraphs, t.KeepParagraphsD,
 			&m.Config.KeepTranslationParagraphs)
 	})
 
-	settingsGroup(d, "外观", func() {
+	settingsGroup(d, t.AppearanceGroup, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-
-				ui.Text("界面主题").Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+				ui.Text(t.ThemeLabel).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
 			})
 			m.themeSelector(d)
 		})
@@ -267,23 +286,25 @@ func (m *Model) generalPage(d design) {
 }
 
 func (m *Model) ocrPage(d design) {
-	m.pageHeader(d, "OCR")
+	t := m.messages()
+	m.pageHeader(d, t.NavOCR)
 
-	settingsGroup(d, "截图识别", func() {
-		m.shortcutRow(d, shortcutOCR, "快捷键", "按下后框选屏幕区域识别文字", func() string { return m.Config.Hotkeys.OCR })
+	settingsGroup(d, t.ScreenshotOCRGroup, func() {
+		m.shortcutRow(d, shortcutOCR, t.ShortcutLabel, t.HotkeyOCRD, func() string { return m.Config.Hotkeys.OCR })
 	})
 
-	settingsGroup(d, "输出", func() {
-		m.configToggleRow(d, "保留段落结构", "按屏幕中的行与段落整理结果",
+	settingsGroup(d, t.OutputGroup, func() {
+		m.configToggleRow(d, t.KeepOCRParagraphs, t.KeepOCRParagraphsD,
 			&m.Config.KeepOCRParagraphs)
 		settingsRowDivider(d)
-		m.configToggleRow(d, "自动复制结果", "识别完成后写入剪贴板",
+		m.configToggleRow(d, t.OCRAutoCopy, t.OCRAutoCopyD,
 			&m.Config.OCRAutoCopy)
 	})
 }
 
 func (m *Model) aboutPage(d design) {
-	m.pageHeader(d, "关于", "一个简洁、安静、且优雅的翻译工具")
+	t := m.messages()
+	m.pageHeader(d, t.NavAbout, t.AboutSubtitle)
 
 	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 	applyCardElevation(hero, d).Children(func() {
@@ -297,7 +318,7 @@ func (m *Model) aboutPage(d design) {
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
-			ui.Text("轻量级跨平台划词翻译与截图识别工具").Style(s.FontSize(11), s.TextColor(d.muted))
+			ui.Text(t.AboutTagline).Style(s.FontSize(11), s.TextColor(d.muted))
 		})
 	})
 
@@ -306,13 +327,14 @@ func (m *Model) aboutPage(d design) {
 
 func (m *Model) updatesGroup(d design) {
 	c := ui.Current()
-	settingsGroup(d, "更新", func() {
+	t := m.messages()
+	settingsGroup(d, t.UpdatesGroup, func() {
 		m.toggleRow(
 			d,
-			"自动检查更新",
+			t.AutoCheckUpdates,
 			func() string {
 				m.updateView.Get()
-				return formatUpdateCheckSubtitle(c.Now(), m.UpdateState.LastCheck)
+				return t.UpdateCheckSubtitle(c.Now(), m.UpdateState.LastCheck)
 			},
 			m.updateView,
 			func() bool { return m.UpdateState.AutomaticChecks },
@@ -321,8 +343,8 @@ func (m *Model) updatesGroup(d design) {
 		settingsRowDivider(d)
 		m.toggleRow(
 			d,
-			"自动下载并安装",
-			func() string { return "在后台下载新版本，下次打开时生效" },
+			t.AutoDownloads,
+			func() string { return t.AutoDownloadsD },
 			m.updateView,
 			func() bool { return m.UpdateState.AutomaticDownloads },
 			m.setAutomaticDownloads,
@@ -331,17 +353,17 @@ func (m *Model) updatesGroup(d design) {
 		ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				m.updateView.Get()
-				return "当前版本 " + m.displayVersion()
+				return t.CurrentVersion + " " + m.displayVersion()
 			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
 
-			button := ui.ButtonBase().Key("settings-check-updates").Label("检查更新").
+			button := ui.ButtonBase().Key("settings-check-updates").Label(t.CheckForUpdates).
 				Style(s.Height(28), s.Padding(0, 12), s.Radius(7), s.Cursor(s.CursorPointer),
 					s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.text),
 					s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong.Mix(d.text, 0.14))),
 					s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
 					buttonPressMotion)
 			applyCardElevation(button, d).Children(func() {
-				ui.Text("检查更新").Style(s.FontSize(11.5), s.FontWeight(560))
+				ui.Text(t.CheckForUpdates).Style(s.FontSize(11.5), s.FontWeight(560))
 			})
 			button.OnClick(m.checkForUpdates)
 		})
@@ -351,29 +373,9 @@ func (m *Model) updatesGroup(d design) {
 func (m *Model) displayVersion() string {
 	version := strings.TrimSpace(m.AppVersion)
 	if version == "" {
-		return "未知"
+		return m.messages().UnknownVersion
 	}
 	return version
-}
-
-func formatUpdateCheckSubtitle(now, lastCheck time.Time) string {
-	const base = "每天检查一次是否有新版本"
-	if lastCheck.IsZero() {
-		return base
-	}
-	elapsed := now.Sub(lastCheck)
-	var ago string
-	switch {
-	case elapsed < time.Minute:
-		ago = "刚刚"
-	case elapsed < time.Hour:
-		ago = fmt.Sprintf("%d 分钟前", int(elapsed/time.Minute))
-	case elapsed < 24*time.Hour:
-		ago = fmt.Sprintf("%d 小时前", int(elapsed/time.Hour))
-	default:
-		ago = fmt.Sprintf("%d 天前", int(elapsed/(24*time.Hour)))
-	}
-	return base + "；上次检查：" + ago
 }
 
 func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string, chord func() string) {
@@ -387,8 +389,9 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string
 			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
 			ui.Text(detail).Style(s.FontSize(10.5), s.TextColor(d.muted))
 		})
+		t := m.messages()
 		button := ui.ButtonBase().Key("shortcut-capture-"+shortcutTargetName(target)).
-			Label("设置"+name+"快捷键").Style(s.MinWidth(56), s.Height(25), s.Padding(0, 6), s.Radius(6),
+			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 6), s.Radius(6),
 			s.Cursor(s.CursorPointer), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.secondary),
 			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.96)),
 			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(d.accent), s.TextColor(d.accentSoft)),
@@ -402,7 +405,7 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string
 			}
 		})
 		button.Children(func() {
-			ui.Text(func() string { m.configView.Get(); return shortcutDisplay(chord()) }).
+			ui.Text(func() string { m.configView.Get(); return m.shortcutDisplay(chord()) }).
 				Style(s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.4))
 		})
 	})
@@ -466,21 +469,24 @@ func (m *Model) toggleRow(
 }
 
 func (m *Model) languageRow(d design) {
+	t := m.messages()
+	english := t.IsEnglish()
 	options := make([]string, 0, len(translationLanguages))
 	for _, language := range translationLanguages {
-		options = append(options, language.label)
+		options = append(options, translationLanguageLabel(language.code, english))
 	}
-	current := ui.NewSignal(translationLanguageLabel(m.Config.DefaultTarget))
-	ui.Watch(m.configView.Get, func(uint64, uint64) { current.Set(translationLanguageLabel(m.Config.DefaultTarget)) })
+	current := ui.NewSignal(translationLanguageLabel(m.Config.DefaultTarget, english))
+	ui.Watch(m.configView.Get, func(uint64, uint64) {
+		current.Set(translationLanguageLabel(m.Config.DefaultTarget, english))
+	})
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(t.DefaultTargetLang).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
 
-		ui.Text("默认目标语言").Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-
-		selector := ui.Select(current, options).Style(s.Width(152), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).Label("默认目标语言")
+		selector := ui.Select(current, options).Style(s.Width(152), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).Label(t.DefaultTargetLang)
 
 		selector.OnChange(func() {
 			for _, language := range translationLanguages {
-				if current.Peek() == language.label {
+				if current.Peek() == translationLanguageLabel(language.code, english) {
 					m.Config.DefaultTarget = language.code
 					m.savePreferences()
 					break
@@ -490,9 +496,42 @@ func (m *Model) languageRow(d design) {
 	})
 }
 
+func (m *Model) appLanguageRow(d design) {
+	t := m.messages()
+	settingsOrder := [...]string{i18n.SettingSystem, i18n.LangZH, i18n.LangEN}
+	options := make([]string, len(settingsOrder))
+	for i, code := range settingsOrder {
+		options[i] = t.LanguageOptionLabel(code)
+	}
+	current := ui.NewSignal(t.LanguageOptionLabel(m.Config.Language))
+	ui.Watch(m.configView.Get, func(uint64, uint64) {
+		current.Set(t.LanguageOptionLabel(m.Config.Language))
+	})
+	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(t.LanguageLabel).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+
+		selector := ui.Select(current, options).Key("settings-app-language").
+			Style(s.Width(152), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
+			Label(t.LanguageLabel)
+
+		selector.OnChange(func() {
+			selectedLabel := current.Peek()
+			for i, label := range options {
+				if label == selectedLabel {
+					m.Config.Language = settingsOrder[i]
+					m.savePreferences()
+					break
+				}
+			}
+		})
+	})
+}
+
 func (m *Model) themeSelector(d design) {
+	t := m.messages()
+	widths := themeOptionWidthsFor(t)
 	themes := [...]string{"light", "dark", "system"}
-	labels := [...]string{"浅色", "深色", "跟随系统"}
+	labels := [...]string{t.ThemeLight, t.ThemeDark, t.ThemeSystem}
 	selected := func() int {
 		m.configView.Get()
 		for i, theme := range themes {
@@ -503,20 +542,20 @@ func (m *Model) themeSelector(d design) {
 		return 0
 	}
 	groupWidth := float32(2*themeSelectorPadding + 2*themeSelectorGap)
-	for _, width := range themeOptionWidths {
+	for _, width := range widths {
 		groupWidth += width
 	}
 	ui.Row().Style(s.Height(themeSelectorHeight), s.Width(groupWidth), s.Padding(themeSelectorPadding),
 		s.Gap(themeSelectorGap), s.Radius(8), s.Background(d.rail), s.BorderWidth(1), s.BorderColor(d.border)).Children(func() {
 		ui.Box().Key("theme-selector").Label("theme-selector").Style(s.Position(s.Absolute),
-			s.Left(func() float32 { return themeSelectorOffset(selected()) }), s.Top(themeSelectorPadding),
-			s.Width(func() float32 { return themeOptionWidths[selected()] }), s.Height(themeOptionHeight),
+			s.Left(func() float32 { return themeSelectorOffset(widths, selected()) }), s.Top(themeSelectorPadding),
+			s.Width(func() float32 { return widths[selected()] }), s.Height(themeOptionHeight),
 			s.Radius(5.5), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
 			s.ZIndex(-1), themeSelectorTransition).IgnoreInput(true)
 		for i, label := range labels {
 			active := func() bool { return selected() == i }
 			ui.ButtonBase().Key(fmt.Sprintf("theme-%d", i)).Label(label).Checked(active).
-				Style(s.Width(themeOptionWidths[i]), s.Height(themeOptionHeight), s.Radius(5.5), s.Cursor(s.CursorPointer),
+				Style(s.Width(widths[i]), s.Height(themeOptionHeight), s.Radius(5.5), s.Cursor(s.CursorPointer),
 					s.TextColor(d.muted), s.Hover(s.TextColor(d.text)), s.When(active, s.TextColor(d.text)), buttonMotion).
 				OnClick(func() { m.Config.Theme = themes[i]; m.savePreferences() }).
 				Children(func() { ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(560)) })
@@ -524,10 +563,10 @@ func (m *Model) themeSelector(d design) {
 	})
 }
 
-func themeSelectorOffset(index int) float32 {
+func themeSelectorOffset(widths [3]float32, index int) float32 {
 	offset := float32(themeSelectorPadding)
 	for i := 0; i < index; i++ {
-		offset += themeOptionWidths[i] + themeSelectorGap
+		offset += widths[i] + themeSelectorGap
 	}
 	return offset
 }
