@@ -22,33 +22,14 @@ var (
 	}
 	settingsNavSelectorTransition = s.Of(ui.Animate(&ui.Transition{Animation: settingsNavSelectorAnimation, Position: true}))
 	settingsNavContentTransition  = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}))
-	themeSelectorAnimation        = ui.Animation{
-		Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.06},
-	}
-	themeSelectorTransition = s.Of(ui.Animate(&ui.Transition{Animation: themeSelectorAnimation, Position: true, Size: true}))
 )
 
 const (
 	settingsNavItemHeight = 34
 	settingsNavItemGap    = 3
 	settingsRowHeight     = 44
-	themeSelectorPadding  = 2
-	themeSelectorGap      = 2
-	themeSelectorHeight   = 28
-	themeOptionHeight     = 22
+	settingsSelectWidth   = 114
 )
-
-var (
-	themeOptionWidthsZH = [...]float32{44, 44, 68}
-	themeOptionWidthsEN = [...]float32{48, 48, 56}
-)
-
-func themeOptionWidthsFor(t i18n.Messages) [3]float32 {
-	if t.IsEnglish() {
-		return themeOptionWidthsEN
-	}
-	return themeOptionWidthsZH
-}
 
 func (m *Model) SettingsView() {
 	c := ui.Current()
@@ -276,12 +257,7 @@ func (m *Model) generalPage(d design) {
 	})
 
 	settingsGroup(d, t.AppearanceGroup, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-				ui.Text(t.ThemeLabel).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-			})
-			m.themeSelector(d)
-		})
+		m.themeRow(d)
 	})
 }
 
@@ -468,6 +444,35 @@ func (m *Model) toggleRow(
 	})
 }
 
+func (m *Model) selectRow(
+	d design,
+	key, label string,
+	options []string,
+	get func() string,
+	onSelect func(index int),
+) {
+	current := ui.NewSignal(get())
+	ui.Watch(m.configView.Get, func(uint64, uint64) {
+		current.Set(get())
+	})
+	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+
+		selector := ui.Select(current, options).Key(key).
+			Style(s.Width(settingsSelectWidth), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
+			Label(label)
+		selector.OnChange(func() {
+			selected := current.Peek()
+			for i, option := range options {
+				if option == selected {
+					onSelect(i)
+					break
+				}
+			}
+		})
+	})
+}
+
 func (m *Model) languageRow(d design) {
 	t := m.messages()
 	english := t.IsEnglish()
@@ -475,25 +480,17 @@ func (m *Model) languageRow(d design) {
 	for _, language := range translationLanguages {
 		options = append(options, translationLanguageLabel(language.code, english))
 	}
-	current := ui.NewSignal(translationLanguageLabel(m.Config.DefaultTarget, english))
-	ui.Watch(m.configView.Get, func(uint64, uint64) {
-		current.Set(translationLanguageLabel(m.Config.DefaultTarget, english))
-	})
-	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		ui.Text(t.DefaultTargetLang).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-
-		selector := ui.Select(current, options).Style(s.Width(152), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).Label(t.DefaultTargetLang)
-
-		selector.OnChange(func() {
-			for _, language := range translationLanguages {
-				if current.Peek() == translationLanguageLabel(language.code, english) {
-					m.Config.DefaultTarget = language.code
-					m.savePreferences()
-					break
-				}
-			}
-		})
-	})
+	m.selectRow(
+		d,
+		"settings-default-target",
+		t.DefaultTargetLang,
+		options,
+		func() string { return translationLanguageLabel(m.Config.DefaultTarget, english) },
+		func(index int) {
+			m.Config.DefaultTarget = translationLanguages[index].code
+			m.savePreferences()
+		},
+	)
 }
 
 func (m *Model) appLanguageRow(d design) {
@@ -503,70 +500,32 @@ func (m *Model) appLanguageRow(d design) {
 	for i, code := range settingsOrder {
 		options[i] = t.LanguageOptionLabel(code)
 	}
-	current := ui.NewSignal(t.LanguageOptionLabel(m.Config.Language))
-	ui.Watch(m.configView.Get, func(uint64, uint64) {
-		current.Set(t.LanguageOptionLabel(m.Config.Language))
-	})
-	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		ui.Text(t.LanguageLabel).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-
-		selector := ui.Select(current, options).Key("settings-app-language").
-			Style(s.Width(152), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
-			Label(t.LanguageLabel)
-
-		selector.OnChange(func() {
-			selectedLabel := current.Peek()
-			for i, label := range options {
-				if label == selectedLabel {
-					m.Config.Language = settingsOrder[i]
-					m.savePreferences()
-					break
-				}
-			}
-		})
-	})
+	m.selectRow(
+		d,
+		"settings-app-language",
+		t.LanguageLabel,
+		options,
+		func() string { return t.LanguageOptionLabel(m.Config.Language) },
+		func(index int) {
+			m.Config.Language = settingsOrder[index]
+			m.savePreferences()
+		},
+	)
 }
 
-func (m *Model) themeSelector(d design) {
+func (m *Model) themeRow(d design) {
 	t := m.messages()
-	widths := themeOptionWidthsFor(t)
 	themes := [...]string{"light", "dark", "system"}
-	labels := [...]string{t.ThemeLight, t.ThemeDark, t.ThemeSystem}
-	selected := func() int {
-		m.configView.Get()
-		for i, theme := range themes {
-			if m.Config.Theme == theme {
-				return i
-			}
-		}
-		return 0
-	}
-	groupWidth := float32(2*themeSelectorPadding + 2*themeSelectorGap)
-	for _, width := range widths {
-		groupWidth += width
-	}
-	ui.Row().Style(s.Height(themeSelectorHeight), s.Width(groupWidth), s.Padding(themeSelectorPadding),
-		s.Gap(themeSelectorGap), s.Radius(8), s.Background(d.rail), s.BorderWidth(1), s.BorderColor(d.border)).Children(func() {
-		ui.Box().Key("theme-selector").Label("theme-selector").Style(s.Position(s.Absolute),
-			s.Left(func() float32 { return themeSelectorOffset(widths, selected()) }), s.Top(themeSelectorPadding),
-			s.Width(func() float32 { return widths[selected()] }), s.Height(themeOptionHeight),
-			s.Radius(5.5), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
-			s.ZIndex(-1), themeSelectorTransition).IgnoreInput(true)
-		for i, label := range labels {
-			active := func() bool { return selected() == i }
-			ui.ButtonBase().Key(fmt.Sprintf("theme-%d", i)).Label(label).Checked(active).
-				Style(s.Width(widths[i]), s.Height(themeOptionHeight), s.Radius(5.5), s.Cursor(s.CursorPointer),
-					s.TextColor(d.muted), s.Hover(s.TextColor(d.text)), s.When(active, s.TextColor(d.text)), buttonMotion).
-				OnClick(func() { m.Config.Theme = themes[i]; m.savePreferences() }).
-				Children(func() { ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(560)) })
-		}
-	})
-}
-
-func themeSelectorOffset(widths [3]float32, index int) float32 {
-	offset := float32(themeSelectorPadding)
-	for i := 0; i < index; i++ {
-		offset += widths[i] + themeSelectorGap
-	}
-	return offset
+	options := []string{t.ThemeLight, t.ThemeDark, t.ThemeSystem}
+	m.selectRow(
+		d,
+		"settings-theme",
+		t.ThemeLabel,
+		options,
+		func() string { return t.ThemeOptionLabel(m.Config.Theme) },
+		func(index int) {
+			m.Config.Theme = themes[index]
+			m.savePreferences()
+		},
+	)
 }

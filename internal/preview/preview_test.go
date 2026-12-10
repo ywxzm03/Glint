@@ -242,43 +242,46 @@ func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	}
 }
 
-func TestThemeSelectionSlidesAndResizes(t *testing.T) {
+func TestThemeDropdownAndGeneralSelectWidths(t *testing.T) {
 	model := NewModel()
 	installPreferenceCommand(model)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	tester.Frame()
-	selector, ok := tester.Find("theme-selector")
-	if !ok {
-		t.Fatal("theme selector is missing its selection indicator")
+
+	for _, label := range []string{"语言", "默认目标语言", "主题"} {
+		selectBox, ok := tester.AccessByRole(ui.RolePopUpButton, label)
+		if !ok {
+			t.Fatalf("%q dropdown is missing", label)
+		}
+		if absFloat(selectBox.Bounds.W-settingsSelectWidth) > 0.5 {
+			t.Fatalf("%q dropdown width = %.1f, want %d", label, selectBox.Bounds.W, settingsSelectWidth)
+		}
 	}
-	dark, ok := tester.AccessByRole(ui.RoleButton, "深色")
-	if !ok {
-		t.Fatal("dark theme option is missing")
+
+	themeSelect, ok := tester.AccessByRole(ui.RolePopUpButton, "主题")
+	if !ok || themeSelect.Value != "深色" {
+		t.Fatalf("theme dropdown = %+v (ok=%v), want 深色", themeSelect, ok)
 	}
-	if absFloat(selector.X-dark.Bounds.X) > 0.5 || absFloat(selector.W-dark.Bounds.W) > 0.5 {
-		t.Fatalf("theme selector = %+v, dark option = %+v", selector, dark.Bounds)
+	tester.ClickAt(ui.Point{X: themeSelect.Bounds.X + themeSelect.Bounds.W/2, Y: themeSelect.Bounds.Y + themeSelect.Bounds.H/2})
+	tester.Key(0, ui.KeyHome)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+
+	if model.Config.Theme != "light" || model.Dark {
+		t.Fatalf("theme after selecting light = %q, dark = %v", model.Config.Theme, model.Dark)
 	}
-	system, ok := tester.AccessByRole(ui.RoleButton, "跟随系统")
-	if !ok {
-		t.Fatal("system theme option is missing")
+	themeSelect, ok = tester.AccessByRole(ui.RolePopUpButton, "主题")
+	if !ok || themeSelect.Value != "浅色" {
+		t.Fatalf("theme dropdown after selecting light = %+v (ok=%v), want 浅色", themeSelect, ok)
 	}
-	tester.ClickAt(ui.Point{X: system.Bounds.X + system.Bounds.W/2, Y: system.Bounds.Y + system.Bounds.H/2})
-	tester.Advance(80 * time.Millisecond)
-	middle, ok := tester.Find("theme-selector")
-	if !ok {
-		t.Fatal("theme selector disappeared while moving")
-	}
-	if middle.X <= selector.X || middle.X >= system.Bounds.X {
-		t.Fatalf("theme selector at 80ms = %.1f, start = %.1f, end = %.1f",
-			middle.X, selector.X, system.Bounds.X)
-	}
-	tester.Advance(200 * time.Millisecond)
-	settled, ok := tester.Find("theme-selector")
-	if !ok {
-		t.Fatal("theme selector did not settle")
-	}
-	if absFloat(settled.X-system.Bounds.X) > 0.5 || absFloat(settled.W-system.Bounds.W) > 0.5 {
-		t.Fatalf("theme selector settled at %+v, system option = %+v", settled, system.Bounds)
+
+	tester.ClickAt(ui.Point{X: themeSelect.Bounds.X + themeSelect.Bounds.W/2, Y: themeSelect.Bounds.Y + themeSelect.Bounds.H/2})
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+
+	if model.Config.Theme != "system" {
+		t.Fatalf("theme after selecting system = %q, want system", model.Config.Theme)
 	}
 }
 
@@ -288,15 +291,22 @@ func TestFailedPreferenceSaveRestoresPersistedConfig(t *testing.T) {
 		return settings.Config{}, errors.New("保存失败")
 	}
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
-	system, ok := tester.AccessByRole(ui.RoleButton, "跟随系统")
+	tester.Frame()
+	themeSelect, ok := tester.AccessByRole(ui.RolePopUpButton, "主题")
 	if !ok {
-		t.Fatal("system theme option is missing")
+		t.Fatal("theme dropdown is missing")
 	}
-	tester.ClickAt(ui.Point{X: system.Bounds.X + system.Bounds.W/2, Y: system.Bounds.Y + system.Bounds.H/2})
+	tester.ClickAt(ui.Point{X: themeSelect.Bounds.X + themeSelect.Bounds.W/2, Y: themeSelect.Bounds.Y + themeSelect.Bounds.H/2})
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 
 	if model.Config.Theme != "dark" || !model.Dark {
 		t.Fatalf("theme after failed save = %q, dark = %v", model.Config.Theme, model.Dark)
+	}
+	themeSelect, ok = tester.AccessByRole(ui.RolePopUpButton, "主题")
+	if !ok || themeSelect.Value != "深色" {
+		t.Fatalf("theme dropdown after failed save = %+v (ok=%v), want 深色", themeSelect, ok)
 	}
 	if model.SettingsNotice != "保存失败" {
 		t.Fatal("failed preference save should show its error")

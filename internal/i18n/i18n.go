@@ -233,7 +233,7 @@ var zhMessages = Messages{
 	KeepParagraphs:    "保留原文分段",
 	KeepParagraphsD:   "翻译时保留换行和段落",
 	AppearanceGroup:   "外观",
-	ThemeLabel:        "界面主题",
+	ThemeLabel:        "主题",
 	ThemeLight:        "浅色",
 	ThemeDark:         "深色",
 	ThemeSystem:       "跟随系统",
@@ -526,6 +526,17 @@ func (m Messages) LanguageOptionLabel(setting string) string {
 		return m.LanguageEN
 	default:
 		return m.LanguageSystem
+	}
+}
+
+func (m Messages) ThemeOptionLabel(theme string) string {
+	switch theme {
+	case "light":
+		return m.ThemeLight
+	case "system":
+		return m.ThemeSystem
+	default:
+		return m.ThemeDark
 	}
 }
 
