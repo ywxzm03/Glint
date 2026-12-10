@@ -46,8 +46,13 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		SchemaVersion:             1,
-		Hotkeys:                   Hotkeys{Input: "Alt+A", Selection: "Alt+D", Screenshot: "Alt+S"},
+		SchemaVersion: 1,
+		Hotkeys: Hotkeys{
+			Input:      "Alt+A",
+			Selection:  "Alt+D",
+			Screenshot: "Alt+S",
+			OCR:        "Alt+Shift+S",
+		},
 		Services:                  []domain.ServiceInstance{},
 		DefaultTarget:             "zh-Hans",
 		KeepTranslationParagraphs: true,

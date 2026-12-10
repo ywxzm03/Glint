@@ -21,7 +21,8 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if cfg.Hotkeys.Input != "Alt+A" ||
 		cfg.Hotkeys.Selection != "Alt+D" ||
-		cfg.Hotkeys.Screenshot != "Alt+S" {
+		cfg.Hotkeys.Screenshot != "Alt+S" ||
+		cfg.Hotkeys.OCR != "Alt+Shift+S" {
 		t.Fatalf("unexpected default hotkeys: %+v", cfg.Hotkeys)
 	}
 	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || !cfg.OCRAutoCopy {
