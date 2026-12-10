@@ -48,13 +48,12 @@ func pinButton(d design, pinned bool, toggle func()) {
 			return "取消固定窗口"
 		}
 		return "固定窗口"
-	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer),
+	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.X(-2), s.Y(-3.5), s.Cursor(s.CursorPointer),
 		s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
-		s.When(on, s.Background(d.accentQuiet), s.TextColor(d.accent)),
 		buttonPressMotion)
 	button.Children(func() {
-		ui.Icon(iconPin).Style(s.Width(14), s.Height(14), s.TextColor(d.toolbarIcon),
+		ui.Icon(iconPin).Style(s.Width(12), s.Height(19.5), s.TextColor(d.toolbarIcon),
 			s.When(on, s.TextColor(d.accent), s.Rotate(-45)),
 			ui.Animate(&ui.Transition{Animation: pinSpringAnim, Pose: true}))
 	})

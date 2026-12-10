@@ -6,6 +6,8 @@ import (
 
 	"glint/internal/preview"
 	"glint/internal/settings"
+
+	"github.com/egoist/mygo"
 )
 
 type fakeTranslationActions struct{}
@@ -118,5 +120,28 @@ func TestWindowHostIgnoresSettingsActivationWhileStopping(t *testing.T) {
 
 	if activations != 0 {
 		t.Fatalf("activated %d times while stopping", activations)
+	}
+}
+
+func TestWindowHostTracksManualTranslationResize(t *testing.T) {
+	host := newWindowHost(preview.NewModel())
+	host.resizeHeight = preview.TranslationHeight
+
+	// Programmatic resize matching tracked size is ignored.
+	host.recordTranslationResize(mygo.Rectangle{Width: preview.TranslationWidth, Height: preview.TranslationHeight})
+	if host.manualHeight {
+		t.Fatal("programmatic resize should not lock manual height")
+	}
+
+	// Width-only user resize updates width while keeping auto-height active.
+	host.recordTranslationResize(mygo.Rectangle{Width: 560, Height: preview.TranslationHeight})
+	if host.resizeWidth != 560 || host.manualHeight {
+		t.Fatalf("after width resize: width=%d manualHeight=%v", host.resizeWidth, host.manualHeight)
+	}
+
+	// Height resize locks manual height so auto-resize does not fight the user.
+	host.recordTranslationResize(mygo.Rectangle{Width: 560, Height: 480})
+	if host.resizeWidth != 560 || host.resizeHeight != 480 || !host.manualHeight {
+		t.Fatalf("after height resize: width=%d height=%d manualHeight=%v", host.resizeWidth, host.resizeHeight, host.manualHeight)
 	}
 }

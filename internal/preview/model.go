@@ -18,6 +18,8 @@ const (
 	SettingsHeight            = 500
 	TranslationWidth          = 416
 	TranslationHeight         = 312
+	TranslationMinWidth       = 340
+	TranslationMinHeight      = 240
 	TranslationMaxHeight      = 580
 	OCRResultWidth            = 880
 	OCRResultHeight           = 500

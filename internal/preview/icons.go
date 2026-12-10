@@ -79,9 +79,9 @@ var (
 	iconAbout    = lineIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>`)
 	iconAdd      = lineIcon(`<path d="M12 5v14M5 12h14"/>`)
 	iconMinus    = lineIcon(`<path d="M5 12h14"/>`)
-	iconPin      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-<path fill="currentColor" d="M8.5 3.5h7a1.25 1.25 0 0 1 0 2.5h-.85v3.35c2.15.85 3.7 2.85 3.85 5.3a.65.65 0 0 1-.65.7H6.15a.65.65 0 0 1-.65-.7c.15-2.45 1.7-4.45 3.85-5.3V6H8.5a1.25 1.25 0 0 1 0-2.5Z"/>
-<path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 15.2v5.8"/>
+	iconPin      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36" fill="none">
+<path fill="currentColor" d="M6.4 0h11.2C19.6 0 21 1.2 21 2.8s-1.4 2.8-3.4 2.8h-2.4v4.1C19.9 11 23.7 15.3 24 21.2c0 .45-.35.8-.8.8H.8c-.45 0-.8-.35-.8-.8.3-5.9 4.1-10.2 8.8-11.5V5.6H6.4C4.4 5.6 3 4.4 3 2.8S4.4 0 6.4 0Z"/>
+<path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M9.8 20.8c.35 4.5 1.1 10.1 1.65 14.8M14.2 20.8c-.35 4.5-1.1 10.1-1.65 14.8"/>
 </svg>`))
 	iconSwap      = lineIcon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`)
 	iconChevron   = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
