@@ -144,7 +144,7 @@ func (c *translationController) handleEvent(event domain.Event) {
 		c.model.SetTask(task, now)
 		if task.Action != domain.InputTranslate && task.SourceText != "" &&
 			(event.Phase == "translate" || event.Kind == "task_done") {
-			c.model.Draft = task.SourceText
+			c.model.SetDraft(task.SourceText)
 		}
 		if shouldPresentOCRResult(event.Kind, task) {
 			c.ui.showOCRResult(*task.OCR)

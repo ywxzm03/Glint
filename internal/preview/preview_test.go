@@ -97,6 +97,34 @@ func TestSettingsTitleBarIsDraggable(t *testing.T) {
 	}
 }
 
+func TestSettingsWindowsHiddenTitleBarClearsCaptionControls(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.SetTitleBar(ui.TitleBar{Height: 32, Right: 138, Bottom: 32})
+
+	region, ok := tester.Find("settings-drag-region")
+	if !ok {
+		t.Fatal("settings window is missing its drag region")
+	}
+	if region.H < 32 {
+		t.Fatalf("settings drag region height = %.1f, want at least 32", region.H)
+	}
+	general, ok := tester.AccessByRole(ui.RoleButton, "通用")
+	if !ok {
+		t.Fatal("general navigation item is missing")
+	}
+	if general.Bounds.Y < region.Y+region.H {
+		t.Fatalf("drag region %+v overlaps navigation item %+v", region, general.Bounds)
+	}
+	heading, ok := tester.AccessByRole(ui.RoleHeading, "通用")
+	if !ok {
+		t.Fatal("general heading is missing")
+	}
+	if heading.Bounds.Y < 32 {
+		t.Fatalf("general heading y = %.1f, should clear the 32px Windows caption bar", heading.Bounds.Y)
+	}
+}
+
 func TestOCRPageOmitsProviderLanguageSetting(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
@@ -320,7 +348,7 @@ func TestServicesPagePreservesFullWidthAndShiftsDown(t *testing.T) {
 
 func TestTranslationComposerUsesTallerInput(t *testing.T) {
 	model := NewModel()
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 	composer, ok := tester.Find("translation-input-shell")
 	if !ok {
@@ -333,7 +361,7 @@ func TestTranslationComposerUsesTallerInput(t *testing.T) {
 
 func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	emptyModel := NewModel()
-	emptyTester := ui.NewTester(emptyModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	emptyTester.Frame()
 	emptyTester.Frame()
 	empty, ok := emptyTester.Find("translation-input-shell")
@@ -343,7 +371,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 
 	grownModel := NewModel()
 	grownModel.Draft = strings.Repeat("需要自适应高度的输入内容，", 12)
-	grownTester := ui.NewTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	grownTester.Frame()
 	grownTester.Frame()
 	grown, ok := grownTester.Find("translation-input-shell")
@@ -373,7 +401,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 
 func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
 	emptyModel := NewModel()
-	emptyTester := ui.NewTester(emptyModel.TranslationView, TranslationWidth, TranslationHeight)
+	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationHeight)
 	emptyTester.Frame()
 	emptyTester.Frame()
 	empty := emptyModel.TranslationWindowHeight(emptyTester.Now())
@@ -383,7 +411,7 @@ func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
 
 	grownModel := NewModel()
 	grownModel.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
-	grownTester := ui.NewTester(grownModel.TranslationView, TranslationWidth, TranslationHeight)
+	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationHeight)
 	grownTester.Frame()
 	grownTester.Frame()
 	grown := grownModel.TranslationWindowHeight(grownTester.Now())
@@ -399,7 +427,7 @@ func TestPrepareInputTranslationResetsStaleLayoutAndPreservesLanguages(t *testin
 	model := NewModel()
 	model.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
 	model.languages = domain.LanguageChoice{Source: "ja", Target: "de"}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 	tester.Frame()
 	if model.TranslationWindowHeight(tester.Now()) <= TranslationHeight {
@@ -441,7 +469,7 @@ func TestPrepareSelectionTranslationClearsStaleDraftAndPreservesLanguages(t *tes
 
 func TestTranslationLanguageSwapWorksWithAutomaticSource(t *testing.T) {
 	model := NewModel()
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	if err := tester.Click("交换语言"); err != nil {
@@ -585,7 +613,7 @@ func TestServiceListActionsHaveNoHoverTooltip(t *testing.T) {
 	if !ok {
 		t.Fatal("add service button is missing")
 	}
-	tester.Move(add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
+	tester.MoveTo(ui.Point{X: add.Bounds.X + add.Bounds.W/2, Y: add.Bounds.Y + add.Bounds.H/2})
 	tester.Advance(800 * time.Millisecond)
 	tester.Frame()
 	if countExactText(tester.Texts(), "添加服务") > 1 {
@@ -628,7 +656,7 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	if err := tester.Click("火山 OCR"); err != nil {
 		t.Fatal(err)
 	}
-	if model.addingService {
+	if model.addingService.Peek() {
 		t.Fatal("choosing a provider should close the dialog")
 	}
 	if model.ServiceDraft == nil || model.ServiceDraft.ProviderID != "volcengine-ocr" {
@@ -662,7 +690,7 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	if !ok {
 		t.Fatal("service list enabled switch is missing")
 	}
-	tester.ClickAt(enabled.Bounds.X+enabled.Bounds.W/2, enabled.Bounds.Y+enabled.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: enabled.Bounds.X + enabled.Bounds.W/2, Y: enabled.Bounds.Y + enabled.Bounds.H/2})
 	if model.Config.Services[0].Enabled {
 		t.Fatal("clicking the list switch should disable the service")
 	}
@@ -703,7 +731,7 @@ func TestServiceListToggleFailureKeepsStateAndShowsNotice(t *testing.T) {
 	if !ok {
 		t.Fatal("service list enabled switch is missing")
 	}
-	tester.ClickAt(enabled.Bounds.X+enabled.Bounds.W/2, enabled.Bounds.Y+enabled.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: enabled.Bounds.X + enabled.Bounds.W/2, Y: enabled.Bounds.Y + enabled.Bounds.H/2})
 	if !model.Config.Services[0].Enabled {
 		t.Fatal("failed persistence should keep the previous enabled state")
 	}
@@ -859,7 +887,7 @@ func countExactText(texts []string, want string) int {
 func TestTranslationEnterShowsDemoResult(t *testing.T) {
 	model := NewModel()
 	model.Draft = "Translate this sentence."
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	if tester.HasText("DeepL") {
 		t.Fatal("translation result is already visible before submitting")
 	}
@@ -877,7 +905,7 @@ func TestTranslationShiftEnterKeepsComposerOpen(t *testing.T) {
 	model.OnSubmit = func(text string) {
 		submitted = append(submitted, text)
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 	tester.Key(ui.Shift, ui.KeyEnter)
 	tester.Type("Second line")
@@ -894,7 +922,7 @@ func TestTranslationPasteInsertsTextAndSubmitsImmediately(t *testing.T) {
 	model.OnSubmit = func(text string) {
 		submitted = append(submitted, text)
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	tester.SetClipboard("Paste this paragraph")
@@ -914,7 +942,7 @@ func TestTranslationWhitespacePasteDoesNotSubmit(t *testing.T) {
 	model.OnSubmit = func(string) {
 		submitted++
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	tester.SetClipboard(" \n\t ")
@@ -942,7 +970,7 @@ func TestTranslationTaskRendersServiceResults(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	if !tester.HasText("Translated") || !tester.HasText("鉴权失败") {
@@ -957,7 +985,7 @@ func TestEmptyTranslationDraftKeepsEmptyState(t *testing.T) {
 		State:  "running",
 		Phase:  "draft",
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	if !tester.HasText("输入文字后按 Enter") {
 		t.Fatal("empty translation draft is missing its empty state")
 	}
@@ -1043,7 +1071,7 @@ func TestTranslationPinToggles(t *testing.T) {
 	model := NewModel()
 	var changes []bool
 	model.OnPinChange = func(pinned bool) { changes = append(changes, pinned) }
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	bluePin := func(label string) bool {
 		bounds, ok := tester.Find(label)
 		if !ok {
@@ -1249,9 +1277,12 @@ func TestServiceEditorRequiresNewSecretWhenSavedCredentialIsMissing(t *testing.T
 			t.Fatalf("%s should stay disabled until a replacement secret is entered", label)
 		}
 	}
-	model.SecretValues[domain.FieldAPIKey] = "replacement"
-	model.SecretChanged[domain.FieldAPIKey] = true
-	tester.Frame()
+	field, ok := tester.AccessByRole(ui.RoleTextField, "API Key")
+	if !ok {
+		t.Fatal("API Key field is missing")
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+	tester.Type("replacement")
 	for _, label := range []string{"保存", "验证"} {
 		button, ok := tester.AccessByRole(ui.RoleButton, label)
 		if !ok || button.Disabled {
@@ -1383,7 +1414,7 @@ func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	if !ok {
 		t.Fatal("model field is missing")
 	}
-	tester.ClickAt(modelField.Bounds.X+modelField.Bounds.W/2, modelField.Bounds.Y+modelField.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: modelField.Bounds.X + modelField.Bounds.W/2, Y: modelField.Bounds.Y + modelField.Bounds.H/2})
 	tester.Command("selectAll")
 	tester.Type("glm-4")
 	assertSaveDisabled(false)
@@ -1418,19 +1449,20 @@ func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 	if !ok {
 		t.Fatal("service editor pane is missing")
 	}
-	tester.Scroll(editor.X+editor.W/2, editor.Y+editor.H/2, 0, 400)
+	tester.Scroll(ui.Point{X: editor.X + editor.W/2, Y: editor.Y + editor.H/2}, 0, 400)
 	tester.Frame()
 
 	mode, ok := tester.AccessByRole(ui.RolePopUpButton, "识别模式")
 	if !ok || mode.Value != "文本块" {
 		t.Fatalf("OCR mode = %q, want the localized label for text_block", mode.Value)
 	}
-	tester.ClickAt(mode.Bounds.X+mode.Bounds.W/2, mode.Bounds.Y+mode.Bounds.H/2)
-	option, ok := tester.AccessByRole(ui.RoleOption, "通用")
-	if !ok {
-		t.Fatal("OCR mode picker is missing the general mode")
+	tester.ClickAt(ui.Point{X: mode.Bounds.X + mode.Bounds.W/2, Y: mode.Bounds.Y + mode.Bounds.H/2})
+	tester.Key(0, ui.KeyHome)
+	tester.Key(0, ui.KeyEnter)
+	mode, ok = tester.AccessByRole(ui.RolePopUpButton, "识别模式")
+	if !ok || mode.Value != "通用" {
+		t.Fatalf("OCR mode = %q, want the localized label for default", mode.Value)
 	}
-	tester.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
 	if err := tester.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
@@ -1601,5 +1633,95 @@ func TestDeletingSelectedServiceClearsSelections(t *testing.T) {
 	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "volcengine-ocr" ||
 		model.Config.OCRServiceID != "volcengine-ocr" {
 		t.Fatalf("services after delete = %+v", model.Config.Services)
+	}
+}
+
+func TestSystemThemeFollowsSystemAppearanceChanges(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Theme = "system"
+	model.SetConfig(cfg)
+
+	model.SetSystemDark(false)
+	if model.Dark {
+		t.Fatal("system theme should switch to light when system appearance is light")
+	}
+	model.SetSystemDark(true)
+	if !model.Dark {
+		t.Fatal("system theme should switch to dark when system appearance is dark")
+	}
+
+	cfg.Theme = "light"
+	model.SetConfig(cfg)
+	model.SetSystemDark(true)
+	if model.Dark {
+		t.Fatal("explicit light theme should ignore system appearance changes")
+	}
+}
+
+func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
+	model := NewModel()
+	var (
+		autoChecks    = true
+		autoDownloads = false
+		checkedCount  int
+	)
+	model.SettingsCommands.SetAutomaticChecks = func(on bool) { autoChecks = on }
+	model.SettingsCommands.SetAutomaticDownloads = func(on bool) { autoDownloads = on }
+	model.SettingsCommands.CheckForUpdates = func() { checkedCount++ }
+
+	tester := newTimedTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	if err := tester.Click("关于"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(250 * time.Millisecond)
+
+	if tester.HasText("核心能力") {
+		t.Fatal("about page should not show core capabilities")
+	}
+	if tester.HasText("v0.1.0") {
+		t.Fatal("about page should not show the hardcoded version badge")
+	}
+	if !tester.HasText("当前版本 未知") {
+		t.Fatalf("about page without a valid version should show unknown, texts=%q", tester.Texts())
+	}
+
+	model.SetAppVersion("0.1.26")
+	model.SetUpdateState(UpdateState{
+		AutomaticChecks:    true,
+		AutomaticDownloads: false,
+		LastCheck:          tester.Now().Add(-10 * time.Hour),
+	})
+	tester.Frame()
+
+	if !tester.HasText("当前版本 0.1.26") {
+		t.Fatalf("about page should display the configured version, texts=%q", tester.Texts())
+	}
+	if !tester.HasText("每天检查一次是否有新版本；上次检查：10 小时前") {
+		t.Fatalf("about page should display last check time, texts=%q", tester.Texts())
+	}
+
+	for _, label := range []string{"自动检查更新", "自动下载并安装"} {
+		toggle, ok := tester.AccessByRole(ui.RoleSwitch, label)
+		if !ok {
+			t.Fatalf("%q switch is missing", label)
+		}
+		if toggle.Bounds.W > 32 || toggle.Bounds.H > 18 {
+			t.Fatalf("%q switch = %+v, want at most 32x18", label, toggle.Bounds)
+		}
+		tester.ClickAt(ui.Point{X: toggle.Bounds.X + toggle.Bounds.W/2, Y: toggle.Bounds.Y + toggle.Bounds.H/2})
+	}
+	if autoChecks || model.UpdateState.AutomaticChecks {
+		t.Fatal("clicking automatic checks should disable it")
+	}
+	if !autoDownloads || !model.UpdateState.AutomaticDownloads {
+		t.Fatal("clicking automatic downloads should enable it")
+	}
+
+	if err := tester.Click("检查更新"); err != nil {
+		t.Fatal(err)
+	}
+	if checkedCount != 1 {
+		t.Fatalf("checkForUpdates calls = %d, want 1", checkedCount)
 	}
 }

@@ -70,9 +70,11 @@ func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
 }
 
 func (m *Model) beginService(service domain.ServiceInstance) {
+	defer m.serviceView.Update(nextRevision)
+	defer m.serviceStatus.Update(nextRevision)
 	definition, _ := catalog.Definition(service.ProviderID)
 	service = serviceWithSupportedOptions(service, definition)
-	m.addingService = false
+	m.addingService.Set(false)
 	draft := cloneService(service)
 	m.ServiceDraft = &draft
 	m.serviceBaseline = cloneService(service)
@@ -107,6 +109,8 @@ func (m *Model) FinishServiceSecrets(
 	if token != m.serviceSecretsToken || m.ServiceDraft == nil {
 		return
 	}
+	defer m.serviceView.Update(nextRevision)
+	defer m.serviceStatus.Update(nextRevision)
 	m.ServiceSecretsLoading = false
 	if err != nil {
 		m.ServiceDraft.SecretRef = ""
@@ -171,6 +175,7 @@ func (m *Model) beginNewService(def domain.ProviderDefinition) {
 }
 
 func (m *Model) saveService() {
+	defer m.serviceStatus.Update(nextRevision)
 	if err := m.persistService(); err != nil {
 		m.SettingsNotice = err.Error()
 		return
@@ -200,6 +205,7 @@ func (m *Model) persistService() error {
 }
 
 func (m *Model) deleteService() {
+	defer m.serviceStatus.Update(nextRevision)
 	if m.ServiceDraft == nil {
 		return
 	}
@@ -224,6 +230,7 @@ func (m *Model) deleteService() {
 }
 
 func (m *Model) setServiceEnabled(id string, enabled bool) {
+	defer m.serviceStatus.Update(nextRevision)
 	index := -1
 	for i, service := range m.Config.Services {
 		if service.ID == id {
@@ -257,7 +264,9 @@ func (m *Model) setServiceEnabled(id string, enabled bool) {
 }
 
 func (m *Model) closeServiceEditor() {
-	m.addingService = false
+	defer m.serviceView.Update(nextRevision)
+	defer m.serviceStatus.Update(nextRevision)
+	m.addingService.Set(false)
 	m.ServiceDraft = nil
 	m.ServiceOptions = nil
 	m.SecretValues = nil
@@ -305,6 +314,8 @@ func (m *Model) secretUpdates() domain.CredentialValues {
 }
 
 func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID string) {
+	defer m.serviceView.Update(nextRevision)
+	defer m.serviceStatus.Update(nextRevision)
 	m.SetConfig(saved)
 	for _, service := range saved.Services {
 		if service.ID != serviceID {
@@ -371,6 +382,7 @@ func cloneCredentialValues(source domain.CredentialValues) domain.CredentialValu
 }
 
 func (m *Model) beginServiceValidation() {
+	defer m.serviceStatus.Update(nextRevision)
 	if m.ServiceDraft == nil || m.ServiceSecretsLoading || m.storedCredentialUnavailable() {
 		return
 	}
@@ -399,6 +411,7 @@ func (m *Model) FinishServiceValidation(token int, err error) {
 }
 
 func (m *Model) finishServiceValidationWithToken(token int, err error) {
+	defer m.serviceStatus.Update(nextRevision)
 	if token != m.serviceValidationToken {
 		return
 	}
@@ -418,6 +431,7 @@ func (m *Model) nextServiceValidationToken() int {
 }
 
 func (m *Model) invalidateServiceValidation() {
+	defer m.serviceStatus.Update(nextRevision)
 	m.nextServiceValidationToken()
 	m.ServiceValidating = false
 	m.ServiceValidationMessage = ""
@@ -437,6 +451,7 @@ func serviceValidationError(err error) string {
 }
 
 func (m *Model) savePreferences() {
+	defer m.serviceStatus.Update(nextRevision)
 	if m.SettingsCommands.SavePreferences == nil {
 		m.SetConfig(m.persistedConfig)
 		m.SettingsNotice = "设置保存不可用"
@@ -450,6 +465,28 @@ func (m *Model) savePreferences() {
 	}
 	m.SetConfig(saved)
 	m.SettingsNotice = ""
+}
+
+func (m *Model) setAutomaticChecks(on bool) {
+	m.UpdateState.AutomaticChecks = on
+	m.updateView.Update(nextRevision)
+	if m.SettingsCommands.SetAutomaticChecks != nil {
+		m.SettingsCommands.SetAutomaticChecks(on)
+	}
+}
+
+func (m *Model) setAutomaticDownloads(on bool) {
+	m.UpdateState.AutomaticDownloads = on
+	m.updateView.Update(nextRevision)
+	if m.SettingsCommands.SetAutomaticDownloads != nil {
+		m.SettingsCommands.SetAutomaticDownloads(on)
+	}
+}
+
+func (m *Model) checkForUpdates() {
+	if m.SettingsCommands.CheckForUpdates != nil {
+		m.SettingsCommands.CheckForUpdates()
+	}
 }
 
 func (m *Model) nextServiceID(providerID domain.ProviderID) string {

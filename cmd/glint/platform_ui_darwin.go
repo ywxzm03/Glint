@@ -8,6 +8,8 @@ func configureApplicationChrome() {
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 }
 
+func usesApplicationMenu() bool { return true }
+
 func applySettingsWindowChrome(options *mygo.WindowOptions) {
 	options.TitleBarStyle = mygo.TitleBarHiddenInset
 	options.TrafficLightPosition = &mygo.Point{X: 14, Y: 16}

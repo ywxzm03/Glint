@@ -18,6 +18,7 @@ import (
 	"glint/internal/settings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 type appWindow struct {
@@ -28,6 +29,7 @@ type appWindow struct {
 	translation     *translationController
 	settingsManager *settings.Manager
 	settingsCancel  func()
+	updaterCancel   func()
 
 	shutdownMu       sync.Mutex
 	shutdownStarted  bool
@@ -88,6 +90,7 @@ func main() {
 	defer instanceLock.Close()
 
 	configureApplicationChrome()
+	mygo.Use(updater.Plugin)
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) {
 		if a.host.isIdle() {
@@ -177,6 +180,10 @@ func (a *appWindow) prepareShutdown() {
 			a.settingsCancel()
 			a.settingsCancel = nil
 		}
+		if a.updaterCancel != nil {
+			a.updaterCancel()
+			a.updaterCancel = nil
+		}
 	})
 }
 
@@ -243,17 +250,31 @@ func (a *appWindow) ready() {
 		)
 	}
 	a.model.SetConfig(a.settingsManager.Current())
+	a.model.SetAppVersion(mygo.App.Version())
+	a.model.SetUpdateState(currentUpdateState())
 	a.model.SettingsCommands = preview.SettingsCommands{
-		SavePreferences:  a.settingsManager.SavePreferences,
-		SaveService:      a.settingsManager.SaveService,
-		DeleteService:    a.settingsManager.DeleteService,
-		LoadSecrets:      a.startServiceSecrets,
-		ValidateService:  a.startServiceValidation,
-		SetShortcutEvent: a.host.setShortcutCapture,
-		CommitShortcut:   a.host.scheduleShortcutCommit,
+		SavePreferences:       a.settingsManager.SavePreferences,
+		SaveService:           a.settingsManager.SaveService,
+		DeleteService:         a.settingsManager.DeleteService,
+		LoadSecrets:           a.startServiceSecrets,
+		ValidateService:       a.startServiceValidation,
+		SetShortcutEvent:      a.host.setShortcutCapture,
+		CommitShortcut:        a.host.scheduleShortcutCommit,
+		SetAutomaticChecks:    updater.SetAutomaticChecks,
+		SetAutomaticDownloads: updater.SetAutomaticDownloads,
+		CheckForUpdates:       updater.CheckForUpdates,
 	}
 	a.host.install(a.translation, func() settings.Hotkeys {
 		return a.settingsManager.Current().Hotkeys
+	})
+	a.updaterCancel = updater.OnChange(func() {
+		a.operationsMu.Lock()
+		if !a.operationsStopped && a.host != nil {
+			a.host.updateSettings(func() {
+				a.model.SetUpdateState(currentUpdateState())
+			})
+		}
+		a.operationsMu.Unlock()
 	})
 
 	if os.Getenv("GLINT_PREVIEW") == "translation" {
@@ -280,6 +301,14 @@ func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {
 		cfg = settings.DefaultConfig()
 	}
 	return store, cfg
+}
+
+func currentUpdateState() preview.UpdateState {
+	return preview.UpdateState{
+		AutomaticChecks:    updater.AutomaticChecks(),
+		AutomaticDownloads: updater.AutomaticDownloads(),
+		LastCheck:          updater.LastCheck(),
+	}
 }
 
 func (a *appWindow) handleSettingsChanged(previous, saved settings.Config) {

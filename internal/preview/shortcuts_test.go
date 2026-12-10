@@ -139,39 +139,45 @@ func TestShortcutAcceleratorUsesPortableNames(t *testing.T) {
 	standard := shortcutLayout{primary: ui.Ctrl, secondary: ui.Super, secondaryName: "Super"}
 	tests := []struct {
 		name   string
-		ev     ui.InputEvent
+		ev     ui.KeyEvent
 		layout shortcutLayout
 		want   string
 	}{
 		{
 			name:   "command on mac",
-			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super | ui.Shift, Key: ui.KeyK},
+			ev:     ui.KeyEvent{Mods: ui.Super | ui.Shift, Key: ui.KeyK},
 			layout: darwin,
 			want:   "CmdOrCtrl+Shift+K",
 		},
 		{
 			name:   "control on mac",
-			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl | ui.Super, Key: ui.KeyA},
+			ev:     ui.KeyEvent{Mods: ui.Ctrl | ui.Super, Key: ui.KeyA},
 			layout: darwin,
 			want:   "CmdOrCtrl+Ctrl+A",
 		},
 		{
 			name:   "control elsewhere",
-			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl | ui.Alt, Key: ui.KeyEqual},
+			ev:     ui.KeyEvent{Mods: ui.Ctrl | ui.Alt, Key: ui.KeyEqual},
 			layout: standard,
 			want:   "CmdOrCtrl+Alt+=",
 		},
 		{
 			name:   "super elsewhere",
-			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super | ui.Shift, Key: ui.KeyK},
+			ev:     ui.KeyEvent{Mods: ui.Super | ui.Shift, Key: ui.KeyK},
 			layout: standard,
 			want:   "Super+Shift+K",
 		},
 		{
 			name:   "physical key fallback",
-			ev:     ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Alt, Key: ui.KeyUnknown, PhysicalKey: ui.KeyP},
+			ev:     ui.KeyEvent{Mods: ui.Alt, Key: ui.KeyUnknown, Physical: ui.KeyP},
 			layout: standard,
 			want:   "Alt+P",
+		},
+		{
+			name:   "function key F10-F12",
+			ev:     ui.KeyEvent{Mods: ui.Ctrl, Key: ui.KeyF12},
+			layout: standard,
+			want:   "CmdOrCtrl+F12",
 		},
 	}
 	for _, test := range tests {
@@ -185,10 +191,23 @@ func TestShortcutAcceleratorUsesPortableNames(t *testing.T) {
 }
 
 func TestShortcutDisplayUsesCurrentPlatformFormatter(t *testing.T) {
-	want := "CmdOrCtrl+Shift+K"
-	if runtime.GOOS == "darwin" {
-		want = "⌘⇧K"
+	tests := []struct {
+		goos  string
+		chord string
+		want  string
+	}{
+		{goos: "darwin", chord: "CmdOrCtrl+Shift+K", want: "⌘⇧K"},
+		{goos: "windows", chord: "CmdOrCtrl+Shift+K", want: "Ctrl+Shift+K"},
+		{goos: "windows", chord: "Super+Shift+K", want: "Win+Shift+K"},
+		{goos: "linux", chord: "CmdOrCtrl+Shift+K", want: "Ctrl+Shift+K"},
+		{goos: "linux", chord: "Super+Shift+K", want: "Super+Shift+K"},
 	}
+	for _, tc := range tests {
+		if got := formatShortcutForOS(tc.chord, tc.goos); got != tc.want {
+			t.Fatalf("formatShortcutForOS(%q, %q) = %q, want %q", tc.chord, tc.goos, got, tc.want)
+		}
+	}
+	want := formatShortcutForOS("CmdOrCtrl+Shift+K", runtime.GOOS)
 	if got := shortcutDisplay("CmdOrCtrl+Shift+K"); got != want {
 		t.Fatalf("shortcutDisplay() = %q, want %q", got, want)
 	}

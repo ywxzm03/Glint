@@ -3,15 +3,16 @@ package preview
 import (
 	_ "embed"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func lineIcon(paths string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
 }
 
 func shapeIcon(inner string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">` + inner + `</svg>`))
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + inner + `</svg>`))
 }
 
 var (
@@ -45,13 +46,28 @@ func providerVisualFor(name string) *ui.SVG {
 	return shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
 }
 
-func providerMark(c *ui.Context, name string, size float32) {
+func providerMark(d design, name string, size float32) {
+	radius := size * 0.24
+
 	if bitmap := previewProviderIcon(name); bitmap != nil {
-		ui.Image(c, bitmap).Size(size, size).ClipInset(0, 0, 0, 0, size*0.23)
+
+		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.BorderWidth(1), s.BorderColor(d.divider), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Image(bitmap).Style(s.Width(size), s.Height(size))
+		})
 		return
 	}
-	ui.Box(c).Size(size, size).Radius(size * 0.23).Background(ui.Hex("#34373C")).Center().Children(func() {
-		ui.Icon(c, providerVisualFor(name)).Size(size*0.64, size*0.64).TextColor(ui.Hex("#F2F3F5"))
+	if name == "Glint" {
+
+		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+
+			ui.Icon(logoMark).Style(s.Width(size*0.64), s.Height(size*0.44), s.TextColor(d.text))
+		})
+		return
+	}
+
+	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+
+		ui.Icon(providerVisualFor(name)).Style(s.Width(size*0.58), s.Height(size*0.58), s.TextColor(d.secondary))
 	})
 }
 
@@ -63,14 +79,15 @@ var (
 	iconAbout    = lineIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>`)
 	iconAdd      = lineIcon(`<path d="M12 5v14M5 12h14"/>`)
 	iconMinus    = lineIcon(`<path d="M5 12h14"/>`)
-	iconPin      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36" fill="none">
-<path fill="currentColor" d="M6.4 0h11.2C19.6 0 21 1.2 21 2.8s-1.4 2.8-3.4 2.8h-2.4v4.1C19.9 11 23.7 15.3 24 21.2c0 .45-.35.8-.8.8H.8c-.45 0-.8-.35-.8-.8.3-5.9 4.1-10.2 8.8-11.5V5.6H6.4C4.4 5.6 3 4.4 3 2.8S4.4 0 6.4 0Z"/>
-<path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M9.8 20.8c.35 4.5 1.1 10.1 1.65 14.8M14.2 20.8c-.35 4.5-1.1 10.1-1.65 14.8"/>
+	iconPin      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+<path fill="currentColor" d="M8.5 3.5h7a1.25 1.25 0 0 1 0 2.5h-.85v3.35c2.15.85 3.7 2.85 3.85 5.3a.65.65 0 0 1-.65.7H6.15a.65.65 0 0 1-.65-.7c.15-2.45 1.7-4.45 3.85-5.3V6H8.5a1.25 1.25 0 0 1 0-2.5Z"/>
+<path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 15.2v5.8"/>
 </svg>`))
-	iconSwap      = lineIcon(`<path d="M5 8h12l-3-3M19 16H7l3 3"/>`)
+	iconSwap      = lineIcon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`)
 	iconChevron   = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
-	resultChevron = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>`))
-	iconCopy      = lineIcon(`<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>`)
+	resultChevron = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`))
+	iconCopy      = lineIcon(`<rect x="8.5" y="8.5" width="10.5" height="10.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>`)
+	iconCheck     = lineIcon(`<path d="M5 12.5 9.8 17 19 7.5"/>`)
 	iconEye       = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
 	iconEyeOff    = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 )

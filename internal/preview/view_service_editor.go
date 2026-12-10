@@ -4,164 +4,159 @@ import (
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-const serviceInputPadding = 8
+const serviceInputPadding = 10
 
-func (m *Model) serviceEditor(c *ui.Context, d design, draft *domain.ServiceInstance) {
+func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 	definition, ok := catalog.Definition(draft.ProviderID)
 	if !ok {
-		m.closeServiceEditor()
 		return
 	}
-	ui.Column(c).Fill().Gap(10).Children(func() {
-		m.serviceEditorHeader(c, d, definition)
-		ui.Scroll(c.Key("service-form-" + draft.ID)).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			m.serviceForm(c, d, definition, draft)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
+		m.serviceEditorHeader(d, definition)
+		ui.ScrollView().Key("service-form-"+draft.ID).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			m.serviceForm(d, definition)
 		})
-		m.serviceFooter(c, d)
+		m.serviceFooter(d)
 	})
 }
 
 func (m *Model) serviceEditorHeader(
-	c *ui.Context,
+
 	d design,
 	definition domain.ProviderDefinition,
 ) {
-	ui.Row(c).FillWidth().Height(30).Shrink(0).AlignItems(ui.Center).Gap(9).Children(func() {
-		providerMark(c, definition.Name, 24)
-		ui.Text(c, definition.Name).Grow(1).MinWidth(0).SingleLine().
-			FontSize(serviceTitleSize).FontWeight(560).TextColor(d.text)
+	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Align(s.Center), s.Gap(10)).Children(func() {
+		providerMark(d, definition.Name, 26)
+
+		ui.Text(definition.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14), s.FontWeight(600), s.LetterSpacing(-0.1), s.TextColor(d.text))
 	})
 }
 
 func (m *Model) serviceForm(
-	c *ui.Context,
+
 	d design,
 	definition domain.ProviderDefinition,
-	draft *domain.ServiceInstance,
 ) {
-	ui.Column(c.Key("service-editor-form")).Label("服务配置表单").
-		FillWidth().Padding(12).Gap(11).
-		Background(d.surface).Border(1, d.border).Radius(serviceGroupRadius).Children(func() {
+
+	form := ui.Column().Key("service-editor-form").Label("服务配置表单").
+		Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius))
+	applyCardElevation(form, d).Children(func() {
 		for index, field := range definition.Fields {
 			if index > 0 {
-				ui.Divider(c).Background(d.divider)
+
+				ui.Divider().Style(s.Background(d.divider))
 			}
-			serviceFieldBlock(c, d, field.Label, func() {
-				m.serviceEditorField(c, d, field)
+			serviceFieldBlock(d, field.Label, func() {
+				m.serviceEditorField(d, field)
 			})
 		}
 	})
 }
 
-func serviceFieldBlock(c *ui.Context, d design, label string, control func()) {
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Text(c, label).FillWidth().SingleLine().
-			FontSize(11).FontWeight(520).TextColor(d.secondary)
+func serviceFieldBlock(d design, label string, control func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+
+		ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(11.5), s.FontWeight(540), s.TextColor(d.secondary))
 		control()
 	})
 }
 
-func (m *Model) serviceEditorField(c *ui.Context, d design, field domain.ProviderField) {
+func (m *Model) serviceEditorField(d design, field domain.ProviderField) {
 	switch {
 	case field.Secret:
-		value := m.SecretValues[field.Key]
-		if m.serviceTextInput(c, d, field.Key, field.Label, &value, true) {
+		value := ui.NewSignal(m.SecretValues[field.Key])
+		m.serviceTextInput(d, field.Key, field.Label, value, true).OnChange(func() {
 			m.invalidateServiceSecrets()
-			m.SecretValues[field.Key] = value
+			m.SecretValues[field.Key] = value.Peek()
 			m.SecretChanged[field.Key] = true
 			m.invalidateServiceValidation()
-		}
+		})
 	case field.Kind == domain.ProviderFieldSelect:
-		m.serviceSelect(c, d, field)
+		m.serviceSelect(d, field)
 	default:
-		value := m.ServiceOptions[field.Key]
-		if m.serviceTextInput(c, d, field.Key, field.Label, &value, false) {
-			m.ServiceOptions[field.Key] = value
+		value := ui.NewSignal(m.ServiceOptions[field.Key])
+		m.serviceTextInput(d, field.Key, field.Label, value, false).OnChange(func() {
+			m.ServiceOptions[field.Key] = value.Peek()
 			m.invalidateServiceValidation()
-		}
+		})
 	}
 }
 
-func (m *Model) serviceTextInput(
-	c *ui.Context,
-	d design,
-	key domain.ProviderFieldKey,
-	label string,
-	value *string,
-	secret bool,
-) bool {
-	shell := ui.Row(c.Key("service-field-"+string(key))).FillWidth().Height(serviceControlHeight).
-		AlignItems(ui.Center).Background(d.rail).Border(1, d.border).Radius(serviceControlRadius)
+func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label string, value *ui.Signal[string], secret bool) *ui.TextInputElement {
+	visible := ui.NewSignal(m.SecretVisible[key])
+	focused := ui.NewSignal(false)
+	shell := ui.Row().Key("service-field-"+string(key)).Style(s.Width(s.Fill), s.Height(serviceControlHeight),
+		s.Align(s.Center), s.Background(d.inputBg), s.Radius(serviceControlRadius), s.BorderWidth(1),
+		s.BorderColor(d.border), s.Hover(s.BorderColor(d.borderStrong)),
+		s.When(focused, s.BorderColor(d.accent), s.Shadow(s.BoxShadow{Spread: 2, Color: d.accentQuiet})), buttonMotion)
 	if secret {
-		shell.Label("secret-field-"+string(key)).Padding(0, 2, 0, 0)
+		shell.Label("secret-field-" + string(key)).Style(s.PaddingRight(3))
 	}
-	changed := false
+	var input *ui.TextInputElement
 	shell.Children(func() {
-		visible := m.SecretVisible[key]
-		input := ui.TextInputBase(c.Key("service-value-"+string(key)), value).Label(label).
-			Grow(1).MinWidth(0).FillHeight().PaddingX(serviceInputPadding).
-			Background(ui.Transparent).FontSize(serviceLabelSize).TextColor(d.text)
-		if secret && !visible {
-			input.Password()
-		}
-		if input.Focused() {
-			shell.BorderColor(d.accent)
-		}
-		changed = input.Changed()
-		if secret && secretVisibilityButton(c, d, key, label, visible).Clicked() {
-			m.SecretVisible[key] = !visible
+		input = ui.TextInputBase(value)
+		input.Element.Key("service-value-"+string(key)).Label(label).
+			Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, serviceInputPadding), s.Background(s.Transparent),
+				s.CaretColor(d.accent), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
+			OnFocus(func(on bool) { focused.Set(on) })
+		if secret {
+			input.Password(func() bool { return !visible.Get() })
+			secretVisibilityButton(d, key, label, visible).OnClick(func() {
+				on := !visible.Peek()
+				m.SecretVisible[key] = on
+				visible.Set(on)
+			})
 		}
 	})
-	return changed
+	return input
 }
 
-func secretVisibilityButton(
-	c *ui.Context,
-	d design,
-	key domain.ProviderFieldKey,
-	field string,
-	visible bool,
-) ui.Element {
-	label, icon := "显示 "+field, iconEye
-	if visible {
-		label, icon = "隐藏 "+field, iconEyeOff
-	}
-	button := ui.ButtonBase(c.Key("secret-visibility-"+string(key))).
-		Size(26, 26).Radius(5).Label(label)
-	if button.Hovered() {
-		button.Background(d.surfaceHover)
-	}
+func secretVisibilityButton(d design, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
+	button := ui.ButtonBase().Key("secret-visibility-"+string(key)).Label(func() string {
+		if visible.Get() {
+			return "隐藏 " + field
+		}
+		return "显示 " + field
+	}).Style(s.Width(26), s.Height(26), s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
+		s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
 	button.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(d.secondary)
+		ui.Icon(func() *ui.SVG {
+			if visible.Get() {
+				return iconEyeOff
+			}
+			return iconEye
+		}).Style(s.Width(14), s.Height(14)).ContentTransition(iconSwapTransition)
 	})
 	return button
 }
 
-func (m *Model) serviceSelect(c *ui.Context, d design, field domain.ProviderField) {
+func (m *Model) serviceSelect(d design, field domain.ProviderField) {
 	value := m.ServiceOptions[field.Key]
 	if value == "" {
 		value = field.Default
 	}
-	selected := serviceChoiceLabel(field.Key, value)
+	selected := ui.NewSignal(serviceChoiceLabel(field.Key, value))
 	labels := make([]string, len(field.Choices))
 	for i, choice := range field.Choices {
 		labels[i] = serviceChoiceLabel(field.Key, choice)
 	}
-	selectInput := ui.Select(c.Key("service-value-"+field.Key), &selected, labels).
-		FillWidth().Height(serviceControlHeight).PaddingX(9).Radius(serviceControlRadius).
-		Background(d.rail).Border(1, d.border).FontSize(serviceLabelSize).Label(field.Label)
-	if selectInput.Changed() {
-		for i, label := range labels {
-			if label == selected {
-				m.ServiceOptions[field.Key] = field.Choices[i]
-				m.invalidateServiceValidation()
-				break
+	ui.Select(selected, labels).Key("service-value-"+field.Key).Label(field.Label).
+		Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Padding(0, 10), s.Radius(serviceControlRadius),
+			s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Cursor(s.CursorPointer), s.FontSize(serviceLabelSize)).
+		OnChange(func() {
+			for i, label := range labels {
+				if label == selected.Peek() {
+					m.ServiceOptions[field.Key] = field.Choices[i]
+					m.invalidateServiceValidation()
+					return
+				}
 			}
-		}
-	}
+		})
 }
 
 func serviceChoiceLabel(field domain.ProviderFieldKey, value string) string {
@@ -176,65 +171,60 @@ func serviceChoiceLabel(field domain.ProviderFieldKey, value string) string {
 	return value
 }
 
-func (m *Model) serviceFooter(c *ui.Context, d design) {
-	ui.Column(c.Key("service-action-bar")).Label("服务操作").
-		FillWidth().Shrink(0).PaddingY(1).Gap(7).Children(func() {
-		ui.Divider(c).Background(d.divider)
-		if m.SettingsNotice != "" {
-			serviceMessage(c, "service-save-notice", m.SettingsNotice, d.errorText)
-		}
-		if m.ServiceSecretsLoading {
-			serviceMessage(c, "service-secrets-loading", "正在读取服务密钥…", d.secondary)
-		}
-		if m.ServiceValidationMessage != "" {
-			ink := d.errorText
-			if m.ServiceValidationOK {
-				ink = d.success
+func (m *Model) serviceFooter(d design) {
+	ui.Column().Key("service-action-bar").Label("服务操作").
+		Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 0), s.Gap(8)).Children(func() {
+		ui.Divider().Style(s.Background(d.divider))
+		ui.Dynamic(func() {
+			m.serviceStatus.Get()
+			if m.SettingsNotice != "" {
+				statusPill("service-save-notice", m.SettingsNotice, d.errorText, d.errorQuiet, d.errorText)
 			}
-			serviceMessage(c, "service-validation-result", m.ServiceValidationMessage, ink)
-		}
-		actionsDisabled := m.ServiceValidating || m.ServiceSecretsLoading || m.storedCredentialUnavailable()
-		ui.Row(c).FillWidth().Height(serviceControlHeight).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spacer(c)
-			label := "验证"
-			if m.ServiceValidating {
-				label = "验证中…"
+			if m.ServiceSecretsLoading {
+				statusPill("service-secrets-loading", "正在读取服务密钥…", d.accentSoft, d.accentQuiet, d.secondary)
 			}
-			if serviceActionButton(c, d, "validate-service", label, false, actionsDisabled).Clicked() {
-				m.beginServiceValidation()
+			if m.ServiceValidationMessage != "" {
+				if m.ServiceValidationOK {
+					statusPill("service-validation-result", m.ServiceValidationMessage, d.success, d.successQuiet, d.success)
+				} else {
+					statusPill("service-validation-result", m.ServiceValidationMessage, d.errorText, d.errorQuiet, d.errorText)
+				}
 			}
-			if serviceActionButton(c, d, "save-service", "保存", true, actionsDisabled || !m.serviceDirty()).Clicked() {
-				m.saveService()
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Spacer()
+			disabled := func() bool {
+				m.serviceStatus.Get()
+				return m.ServiceValidating || m.ServiceSecretsLoading || m.storedCredentialUnavailable()
 			}
+			label := func() string {
+				m.serviceStatus.Get()
+				if m.ServiceValidating {
+					return "验证中…"
+				}
+				return "验证"
+			}
+			serviceActionButton(d, "validate-service", label, false, disabled).OnClick(m.beginServiceValidation)
+			serviceActionButton(d, "save-service", func() string { return "保存" }, true,
+				func() bool { return disabled() || !m.serviceDirty() }).OnClick(m.saveService)
 		})
 	})
 }
 
-func serviceMessage(c *ui.Context, key, message string, ink ui.Color) {
-	ui.Text(c.Key(key), message).FillWidth().MaxLines(2).Role(ui.RoleStatus).
-		FontSize(serviceSecondarySize).TextColor(ink)
-}
-
-func serviceActionButton(c *ui.Context, d design, key, label string, primary, disabled bool) ui.Element {
-	button := ui.ButtonBase(c.Key(key)).Size(74, serviceControlHeight).Radius(serviceControlRadius).
-		Label(label).Disabled(disabled)
-	background, ink := d.elevated, d.text
-	switch {
-	case disabled:
-		background, ink = d.surface.Mix(d.background, 0.4), d.muted
-	case primary:
-		background, ink = d.accent, d.background
-		if button.Hovered() {
-			background = background.Mix(ink, 0.12)
-		}
-	case button.Hovered():
-		background = d.surfaceHover
+func serviceActionButton(d design, key string, label func() string, primary bool, disabled func() bool) ui.Element {
+	bg, border, ink := d.elevated, d.borderStrong, d.text
+	hover, pressed, hoverBorder := d.surfaceHover, d.surfaceActive, d.borderStrong.Mix(d.text, 0.14)
+	if primary {
+		bg, border, ink = d.accent, d.accentHover, d.accentText
+		hover, pressed, hoverBorder = d.accentHover, d.accentPressed, d.accentHover
 	}
-	if !disabled && button.Pressed() {
-		background = background.Mix(ink, 0.16)
-	}
-	button.Background(background).Children(func() {
-		ui.Text(c, label).FontSize(serviceLabelSize).FontWeight(550).TextColor(ink)
+	button := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).
+		Style(s.Width(78), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
+			s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(ink),
+			s.Hover(s.Background(hover), s.BorderColor(hoverBorder)), s.Pressed(s.Background(pressed), s.Scale(0.975)),
+			s.Disabled(s.Background(d.surface), s.BorderColor(d.divider), s.TextColor(d.muted)), buttonPressMotion)
+	applyCardElevation(button, d).Children(func() {
+		ui.Text(label).Style(s.FontSize(11), s.FontWeight(560))
 	})
 	return button
 }

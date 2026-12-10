@@ -14,31 +14,31 @@ import (
 )
 
 const (
-	SettingsWidth             = 680
-	SettingsHeight            = 480
-	TranslationWidth          = 400
-	TranslationHeight         = 293
-	TranslationMaxHeight      = 560
-	OCRResultWidth            = 860
-	OCRResultHeight           = 480
-	settingsRailWidth         = 184
+	SettingsWidth             = 720
+	SettingsHeight            = 500
+	TranslationWidth          = 416
+	TranslationHeight         = 312
+	TranslationMaxHeight      = 580
+	OCRResultWidth            = 880
+	OCRResultHeight           = 500
+	settingsRailWidth         = 188
 	settingsTopPadding        = 34
-	translationTopPadding     = 12
+	translationTopPadding     = 10
 	translationBottomPadding  = 8
 	translationHeaderHeight   = 24
 	translationLanguageHeight = 34
-	composerBaseHeight        = 96
-	composerMarginY           = 1
+	composerBaseHeight        = 102
+	composerMarginY           = 4
 	resultHeaderHeight        = 26
-	resultCardPaddingY        = 5
+	resultCardPaddingY        = 6
 	resultCardBorder          = 1
 	resultHeaderOnlyHeight    = resultHeaderHeight + 2*(resultCardPaddingY+resultCardBorder)
-	resultBodyGap             = 3
+	resultBodyGap             = 5
 	resultListPaddingY        = 4
-	resultListGap             = 6
+	resultListGap             = 7
 	resultChevronSize         = 19
 	servicePreviewChevronSize = 19
-	resultCopyFooterHeight    = 22
+	resultCopyFooterHeight    = 24
 	servicePreviewHeight      = 42
 )
 
@@ -58,14 +58,23 @@ const (
 	SectionAbout
 )
 
+type UpdateState struct {
+	AutomaticChecks    bool
+	AutomaticDownloads bool
+	LastCheck          time.Time
+}
+
 type SettingsCommands struct {
-	SavePreferences  func(settings.Config) (settings.Config, error)
-	SaveService      func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error)
-	DeleteService    func(string) (settings.Config, error)
-	LoadSecrets      func(domain.ServiceInstance, int)
-	ValidateService  func(domain.ServiceInstance, domain.CredentialValues, int)
-	SetShortcutEvent func(bool)
-	CommitShortcut   func(time.Time)
+	SavePreferences       func(settings.Config) (settings.Config, error)
+	SaveService           func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error)
+	DeleteService         func(string) (settings.Config, error)
+	LoadSecrets           func(domain.ServiceInstance, int)
+	ValidateService       func(domain.ServiceInstance, domain.CredentialValues, int)
+	SetShortcutEvent      func(bool)
+	CommitShortcut        func(time.Time)
+	SetAutomaticChecks    func(bool)
+	SetAutomaticDownloads func(bool)
+	CheckForUpdates       func()
 }
 
 type Model struct {
@@ -73,6 +82,7 @@ type Model struct {
 	Draft       string
 	ShowDemo    bool
 	Dark        bool
+	systemDark  bool
 	Task        *domain.TaskSnapshot
 	OnSubmit    func(string)
 	Pinned      bool
@@ -83,14 +93,14 @@ type Model struct {
 
 	OnLayoutResize func()
 
-	streams              map[string]*StreamingText
-	streamQuery          string
-	composerHeight       float32
-	composerMeasureFrame bool
-	pendingPaste         string
-	languages            domain.LanguageChoice
+	streams        map[string]*StreamingText
+	streamQuery    string
+	composerHeight float32
+	languages      domain.LanguageChoice
+	swapCount      int
+	copiedAt       map[string]time.Time
 
-	resultsScroll          ui.ScrollState
+	resultsScroll          *ui.ScrollState
 	resultsScrollActivity  scrollActivity
 	composerScrollActivity scrollActivity
 	resultLayouts          map[string]resultLayout
@@ -100,6 +110,18 @@ type Model struct {
 	ocrResultText          string
 	ocrResultBlocks        []domain.OCRBlock
 
+	darkView      *ui.Signal[bool]
+	draftView     *ui.Signal[string]
+	resultsView   *ui.Signal[uint64]
+	configView    *ui.Signal[uint64]
+	serviceView   *ui.Signal[uint64]
+	serviceStatus *ui.Signal[uint64]
+	shortcutView  *ui.Signal[uint64]
+	ocrView       *ui.Signal[uint64]
+	updateView    *ui.Signal[uint64]
+
+	AppVersion               string
+	UpdateState              UpdateState
 	Config                   settings.Config
 	persistedConfig          settings.Config
 	ServiceDraft             *domain.ServiceInstance
@@ -114,7 +136,7 @@ type Model struct {
 	ServiceValidationOK      bool
 	SettingsCommands         SettingsCommands
 
-	addingService          bool
+	addingService          *ui.Signal[bool]
 	serviceSecretsToken    int
 	serviceValidationToken int
 	serviceBaseline        domain.ServiceInstance
@@ -129,7 +151,6 @@ type Model struct {
 type resultLayout struct {
 	expandedHeight float32
 	collapsed      bool
-	opening        bool
 }
 
 func NewModel() *Model {
@@ -137,20 +158,70 @@ func NewModel() *Model {
 	return &Model{
 		Section:         SectionGeneral,
 		Dark:            true,
+		systemDark:      true,
+		UpdateState:     UpdateState{AutomaticChecks: true},
 		Config:          cfg,
 		persistedConfig: settings.CloneConfig(cfg),
+		darkView:        ui.NewSignal(true),
+		draftView:       ui.NewSignal(""),
+		resultsView:     ui.NewSignal(uint64(0)),
+		configView:      ui.NewSignal(uint64(0)),
+		serviceView:     ui.NewSignal(uint64(0)),
+		serviceStatus:   ui.NewSignal(uint64(0)),
+		shortcutView:    ui.NewSignal(uint64(0)),
+		ocrView:         ui.NewSignal(uint64(0)),
+		updateView:      ui.NewSignal(uint64(0)),
+		resultsScroll:   ui.NewScrollState(),
+		addingService:   ui.NewSignal(false),
 	}
+}
+
+func nextRevision(revision uint64) uint64 { return revision + 1 }
+
+func (m *Model) SetDraft(text string) {
+	m.Draft = text
+	m.draftView.Set(text)
 }
 
 func (m *Model) SetConfig(cfg settings.Config) {
 	m.Config = settings.CloneConfig(cfg)
 	m.persistedConfig = settings.CloneConfig(cfg)
-	m.Dark = cfg.Theme != "light"
+	m.syncDarkMode()
+	m.configView.Update(nextRevision)
+}
+
+func (m *Model) SetAppVersion(version string) {
+	m.AppVersion = version
+	m.updateView.Update(nextRevision)
+}
+
+func (m *Model) SetUpdateState(state UpdateState) {
+	m.UpdateState = state
+	m.updateView.Update(nextRevision)
+}
+
+// SetSystemDark updates the resolved appearance used when Theme is "system".
+func (m *Model) SetSystemDark(dark bool) {
+	m.systemDark = dark
+	m.syncDarkMode()
+}
+
+func (m *Model) syncDarkMode() {
+	switch m.Config.Theme {
+	case "light":
+		m.Dark = false
+	case "system":
+		m.Dark = m.systemDark
+	default:
+		m.Dark = true
+	}
+	m.darkView.Set(m.Dark)
 }
 
 func (m *Model) ShowTranslationDemo() {
-	m.Draft = "设计不是装饰，而是让复杂的事情显得自然。"
+	m.SetDraft("设计不是装饰，而是让复杂的事情显得自然。")
 	m.ShowDemo = true
+	m.resultsView.Update(nextRevision)
 }
 
 func (m *Model) PrepareInputTranslation() {
@@ -162,12 +233,10 @@ func (m *Model) PrepareExternalTranslation() {
 }
 
 func (m *Model) prepareFreshTranslation() {
-	m.Draft = ""
+	m.SetDraft("")
 	m.ShowDemo = false
 	m.ResetTask()
 	m.composerHeight = 0
-	m.composerMeasureFrame = false
-	m.pendingPaste = ""
 	m.composerScrollActivity = scrollActivity{}
 }
 
@@ -179,8 +248,10 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 	if task.Ref.QueryID != m.streamQuery {
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
-		m.resultsScroll = ui.ScrollState{}
+
+		m.resultsScroll.ScrollTo(0, 0)
 		m.resultLayouts = nil
+		m.copiedAt = nil
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
 	}
@@ -205,6 +276,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 			delete(m.streams, serviceID)
 		}
 	}
+	m.resultsView.Update(nextRevision)
 }
 
 func (m *Model) ApplyDelta(serviceID, delta string, now time.Time) bool {
@@ -227,6 +299,7 @@ func (m *Model) ApplyDelta(serviceID, delta string, now time.Time) bool {
 			m.streams[serviceID] = stream
 		}
 		stream.AppendTarget(delta, now)
+		m.resultsView.Update(nextRevision)
 		return true
 	}
 	return false
@@ -252,6 +325,7 @@ func (m *Model) ApplyServiceResult(result domain.ServiceResult, now time.Time) b
 			}
 			stream.SetTarget(target, now)
 		}
+		m.resultsView.Update(nextRevision)
 		return true
 	}
 	return false
@@ -261,8 +335,33 @@ func (m *Model) ResetTask() {
 	m.Task = nil
 	m.streams = nil
 	m.streamQuery = ""
-	m.resultsScroll = ui.ScrollState{}
+
+	m.resultsScroll.ScrollTo(0, 0)
 	m.resultLayouts = nil
+	m.copiedAt = nil
+	m.resultsView.Update(nextRevision)
+}
+
+func (m *Model) markCopied(key string, now time.Time) {
+	if m.copiedAt == nil {
+		m.copiedAt = make(map[string]time.Time)
+	}
+	m.copiedAt[key] = now
+}
+
+func (m *Model) isRecentlyCopied(key string, now time.Time) bool {
+	if m.copiedAt == nil {
+		return false
+	}
+	at, ok := m.copiedAt[key]
+	if !ok {
+		return false
+	}
+	if now.Sub(at) < copyFeedbackDuration {
+		return true
+	}
+	delete(m.copiedAt, key)
+	return false
 }
 
 func (m *Model) StreamingActive(now time.Time) bool {
@@ -291,23 +390,14 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 			if index > 0 {
 				resultHeight += resultListGap
 			}
-			layout := m.resultLayouts[result.ServiceID]
-			if layout.collapsed {
-				resultHeight += resultHeaderOnlyHeight
-				continue
-			}
-			if layout.expandedHeight > 0 {
-				resultHeight += int(math.Ceil(float64(layout.expandedHeight)))
-				continue
-			}
 			text := resultTextAt(result, m.streams, now)
-			estimated := estimatedResultCardHeight(text)
-			if result.State == "succeeded" && result.Output != nil && text != "" {
-				estimated += resultCopyFooterHeight
-			}
-			resultHeight += estimated
+			copyable := result.State == "succeeded" && result.Output != nil && text != ""
+			resultHeight += m.resultCardHeight(result.ServiceID, text, copyable)
 		}
 		return chrome + resultHeight
+	}
+	if m.Task != nil && m.Task.Error != nil {
+		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", m.Task.Error.Message, false)
 	}
 	if services := m.enabledTranslationServices(); len(services) > 0 {
 		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
@@ -315,15 +405,25 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 	return TranslationHeight + max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
 }
 
-func (m *Model) observeComposerHeight(height float32, c *ui.Context) {
+func (m *Model) resultCardHeight(id, text string, copyable bool) int {
+	layout := m.resultLayouts[id]
+	if layout.collapsed {
+		return resultHeaderOnlyHeight
+	}
+	if layout.expandedHeight > 0 {
+		return int(math.Ceil(float64(layout.expandedHeight)))
+	}
+	estimated := estimatedResultCardHeight(text)
+	if copyable {
+		estimated += resultCopyFooterHeight
+	}
+	return estimated
+}
+
+func (m *Model) observeComposerHeight(height float32) {
 	if height <= 0 {
-		if !m.composerMeasureFrame {
-			m.composerMeasureFrame = true
-			c.AnimationFrame()
-		}
 		return
 	}
-	m.composerMeasureFrame = false
 	if absFloat64(float64(m.composerHeight-height)) < 0.5 {
 		return
 	}
@@ -356,6 +456,7 @@ func (m *Model) RenderScaled(mode Mode, scale float32) *image.RGBA {
 	default:
 		tester = ui.NewTester(m.SettingsView, SettingsWidth, SettingsHeight)
 	}
+	defer tester.Close()
 	tester.SetScale(scale)
 	tester.Frame()
 	return tester.Image()
@@ -391,7 +492,7 @@ func estimatedResultCardHeight(text string) int {
 	if text == "" {
 		return resultHeaderOnlyHeight
 	}
-	const unitsPerLine = 60
+	const unitsPerLine = 56
 	lines := 0
 	for _, paragraph := range strings.Split(text, "\n") {
 		units := 0
@@ -405,5 +506,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return resultHeaderOnlyHeight + resultBodyGap + lines*18
+	return resultHeaderOnlyHeight + resultBodyGap + lines*19
 }

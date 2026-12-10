@@ -122,7 +122,7 @@ func TestStreamingTextFadesLateCharactersInsteadOfExtendingAFadedWord(t *testing
 
 func TestTranslationViewProgressesFromPartialToCompleteText(t *testing.T) {
 	model := NewModel()
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	model.SetTask(taskSnapshot("stream-query", "Design feels natural"), tester.Now())
 	tester.Frame()
@@ -237,7 +237,7 @@ func TestTranslationViewShowsActivityDotsWithoutPlaceholderText(t *testing.T) {
 			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	for dot := 0; dot < activityDotCount; dot++ {
@@ -262,7 +262,7 @@ func TestTranslationViewAnimatesQueuedAndStreamingProviders(t *testing.T) {
 					{ServiceID: "zhipu", ServiceName: "智谱翻译", State: state, PartialText: "正在返回"},
 				},
 			}
-			tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+			tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 			tester.Frame()
 			for dot := 0; dot < activityDotCount; dot++ {
 				if _, ok := tester.Find(fmt.Sprintf("translation-activity-zhipu-dot-%d", dot)); !ok {
@@ -277,7 +277,7 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 	model := NewModel()
 	model.SetTask(taskSnapshot("streaming-query", "Translation is still arriving"), time.Unix(8, 0))
 	model.Task.Results[0].State = "streaming"
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 
 	if !tester.HasText("Translation") {
@@ -306,7 +306,7 @@ func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 
 	header, ok := tester.Find("translation-result-toggle-deepl")
@@ -366,7 +366,7 @@ func TestExpandedResultCardContainsItsEntireText(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	tester.Frame()
 
@@ -396,7 +396,7 @@ func TestFinishedResultCopiesFromItsFooter(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.SetClipboard("before")
 	tester.Frame()
 	if err := tester.Click("复制 DeepL 译文"); err != nil {
@@ -419,7 +419,7 @@ func TestStreamingResultHasNoCopyAction(t *testing.T) {
 			{ServiceID: "deepl", ServiceName: "DeepL", State: "streaming", PartialText: "Still arriving"},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	if _, ok := tester.Find("复制 DeepL 译文"); ok {
 		t.Fatal("streaming result should not offer copy before completion")
@@ -433,7 +433,7 @@ func TestTranslationViewPreviewsEnabledServicesBeforeQuery(t *testing.T) {
 		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
 		{ID: "disabled", ProviderID: domain.ProviderDeepL, Name: "停用服务", Enabled: false},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	tester.Frame()
 
@@ -453,7 +453,7 @@ func TestTranslationViewPreviewsEnabledServicesBeforeQuery(t *testing.T) {
 
 func TestTranslationComposerHasNoPlaceholder(t *testing.T) {
 	model := NewModel()
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 	if tester.HasText("输入或粘贴需要翻译的文字") {
 		t.Fatal("translation composer should not render placeholder text")
@@ -470,7 +470,7 @@ func TestFirstResultHeaderStaysFixedWhenTranslationWindowGrows(t *testing.T) {
 			{ServiceID: "deepl", ServiceName: "DeepL", State: "running", PartialText: text},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
 	tester.Frame()
 	before, ok := tester.Find("translation-result-deepl")
 	if !ok {
@@ -478,7 +478,7 @@ func TestFirstResultHeaderStaysFixedWhenTranslationWindowGrows(t *testing.T) {
 	}
 
 	model.Task.Results[0].PartialText = strings.Repeat("Streaming output stays below the fixed top edge. ", 30)
-	tester.SetSize(TranslationWidth, TranslationMaxHeight)
+	tester.Resize(TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	after, ok := tester.Find("translation-result-deepl")
 	if !ok {
@@ -505,7 +505,7 @@ func TestCollapsingAResultReducesTheTranslationWindowHeight(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	expandedHeight := model.TranslationWindowHeight(tester.Now())
 	resizesBeforeCollapse := resizes
@@ -550,11 +550,11 @@ func TestTogglingAResultKeepsOtherTranslationControlsIntact(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	tester.Frame()
 	startHeight := model.TranslationWindowHeight(tester.Now())
-	tester.SetSize(TranslationWidth, startHeight)
+	tester.Resize(TranslationWidth, float32(startHeight))
 	fixed := []string{"translation-input-shell", "源语言", "目标语言", "translation-result-toggle-deepl"}
 	labels := append(fixed, "translation-result-toggle-zhipu", "Sibling translation", "复制 智谱翻译 译文")
 	baseline := make(map[string]ui.Rect, len(labels))
@@ -574,7 +574,7 @@ func TestTogglingAResultKeepsOtherTranslationControlsIntact(t *testing.T) {
 			tester.Advance(16 * time.Millisecond)
 			animator.SetTarget(model.TranslationWindowHeight(tester.Now()), tester.Now())
 			animator.Advance(tester.Now())
-			tester.SetSize(TranslationWidth, int(math.Round(animator.Current())))
+			tester.Resize(TranslationWidth, float32(math.Round(animator.Current())))
 			for _, label := range labels {
 				got, ok := tester.Find(label)
 				want := baseline[label]
@@ -607,7 +607,7 @@ func TestCollapsedResultsDetermineTheTranslationWindowBottom(t *testing.T) {
 			},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	for _, id := range []string{"deepl", "zhipu"} {
 		if err := tester.Click("translation-result-toggle-" + id); err != nil {
@@ -638,7 +638,7 @@ func TestTranslationScrollbarsStayHiddenUntilTheirContainerScrolls(t *testing.T)
 			{ServiceID: "deepl", ServiceName: "DeepL", State: "running", PartialText: strings.Repeat("result line\n", 60)},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	if model.composerScrollActivity.VisibleAt(tester.Now()) {
 		t.Fatal("composer scrollbar appeared before scrolling")
@@ -647,27 +647,19 @@ func TestTranslationScrollbarsStayHiddenUntilTheirContainerScrolls(t *testing.T)
 		t.Fatal("result scrollbar appeared before scrolling")
 	}
 
-	tester.Wheel(100, 100, 0, 20)
-	tester.Frame()
+	tester.Scroll(ui.Point{X: 100, Y: 100}, 0, 20)
 	if !model.composerScrollActivity.VisibleAt(tester.Now()) {
 		t.Fatal("composer scrollbar did not appear while scrolling")
 	}
+	if model.resultsScrollActivity.VisibleAt(tester.Now()) {
+		t.Fatal("scrolling the composer should leave the result scrollbar hidden")
+	}
 
-	tester.Wheel(TranslationWidth/2, 300, 0, 20)
-	tester.Frame()
+	tester.Scroll(ui.Point{X: TranslationWidth / 2, Y: 300}, 0, 20)
 	if !model.resultsScrollActivity.VisibleAt(tester.Now()) {
 		t.Fatal("result scrollbar did not appear while scrolling")
 	}
-
-	tester.Advance(9 * time.Millisecond)
-	tester.Frame()
-	if !model.composerScrollActivity.VisibleAt(tester.Now()) ||
-		!model.resultsScrollActivity.VisibleAt(tester.Now()) {
-		t.Fatal("scrollbars hid before the 10ms idle window ended")
-	}
-
-	tester.Advance(time.Millisecond)
-	tester.Frame()
+	tester.Advance(scrollIndicatorLifetime)
 	if model.composerScrollActivity.VisibleAt(tester.Now()) ||
 		model.resultsScrollActivity.VisibleAt(tester.Now()) {
 		t.Fatal("scrollbars did not hide after 10ms without scrolling")
@@ -677,31 +669,31 @@ func TestTranslationScrollbarsStayHiddenUntilTheirContainerScrolls(t *testing.T)
 func TestTranslationResultsStayAnchoredToTheTopWhileStreaming(t *testing.T) {
 	model := NewModel()
 	longText := strings.Repeat("流式结果会持续增长，并且超过窗口最大高度后可以滚动。", 100)
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	model.SetTask(taskSnapshot("anchor-query", longText), tester.Now())
 	tester.Advance(time.Second)
 	tester.Frame()
-	if model.resultsScroll.MaxY <= 0 {
+	if model.resultsScroll.MaxY() <= 0 {
 		t.Fatal("long result should overflow its scroll viewport")
 	}
-	if model.resultsScroll.Y != 0 {
-		t.Fatalf("streaming result scroll Y = %.1f, want the first provider anchored at the top", model.resultsScroll.Y)
+	if model.resultsScroll.Y() != 0 {
+		t.Fatalf("streaming result scroll Y = %.1f, want the first provider anchored at the top", model.resultsScroll.Y())
 	}
 
 	tester.Advance(time.Second)
 	model.SetTask(taskSnapshot("anchor-query", longText+strings.Repeat("继续输出。", 60)), tester.Now())
 	tester.Advance(time.Second)
 	tester.Frame()
-	if model.resultsScroll.Y != 0 {
-		t.Fatalf("streaming moved the first provider to scroll Y %.1f", model.resultsScroll.Y)
+	if model.resultsScroll.Y() != 0 {
+		t.Fatalf("streaming moved the first provider to scroll Y %.1f", model.resultsScroll.Y())
 	}
 
-	tester.Wheel(TranslationWidth/2, 300, 0, 40)
+	tester.Wheel(ui.Point{X: TranslationWidth / 2, Y: 300}, 0, 40, false, 0)
 	tester.Advance(16 * time.Millisecond)
 	tester.Frame()
-	if model.resultsScroll.Y <= 0 {
-		t.Fatalf("manual scroll did not move the result content, Y = %.1f", model.resultsScroll.Y)
+	if model.resultsScroll.Y() <= 0 {
+		t.Fatalf("manual scroll did not move the result content, Y = %.1f", model.resultsScroll.Y())
 	}
 }
 
@@ -760,7 +752,7 @@ func TestResultRowsStayAnchoredWhileConcurrentServicesGrow(t *testing.T) {
 			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
 		},
 	}
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
 	tester.Frame()
 	deepl, ok := tester.Find("translation-result-deepl")
 	if !ok {
@@ -789,6 +781,28 @@ func TestResultRowsStayAnchoredWhileConcurrentServicesGrow(t *testing.T) {
 	}
 }
 
+func TestTaskErrorDeterminesTranslationWindowBottom(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.SelectionTranslate,
+		State:  "failed",
+		Error:  &domain.Failure{Message: "请在系统设置中授予权限"},
+	}
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+	tester.Frame()
+
+	card, ok := tester.Find("translation-result-task-error")
+	if !ok {
+		t.Fatal("task error card is missing")
+	}
+	height := model.TranslationWindowHeight(tester.Now())
+	if absFloat(float32(height)-(card.Y+card.H)) > 12.5 {
+		t.Fatalf("translation window height = %d, error card bottom = %.1f; want tight bottom inset",
+			height, card.Y+card.H)
+	}
+}
+
 func taskSnapshot(queryID, text string) *domain.TaskSnapshot {
 	return &domain.TaskSnapshot{
 		Ref:    domain.NewTaskRef(queryID),
@@ -804,4 +818,18 @@ func taskSnapshot(queryID, text string) *domain.TaskSnapshot {
 			},
 		},
 	}
+}
+
+type timedTester struct {
+	*ui.Tester
+	Now func() time.Time
+}
+
+func newTimedTester(view func(), width, height float32) *timedTester {
+	tester := &timedTester{}
+	tester.Tester = ui.NewTester(func() {
+		tester.Now = ui.Current().Now
+		view()
+	}, width, height)
+	return tester
 }

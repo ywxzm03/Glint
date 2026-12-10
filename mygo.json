@@ -7,6 +7,8 @@
   "icon": "resources/icon.png",
   "out": "build",
   "macos": {
+    "signingIdentity": "-",
+    "entitlements": "Glint.entitlements",
     "minimumSystemVersion": "13.0",
     "infoPlist": {
       "LSUIElement": true

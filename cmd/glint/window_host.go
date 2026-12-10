@@ -42,6 +42,8 @@ type windowHost struct {
 	ocrWindowReady    bool
 	tray              *mygo.Tray
 	settingsRequested bool
+	themeSource       mygo.ThemeSource
+	themeUnsub        func()
 
 	shortcutChords  []string
 	shortcutCapture bool
@@ -98,6 +100,17 @@ func (h *windowHost) install(
 	h.controller = controller
 	h.hotkeys = hotkeys
 	h.model.OnLayoutResize = h.startTranslationResizeAnimation
+	h.model.SetSystemDark(mygo.Theme.IsDark())
+	h.themeUnsub = mygo.Theme.OnUpdated(func() {
+		if h.stopping {
+			return
+		}
+		if h.themeSource == mygo.ThemeSystem {
+			h.model.SetSystemDark(mygo.Theme.IsDark())
+			h.syncWindowAppearance()
+		}
+	})
+	bgHex := preview.WindowBackgroundHex(h.model.Dark)
 
 	settingsOptions := mygo.WindowOptions{
 		Title:           "Glint",
@@ -106,12 +119,12 @@ func (h *windowHost) install(
 		UseContentSize:  true,
 		MinWidth:        620,
 		MinHeight:       440,
-		BackgroundColor: "#131416",
-		Content: ui.View(func(c *ui.Context) {
-			if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		BackgroundColor: bgHex,
+		Content: ui.View(func() {
+			ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 				h.showSettings()
-			}
-			h.model.SettingsView(c)
+			})
+			h.model.SettingsView()
 		}),
 	}
 	applySettingsWindowChrome(&settingsOptions)
@@ -135,7 +148,7 @@ func (h *windowHost) install(
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		BackgroundColor:   "#131416",
+		BackgroundColor:   bgHex,
 		Content:           ui.View(h.renderTranslation),
 	})
 	h.model.OnPinChange = h.translationWindow.SetAlwaysOnTop
@@ -149,7 +162,10 @@ func (h *windowHost) install(
 		h.translationWindow.Hide()
 	})
 
-	h.installMenu()
+	h.syncWindowAppearance()
+	if usesApplicationMenu() {
+		h.installMenu()
+	}
 	h.installTray()
 	h.registerShortcuts()
 	h.finishSettingsInstallation(h.presentSettings)
@@ -169,12 +185,12 @@ func (h *windowHost) createOCRWindow() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		BackgroundColor:   "#131416",
-		Content: ui.View(func(c *ui.Context) {
-			if c.Shortcut(0, ui.KeyEscape) {
+		BackgroundColor:   preview.WindowBackgroundHex(h.model.Dark),
+		Content: ui.View(func() {
+			ui.Shortcut(0, ui.KeyEscape, func() {
 				h.ocrWindow.Hide()
-			}
-			h.model.OCRResultView(c)
+			})
+			h.model.OCRResultView()
 		}),
 	})
 	h.ocrWindow.OnClose(func(e *mygo.CloseEvent) {
@@ -193,20 +209,24 @@ func (h *windowHost) createOCRWindow() {
 	})
 }
 
-func (h *windowHost) renderTranslation(c *ui.Context) {
-	_, height := c.Size()
-	h.resizeMu.Lock()
-	h.resizeFrameHeight = int(math.Round(float64(height)))
-	h.resizeMu.Unlock()
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+func (h *windowHost) renderTranslation() {
+	c := ui.Current()
+
+	size := c.Size()
+	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+		h.resizeMu.Lock()
+		h.resizeFrameHeight = int(math.Round(float64(height)))
+		h.resizeMu.Unlock()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		h.translationWindow.Hide()
 		h.showSettings()
-	}
-	if c.Shortcut(0, ui.KeyEscape) {
+	})
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		h.runController(func(controller translationActions) { controller.Cancel() })
 		h.translationWindow.Hide()
-	}
-	h.model.TranslationView(c)
+	})
+	h.model.TranslationView()
 }
 
 func (h *windowHost) installMenu() {
@@ -255,6 +275,7 @@ func (h *windowHost) installTray() {
 		log.Printf("tray: %v", err)
 		return
 	}
+	tray.OnClick(h.showSettings)
 	h.tray = tray
 }
 
@@ -362,7 +383,7 @@ func (h *windowHost) setShortcutCapture(active bool) {
 func (h *windowHost) cancelSettingsShortcutCapture() {
 	if h.shortcutCapture {
 		h.model.CancelShortcutCapture()
-		h.settingsWindow.Invalidate()
+
 	}
 }
 
@@ -404,12 +425,49 @@ func (h *windowHost) stopShortcutCommit() {
 
 func (h *windowHost) applySettings(previous, saved settings.Config) {
 	h.model.SetConfig(saved)
+	if previous.Theme != saved.Theme {
+		h.syncWindowAppearance()
+	}
 	if previous.Hotkeys == saved.Hotkeys {
 		return
 	}
 	h.refreshShortcutLabels(saved.Hotkeys)
 	if !h.shortcutCapture {
 		h.reloadShortcuts()
+	}
+}
+
+func themeSourceForConfig(theme string) mygo.ThemeSource {
+	switch theme {
+	case "light":
+		return mygo.ThemeLight
+	case "system":
+		return mygo.ThemeSystem
+	default:
+		return mygo.ThemeDark
+	}
+}
+
+func (h *windowHost) syncWindowAppearance() {
+	source := themeSourceForConfig(h.model.Config.Theme)
+	if h.themeSource != source {
+		h.themeSource = source
+		mygo.Theme.SetSource(source)
+		if source == mygo.ThemeSystem {
+			h.model.SetSystemDark(mygo.Theme.IsDark())
+		}
+	}
+	bgHex := preview.WindowBackgroundHex(h.model.Dark)
+	buttonsTheme := mygo.ThemeLight
+	if h.model.Dark {
+		buttonsTheme = mygo.ThemeDark
+	}
+	for _, w := range []*mygo.Window{h.settingsWindow, h.translationWindow, h.ocrWindow} {
+		if w == nil {
+			continue
+		}
+		_ = w.SetBackgroundColor(bgHex)
+		w.SetWindowButtonsTheme(buttonsTheme)
 	}
 }
 
@@ -460,7 +518,11 @@ func (h *windowHost) presentSettings() {
 	if h.translationWindow != nil {
 		h.translationWindow.Hide()
 	}
+	if h.settingsWindow.IsMinimized() {
+		h.settingsWindow.Restore()
+	}
 	h.settingsWindow.Show()
+	h.settingsWindow.Focus()
 }
 
 func (h *windowHost) showTranslation() {
@@ -469,6 +531,16 @@ func (h *windowHost) showTranslation() {
 	}
 	if h.settingsWindow != nil {
 		h.hideSettings()
+	}
+	if !h.translationWindow.IsVisible() {
+		height := h.translationResetHeight(time.Now())
+		h.resizeMu.Lock()
+		h.resizeAnimator = nil
+		h.resizeHeight = height
+		h.resizeOrigin.Reset()
+		h.resizeMu.Unlock()
+		anchorTranslationSurface(h.translationWindow)
+		h.translationWindow.SetContentSize(preview.TranslationWidth, height)
 	}
 	presentTranslation(h.translationWindow, h.model.Pinned)
 }
@@ -508,7 +580,7 @@ func (h *windowHost) showOCRResult(result domain.OCRResult) {
 		h.createOCRWindow()
 		return
 	}
-	h.ocrWindow.Invalidate()
+
 	if h.ocrWindowReady {
 		h.presentOCRWindow()
 	}
@@ -639,6 +711,10 @@ func (h *windowHost) closeTray() {
 
 func (h *windowHost) stopInteractions() {
 	h.stopping = true
+	if h.themeUnsub != nil {
+		h.themeUnsub()
+		h.themeUnsub = nil
+	}
 	h.unregisterShortcuts()
 	h.stopShortcutCommit()
 	h.stopTranslationResize()

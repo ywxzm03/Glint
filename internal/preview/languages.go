@@ -5,6 +5,7 @@ import (
 
 	"glint/internal/domain"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,43 +44,70 @@ func translationLanguageLabel(code string) string {
 	return code
 }
 
-func (m *Model) languageBar(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(translationLanguageHeight).Gap(6).AlignItems(ui.Center).Children(func() {
-		choice := m.TranslationLanguages()
-		languageButton(c, d, choice.Source, "源语言", "自动检测", func(code string) { m.languages.Source = code })
-		canSwap := choice.Source != choice.Target
-		swap := toolbarButton(c, d, "交换语言", func() {
-			ui.Icon(c, iconSwap).Size(14, 14)
-		}).Disabled(!canSwap)
-		if swap.Clicked() {
-			m.languages = domain.LanguageChoice{Source: choice.Target, Target: choice.Source}
-		}
-		languageButton(c, d, choice.Target, "目标语言", "自动选择", func(code string) { m.languages.Target = code })
+func (m *Model) languageBar(d design) {
+	choice := ui.NewSignal(m.TranslationLanguages())
+	ui.Watch(m.configView.Get, func(uint64, uint64) { choice.Set(m.TranslationLanguages()) })
+	angle := ui.NewSignal(float32(m.swapCount) * 180)
+	update := func(languages domain.LanguageChoice) {
+		m.languages = languages
+		choice.Set(languages)
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(translationLanguageHeight), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(3), s.Gap(4), s.Align(s.Center),
+			s.Radius(8), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
+		applyCardElevation(bar, d).Children(func() {
+			languageButton(d, func() string { return choice.Get().Source }, "源语言", "自动检测", func(code string) {
+				languages := choice.Peek()
+				languages.Source = code
+				update(languages)
+			})
+			swap := ui.ButtonBase().Key("交换语言").Label("交换语言").
+				Disabled(func() bool { return choice.Get().Source == choice.Get().Target }).
+				Style(s.Width(26), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
+					s.Disabled(s.TextColor(d.muted.Alpha(0.45))), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+					s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.90)), buttonPressMotion)
+			swap.OnClick(func() {
+				languages := choice.Peek()
+				update(domain.LanguageChoice{Source: languages.Target, Target: languages.Source})
+				m.swapCount++
+				angle.Set(float32(m.swapCount) * 180)
+			}).Children(func() {
+				ui.Icon(iconSwap).Style(s.Width(13.5), s.Height(13.5), s.Rotate(angle),
+					ui.Animate(&ui.Transition{Animation: swapSpringAnim, Pose: true}))
+			})
+			languageButton(d, func() string { return choice.Get().Target }, "目标语言", "自动选择", func(code string) {
+				languages := choice.Peek()
+				languages.Target = code
+				update(languages)
+			})
+		})
 	})
 }
 
-func languageButton(c *ui.Context, d design, code, accessibleLabel, autoLabel string, choose func(string)) {
-	label := translationLanguageLabel(code)
-	if code == automaticLanguage {
-		label = autoLabel
-	}
-	button := ui.ButtonBase(c.Key(accessibleLabel)).Height(25).Basis(0).Grow(1).PaddingX(8).Gap(4).
-		Justify(ui.Center).AlignItems(ui.Center).Radius(6).Label(accessibleLabel)
-	if button.Hovered() {
-		button = button.Background(d.surfaceHover)
-	}
+func languageButton(d design, code func() string, accessibleLabel, autoLabel string, choose func(string)) {
+	button := ui.ButtonBase().Key(accessibleLabel).Label(accessibleLabel).Style(s.Height(24), s.Basis(0),
+		s.Grow(1), s.Padding(0, 8), s.Gap(4), s.Justify(s.Center), s.Align(s.Center), s.Radius(5.5),
+		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
 	button.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(520).TextColor(d.secondary)
-		ui.Icon(c, iconChevron).Size(9, 9).TextColor(d.muted).Rotate(90)
+		ui.Text(func() string {
+			current := code()
+			if current == automaticLanguage {
+				return autoLabel
+			}
+			return translationLanguageLabel(current)
+		}).Style(s.FontSize(11.5), s.FontWeight(530))
+		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted.Mix(d.secondary, 0.35)), s.Rotate(90))
 	})
 	button.Menu(func(menu *ui.Menu) {
-		if menu.Item(autoLabel).ID(automaticLanguage).Checked(code == automaticLanguage).Chosen() {
+		current := code()
+		menu.Item(autoLabel).ID(automaticLanguage).Checked(current == automaticLanguage).OnClick(func() {
 			choose(automaticLanguage)
-		}
+		})
 		for _, language := range translationLanguages {
-			if menu.Item(language.label + "  " + language.english).ID(language.code).Checked(code == language.code).Chosen() {
+			menu.Item(language.label + "  " + language.english).ID(language.code).Checked(current == language.code).OnClick(func() {
 				choose(language.code)
-			}
+			})
 		}
 	})
 }

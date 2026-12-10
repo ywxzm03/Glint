@@ -1,64 +1,114 @@
 package preview
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
 
-const (
-	compactSwitchWidth  = 32
-	compactSwitchHeight = 18
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
-func compactSwitch(
-	c *ui.Context,
-	d design,
-	enabled *bool,
-	key string,
-	label string,
-) ui.Element {
-	theme := *c.Theme()
-	theme.Accent = d.switchAccent
-	theme.AccentHover = d.switchAccent.Mix(ui.Hex("#FFFFFF"), 0.14)
-	theme.AccentPressed = d.switchAccent.Mix(ui.Hex("#000000"), 0.14)
-	theme.Selection = d.switchAccent.Alpha(0.18)
-	theme.Focus = d.switchAccent
-	theme.InactiveAccent = d.switchAccent
+const (
+	compactSwitchWidth   = 32
+	compactSwitchHeight  = 18
+	copyFeedbackDuration = 1400 * time.Millisecond
+)
+
+var buttonMotion = ui.Animate(&ui.Transition{Animation: colorHoverAnim, Colors: true, Shadow: true})
+var buttonPressMotion = ui.Animate(&ui.Transition{Animation: pressScaleAnim, Colors: true, Pose: true})
+
+func applyCardElevation(el ui.Element, d design) ui.Element {
+	highlight := s.BoxShadow{Y: 1, Color: d.highlight, Inset: true}
+	if d.dark {
+		return el.Style(s.Shadow(highlight))
+	}
+	return el.Style(s.Shadow(highlight, s.BoxShadow{Y: 1, Blur: 3, Color: d.shadow}))
+}
+
+func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Element {
+	c := ui.Current()
+	theme := ui.Untrack(func() ui.Theme { return *c.Theme() })
+	theme.Accent = d.accent
+	theme.AccentHover = d.accentHover
+	theme.AccentPressed = d.accentPressed
+	theme.Selection = d.accentQuiet
+	theme.Focus = d.accentRing
+	theme.InactiveAccent = d.accent
 	var toggle ui.Element
-	ui.Themed(c.Key(key), &theme).Background(ui.Transparent).Shrink(0).Children(func() {
-		toggle = ui.Switch(c, enabled).Size(compactSwitchWidth, compactSwitchHeight).Label(label)
+	ui.Themed(&theme).Key(key).Style(s.Background(s.Transparent), s.NoShrink(true)).Children(func() {
+		toggle = ui.Switch(enabled, "").Label(label).
+			Style(s.Width(compactSwitchWidth), s.Height(compactSwitchHeight), s.Cursor(s.CursorPointer))
 	})
 	return toggle
 }
 
-func toolbarButton(c *ui.Context, d design, label string, children func()) ui.Element {
-	button := ui.ButtonBase(c.Key(label)).Size(24, 24).Radius(6).Label(label).TextColor(d.muted)
-	if button.Hovered() {
-		button = button.Background(d.surfaceHover).TextColor(d.text)
-	}
-	return button.Children(children)
-}
-
-func pinButton(c *ui.Context, d design, pinned bool, toggle func()) {
-	label, color, angle := "固定窗口", d.toolbarIcon, float32(0)
-	if pinned {
-		label, color, angle = "取消固定窗口", d.pinActive, -45
-	}
-	pin := toolbarButton(c, d, "固定窗口", func() {
-		ui.Icon(c, iconPin).Size(12, 19.5).TextColor(color).Rotate(angle)
-	}).Label(label).Checked(pinned).Translate(-2, -3.5)
-	if pin.Clicked() {
-		toggle()
-	}
-}
-
-func copyButton(c *ui.Context, d design, key, label, text string, size float32) ui.Element {
-	button := ui.ButtonBase(c.Key(key)).Size(size, size).Radius(5).Label(label)
-	if button.Hovered() {
-		button = button.Background(d.surfaceHover)
-	}
-	if button.Clicked() {
-		c.Services().WriteClipboard(text)
-	}
+func pinButton(d design, pinned bool, toggle func()) {
+	on := ui.NewSignal(pinned)
+	button := ui.ButtonBase().Key("window-pin").Label(func() string {
+		if on.Get() {
+			return "取消固定窗口"
+		}
+		return "固定窗口"
+	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer),
+		s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+		s.When(on, s.Background(d.accentQuiet), s.TextColor(d.accent)),
+		buttonPressMotion)
 	button.Children(func() {
-		ui.Icon(c, iconCopy).Size(14, 14).TextColor(d.secondary)
+		ui.Icon(iconPin).Style(s.Width(14), s.Height(14), s.TextColor(d.toolbarIcon),
+			s.When(on, s.TextColor(d.accent), s.Rotate(-45)),
+			ui.Animate(&ui.Transition{Animation: pinSpringAnim, Pose: true}))
+	})
+	button.OnClick(func() {
+		toggle()
+		on.Set(!on.Peek())
+	})
+}
+
+func (m *Model) copyButton(d design, key, label string, text func() string, size float32) ui.Element {
+	c := ui.Current()
+	copied := ui.NewSignal(m.isRecentlyCopied(key, c.Now()))
+	var cancel func()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	button := ui.ButtonBase().Key(key).Label(label).Style(s.Width(size), s.Height(size), s.Radius(6),
+		s.Cursor(s.CursorPointer), s.TextColor(d.muted), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+		s.When(copied, s.Background(d.successQuiet), s.TextColor(d.success)), buttonPressMotion)
+	reset := func(after time.Duration) {
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(after, func() { copied.Set(false) })
+	}
+	if copied.Peek() {
+		reset(copyFeedbackDuration - c.Now().Sub(m.copiedAt[key]))
+	}
+	button.OnClick(func() {
+		c.Clipboard().SetText(text())
+		m.markCopied(key, c.Now())
+		copied.Set(true)
+		reset(copyFeedbackDuration)
+	})
+	button.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if copied.Get() {
+				return iconCheck
+			}
+			return iconCopy
+		}).Style(s.Width(13.5), s.Height(13.5), s.TextColor(d.muted), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
 	})
 	return button
+}
+
+func statusPill(key, message string, dotColor, bgColor, textColor s.Color) {
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Padding(5, 9), s.Gap(7), s.Align(s.Center),
+		s.Radius(7), s.Background(bgColor),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+		s.Enter(s.Y(3), s.Opacity(0)), s.Exit(s.Y(-2), s.Opacity(0))).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(dotColor))
+		ui.Text(message).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(2), s.FontSize(11), s.TextColor(textColor)).Role(ui.RoleStatus)
+	})
 }

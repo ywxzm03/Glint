@@ -9,7 +9,3 @@ var shortcutPlatformLayout = shortcutLayout{
 	secondary:     ui.Super,
 	secondaryName: "Super",
 }
-
-func displayPlatformShortcut(chord string) string {
-	return chord
-}

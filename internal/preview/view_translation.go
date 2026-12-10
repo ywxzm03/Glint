@@ -1,187 +1,249 @@
 package preview
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	"glint/internal/domain"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-const providerNameWeight = 450
+const providerNameWeight = 520
 
 var (
 	translationSpring = ui.Animation{
 		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
 	}
-	servicePreviewTransition = ui.ElementTransition{
-		Animation: &translationSpring,
-		Height:    true,
-		Position:  true,
-		Enter:     &ui.Motion{Y: 7, Opacity: 0, Scale: 0.985},
-		Exit:      &ui.Motion{Y: 4, Opacity: 0, Scale: 0.99},
-	}
+	servicePreviewTransition = s.Of(ui.Animate(&ui.Transition{Animation: translationSpring, Height: true, Position: true, Pose: true, Opacity: true}), s.Enter(s.Y(7), s.Scale(0.985), s.Opacity(0)), s.Exit(s.Y(4), s.Scale(0.99), s.Opacity(0)))
 )
 
-func (m *Model) TranslationView(c *ui.Context) {
-	now := c.Now()
-	composerScrolling := m.composerScrollActivity.VisibleAt(now)
-	resultsScrolling := m.resultsScrollActivity.VisibleAt(now)
-	if composerScrolling || resultsScrolling {
-		c.AnimationFrame()
-	}
-	theme, d := m.theme()
-	theme.ScrollbarStyle = translationScrollbarStyle(d, composerScrolling)
-	c.SetTheme(theme)
-	c.Root().Background(d.background)
+type translationContent uint8
 
-	ui.Column(c).Fill().Padding(translationTopPadding, 12, translationBottomPadding, 12).Children(func() {
-		m.translationHeader(c, d)
-		m.translationComposer(c, d)
-		m.languageBar(c, d)
-		switch {
-		case m.ShowDemo || (m.Task != nil && (len(m.Task.Results) > 0 || m.Task.Error != nil)):
-			m.translationResults(c, d)
-		case len(m.enabledTranslationServices()) > 0:
-			m.translationServicePreviews(c, d)
-		default:
-			m.emptyTranslation(c, d)
-		}
+const (
+	translationEmpty translationContent = iota
+	translationProviders
+	translationOutput
+)
+
+func (m *Model) TranslationView() {
+	m.draftView = ui.NewSignal(m.Draft)
+	m.themedView(func(d design) {
+		c := ui.Current()
+		now := ui.NewSignal(c.Now())
+		frames := ui.OnFrame(func(frame ui.Frame) bool {
+			now.Set(frame.Now)
+			return m.translationAnimating(frame.Now)
+		})
+		ui.Watch(m.resultsView.Get, func(uint64, uint64) {
+			now.Set(c.Now())
+			frames.Start()
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(translationTopPadding, 12, translationBottomPadding, 12)).Children(func() {
+			m.translationHeader(d)
+			m.translationComposer(d)
+			m.languageBar(d)
+			ui.DynamicOn(m.translationContent, func(content translationContent) {
+				switch content {
+				case translationOutput:
+					m.translationResults(d, now)
+				case translationProviders:
+					m.translationServicePreviews(d)
+				default:
+					m.emptyTranslation(d)
+				}
+			})
+		})
+		panelWindowOutline(d)
 	})
 }
 
-func (m *Model) translationHeader(c *ui.Context, d design) {
-	ui.Row(c).FillWidth().Height(translationHeaderHeight).Gap(8).AlignItems(ui.Center).
-		DragWindow().Children(func() {
-		pinButton(c, d, m.Pinned, func() {
+func (m *Model) translationContent() translationContent {
+	m.resultsView.Get()
+	m.configView.Get()
+	if m.ShowDemo || (m.Task != nil && (len(m.Task.Results) > 0 || m.Task.Error != nil)) {
+		return translationOutput
+	}
+	if len(m.enabledTranslationServices()) > 0 {
+		return translationProviders
+	}
+	return translationEmpty
+}
+
+func (m *Model) translationAnimating(now time.Time) bool {
+	if m.StreamingActive(now) {
+		return true
+	}
+	if m.Task != nil {
+		for _, result := range m.Task.Results {
+			if serviceActivityVisible(result.State) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *Model) translationHeader(d design) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
+		pinButton(d, m.Pinned, func() {
 			m.Pinned = !m.Pinned
 			if m.OnPinChange != nil {
 				m.OnPinChange(m.Pinned)
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }
 
-func (m *Model) translationComposer(c *ui.Context, d design) {
-	composer := ui.Column(c).Key("translation-input-shell").Label("translation-input-shell").
-		FillWidth().Shrink(0).MarginY(composerMarginY).Padding(9).
-		Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
-		input := ui.TextAreaBase(c.Key("draft"), &m.Draft).FillWidth().Lines(4, 9).
-			AutoFocus().FontSize(13).FixedLineHeight(19).
-			TextColor(d.text).Label("原文").
-			HandleInput(func(event ui.InputEvent) bool {
-				if event.Kind == ui.InputScroll {
-					m.composerScrollActivity.Touch(event.Time)
-				}
-				return false
-			}).
-			OnPaste(func(text string) bool {
-				if strings.TrimSpace(text) == "" {
-					return false
-				}
-				m.pendingPaste = text
-				return true
-			})
+func (m *Model) translationComposer(d design) {
+	focus := ui.NewSignal(false)
+	composer := ui.Column().Key("translation-input-shell").Label("translation-input-shell").
+		Style(s.Width(s.Fill), s.NoShrink(true), s.MarginY(composerMarginY), s.Padding(10, 12),
+			s.Background(d.surface), s.Radius(10), s.BorderWidth(1), s.BorderColor(d.border),
+			s.Hover(s.BorderColor(d.borderStrong)), s.When(focus, s.BorderColor(d.borderStrong.Mix(d.accent, 0.32))), buttonMotion)
+	applyCardElevation(composer, d).Children(func() {
+		input := ui.TextAreaBase(m.draftView).Lines(4, 8)
+		input.Element.Key("draft").AutoFocus().Label("原文").
+			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.TextColor(d.text)).
+			OnFocus(func(on bool) { focus.Set(on) })
+		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
+		lines := input.TrackLines()
+		ui.Watch(func() float32 { return lines.Get().ScrollY }, func(offset, previous float32) {
+			if offset != previous {
+				showScroll()
+			}
+		})
+		input.OnChange(func() { m.Draft = m.draftView.Peek() })
 		input.OnTextKey(func(key ui.TextKey) bool {
 			if key.Key != ui.KeyEnter || key.Mods != 0 {
 				return false
 			}
-			text := key.Text()
-			if text == "" {
-				return true
-			}
-			if m.OnSubmit != nil {
-				m.OnSubmit(text)
-			} else {
-				m.ShowDemo = true
-			}
+			m.submitDraft(key.Text())
 			return true
 		})
-		if m.pendingPaste != "" {
-			text := m.pendingPaste
-			m.pendingPaste = ""
+		input.OnPaste(func(text string) bool {
+			if strings.TrimSpace(text) == "" {
+				return false
+			}
 			start, end := input.TextSelection()
 			input.ReplaceText(start, end, text)
-			if m.OnSubmit != nil {
-				m.OnSubmit(m.Draft)
-			} else {
-				m.ShowDemo = true
-			}
-		}
+			m.Draft = m.draftView.Peek()
+			m.submitDraft(m.Draft)
+			return true
+		})
 	})
-	m.observeComposerHeight(composer.Bounds().H, c)
+	size := composer.Size()
+	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+		m.observeComposerHeight(height)
+	})
 }
 
-func (m *Model) translationResults(c *ui.Context, d design) {
-	m.translationResultsScroll(c, d, func() {
+func (m *Model) submitDraft(text string) {
+	if text == "" {
+		return
+	}
+	if m.OnSubmit != nil {
+		m.OnSubmit(text)
+		return
+	}
+	m.ShowDemo = true
+	m.resultsView.Update(nextRevision)
+}
+
+type translationResultKey struct {
+	query string
+	id    string
+}
+
+func (m *Model) translationResults(d design, now *ui.Signal[time.Time]) {
+	m.translationResultsScroll(d, func() {
+		keys := func() []translationResultKey {
+			m.resultsView.Get()
+			if m.Task == nil {
+				return []translationResultKey{{id: "demo-zhipu"}, {id: "demo-deepl"}}
+			}
+			query := m.Task.Ref.QueryID
+			if len(m.Task.Results) == 0 && m.Task.Error != nil {
+				return []translationResultKey{{query: query, id: "task-error"}}
+			}
+			keys := make([]translationResultKey, len(m.Task.Results))
+			for i, result := range m.Task.Results {
+				keys[i] = translationResultKey{query: query, id: result.ServiceID}
+			}
+			return keys
+		}
+		ui.For(keys, func(key translationResultKey) translationResultKey { return key }, func(key translationResultKey) {
+			m.resultCard(d, key.id, now, func() domain.ServiceResult {
+				m.resultsView.Get()
+				return m.translationResult(key.id)
+			})
+		})
+	})
+}
+
+func (m *Model) translationResult(id string) domain.ServiceResult {
+	switch id {
+	case "demo-zhipu":
+		return domain.ServiceResult{ServiceID: id, ServiceName: "智谱翻译", State: "succeeded",
+			Preferred: true, Output: &domain.Translation{Text: "设计并不是装饰，而是让复杂的事情显得自然。"}}
+	case "demo-deepl":
+		return domain.ServiceResult{ServiceID: id, ServiceName: "DeepL", State: "succeeded",
+			Output: &domain.Translation{Text: "Design is not decoration. It makes complex things feel natural."}}
+	case "task-error":
 		if m.Task != nil {
-			if m.Task.Error != nil && len(m.Task.Results) == 0 {
-				m.resultCard(c, d, "task-error", "Glint", m.Task.Error.Message, nil, false, false, false)
-				return
-			}
-			for _, result := range m.Task.Results {
-				text, reveal, streaming := m.resultPresentation(result, c.Now(), d)
-				active := serviceActivityVisible(result.State)
-				copyable := result.State == "succeeded" && result.Output != nil && text != ""
-				if streaming || active {
-					c.AnimationFrame()
-				}
-				m.resultCard(c, d, result.ServiceID, result.ServiceName, text, reveal, result.Preferred, active, copyable)
-			}
-			return
+			return domain.ServiceResult{ServiceID: id, ServiceName: "Glint", State: "failed", Error: m.Task.Error}
 		}
-		m.resultCard(c, d, "demo-zhipu", "智谱翻译", "设计并不是装饰，而是让复杂的事情显得自然。", nil, true, false, false)
-		m.resultCard(c, d, "demo-deepl", "DeepL", "Design is not decoration. It makes complex things feel natural.", nil, false, false, false)
-	})
+	default:
+		if m.Task != nil {
+			index := slices.IndexFunc(m.Task.Results, func(result domain.ServiceResult) bool { return result.ServiceID == id })
+			if index >= 0 {
+				return m.Task.Results[index]
+			}
+		}
+	}
+	return domain.ServiceResult{ServiceID: id}
 }
 
-func (m *Model) translationResultsScroll(c *ui.Context, d design, children func()) {
-	scrolling := m.resultsScrollActivity.VisibleAt(c.Now())
-	scroll := ui.Scroll(c).Key("translation-results-scroll").Label("翻译结果").
-		Fill().TrackScroll(&m.resultsScroll).
-		Scrollbars(scrolling).
-		ScrollbarStyle(translationScrollbarStyle(d, scrolling))
-	scroll.HandleInput(func(event ui.InputEvent) bool {
-		if event.Kind == ui.InputScroll {
-			m.resultsScrollActivity.Touch(event.Time)
-		}
+func (m *Model) translationResultsScroll(d design, children func()) {
+	scroll := ui.ScrollView().Key("translation-results-scroll").Label("翻译结果").
+		Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(m.resultsScroll)
+	showScroll := showScrollIndicator(scroll, d, &m.resultsScrollActivity)
+	scroll.OnScroll(func(ui.ScrollEvent) bool {
+		showScroll()
 		return false
 	})
 	scroll.Children(func() {
-		stack := ui.Column(c).FillWidth().Gap(resultListGap).PaddingY(resultListPaddingY).Children(children)
-		if m.Task != nil && len(m.Task.Results) > 0 {
-			for _, result := range m.Task.Results {
-				if m.resultLayouts[result.ServiceID].opening {
-					_, windowHeight := c.Size()
-					overflow := max(0, m.translationNaturalHeight(c.Now())-TranslationMaxHeight)
-					stack.MaxHeight(max(0, windowHeight+float32(overflow-m.translationChromeHeight())))
-					break
-				}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(resultListGap), s.Padding(resultListPaddingY, 0)).Children(children)
+	})
+}
+
+func (m *Model) translationServicePreviews(d design) {
+	m.translationResultsScroll(d, func() {
+		ui.Dynamic(func() {
+			m.configView.Get()
+			for _, service := range m.enabledTranslationServices() {
+				m.servicePreviewCard(d, service)
 			}
-		}
+		})
 	})
 }
 
-func (m *Model) translationServicePreviews(c *ui.Context, d design) {
-	m.translationResultsScroll(c, d, func() {
-		for _, service := range m.enabledTranslationServices() {
-			m.servicePreviewCard(c, d, service)
-		}
-	})
-}
+func (m *Model) servicePreviewCard(d design, service domain.ServiceInstance) {
 
-func (m *Model) servicePreviewCard(c *ui.Context, d design, service domain.ServiceInstance) {
-	ui.Row(c).Key("translation-service-preview-"+service.ID).
+	row := ui.Row().Key("translation-service-preview-"+service.ID).
 		Label("translation-service-preview-"+service.ID).
-		FillWidth().Height(servicePreviewHeight).Shrink(0).PaddingX(10).Gap(8).
-		AlignItems(ui.Center).Radius(9).Background(d.surface).Border(1, d.divider).
-		Transition(servicePreviewTransition).Children(func() {
-		providerMark(c, service.Name, 22)
-		ui.Text(c, service.Name).FontSize(13).FontWeight(providerNameWeight).TextColor(d.text)
-		ui.Spacer(c)
-		ui.Icon(c, resultChevron).Size(servicePreviewChevronSize, servicePreviewChevronSize).TextColor(d.secondary)
+		Style(s.Width(s.Fill), s.Height(servicePreviewHeight), s.NoShrink(true), s.Padding(0, 12, 0, 12), s.Gap(9), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border)).
+		Style(servicePreviewTransition)
+	applyCardElevation(row, d).Children(func() {
+		providerMark(d, service.Name, 22)
+
+		ui.Text(service.Name).Style(s.FontSize(12.5), s.FontWeight(s.Weight(providerNameWeight)), s.TextColor(d.text))
+		ui.Spacer()
+
+		ui.Icon(resultChevron).Style(s.Width(servicePreviewChevronSize), s.Height(servicePreviewChevronSize), s.TextColor(d.muted))
 	})
 }
 
@@ -194,104 +256,101 @@ func (m *Model) resultPresentation(
 	if stream == nil {
 		return resultStreamTarget(result), nil, false
 	}
+	ink := d.text
+	if result.Error != nil {
+		ink = d.errorText
+	}
 	reveal := stream.Reveal(now)
 	spans := make([]ui.Span, len(reveal))
 	for index, part := range reveal {
 		alpha := max(float32(0.004), part.Alpha)
-		spans[index] = ui.Span{Text: part.Text, Color: d.text.Alpha(alpha)}
+		spans[index] = ui.Span{Text: part.Text, Style: s.TextColor(ink.Alpha(alpha))}
 	}
 	return stream.VisibleText(now), spans, !stream.Settled(now)
 }
 
-func (m *Model) resultCard(
-	c *ui.Context,
-	d design,
-	id string,
-	provider string,
-	text string,
-	reveal []ui.Span,
-	preferred bool,
-	active bool,
-	copyable bool,
-) {
+func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], result func() domain.ServiceResult) {
 	layout := m.resultLayouts[id]
-	open := !layout.collapsed
-	card := ui.Column(c).Key("translation-result-"+id).Label("translation-result-"+id).
-		FillWidth().Shrink(0).Padding(resultCardPaddingY, 10).Gap(resultBodyGap).Radius(9).Clip().
-		Background(d.surface)
-	if preferred {
-		card = card.Border(resultCardBorder, d.accent.Alpha(0.48))
-	} else {
-		card = card.Border(resultCardBorder, d.divider)
+	open := ui.NewSignal(!layout.collapsed)
+	text := func() string { return resultTextAt(result(), m.streams, now.Get()) }
+	spans := func() []ui.Span {
+		value, reveal, _ := m.resultPresentation(result(), now.Get(), d)
+		if len(reveal) > 0 {
+			return reveal
+		}
+		return []ui.Span{{Text: value}}
 	}
-	card.Children(func() {
-		parts := ui.CollapsibleBase(c.Key("translation-result-toggle-"+id), &open)
-		header := parts.Trigger.Label("translation-result-toggle-" + id).
-			FillWidth().Height(resultHeaderHeight).PaddingX(0).Gap(8).
-			AlignItems(ui.Center).Radius(6)
-		if header.Changed() {
-			layout.collapsed = !open
-			layout.opening = open && text != ""
-		}
-		header.Children(func() {
-			providerMark(c, provider, 22)
-			ui.Text(c, provider).FontSize(13).FontWeight(providerNameWeight).TextColor(d.text)
-			if active {
-				activityDots(c, d, id)
-			}
-			ui.Spacer(c)
-			ui.Icon(c, resultChevron).Size(resultChevronSize, resultChevronSize).TextColor(d.secondary).
-				Rotate(90 * parts.Progress())
+	copyable := func() bool {
+		value := result()
+		return value.State == "succeeded" && value.Output != nil && text() != ""
+	}
+	card := ui.Column().Key("translation-result-"+id).Label("translation-result-"+id).
+		Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(resultCardPaddingY, 12), s.Gap(resultBodyGap), s.Radius(10),
+			s.Overflow(s.Clip), s.Background(d.surface), s.BorderWidth(resultCardBorder), s.BorderColor(func() s.Color {
+				value := result()
+				if value.Error != nil {
+					return d.errorText.Alpha(0.35)
+				}
+				if value.Preferred {
+					return d.borderStrong
+				}
+				return d.border
+			}))
+	applyCardElevation(card, d).Children(func() {
+		parts := ui.CollapsibleBase(open)
+		header := parts.Trigger.Key("translation-result-toggle-"+id).Label("translation-result-toggle-"+id).
+			Style(s.Width(s.Fill), s.Height(resultHeaderHeight), s.Gap(8), s.Align(s.Center), s.Radius(6),
+				s.Cursor(s.CursorPointer), s.TextColor(d.muted), s.Hover(s.TextColor(d.text)), buttonMotion)
+		header.OnChange(func() {
+			layout.collapsed = !open.Peek()
+			m.setResultLayout(id, layout)
 		})
-		if text == "" {
-			layout.expandedHeight = resultHeaderOnlyHeight
-			layout.opening = false
-			return
-		}
-		panel := parts.Panel(func() {
-			if len(reveal) > 0 {
-				ui.RichText(c, reveal...).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
-			} else {
-				ui.Text(c, text).FillWidth().FontSize(12).FixedLineHeight(18).TextColor(d.text)
-			}
-			if !copyable {
-				return
-			}
-			ui.Row(c).FillWidth().Height(resultCopyFooterHeight).AlignItems(ui.Center).Children(func() {
-				copyButton(c, d, "copy-"+id, "复制 "+provider+" 译文", text, resultCopyFooterHeight)
-				ui.Spacer(c)
+		header.Children(func() {
+			ui.DynamicOn(func() string { return result().ServiceName }, func(provider string) { providerMark(d, provider, 22) })
+			ui.Text(func() string { return result().ServiceName }).Style(s.FontSize(12.5), s.FontWeight(s.Weight(providerNameWeight)), s.TextColor(d.text))
+			ui.Show(func() bool { return serviceActivityVisible(result().State) }, func() { activityDots(d, id, now) })
+			ui.Spacer()
+			ui.Icon(resultChevron).Style(s.Width(resultChevronSize), s.Height(resultChevronSize),
+				s.When(open, s.Rotate(90)), ui.Animate(&ui.Transition{Animation: translationSpring, Pose: true}))
+		})
+		ui.Show(func() bool { return text() != "" }, func() {
+			parts.Panel(func(panel ui.Element) {
+				panel.Style(s.Width(s.Fill), s.Gap(resultBodyGap),
+					ui.Animate(&ui.Transition{Animation: translationSpring, Opacity: true, ExitDuration: -1}),
+					s.Enter(s.Opacity(0)))
+				ui.Spans(spans).Style(s.Width(s.Fill), s.FontSize(12.5), s.FixedLineHeight(19), s.TextColor(func() s.Color {
+					if result().Error != nil {
+						return d.errorText
+					}
+					return d.text
+				}))
+				ui.Show(copyable, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Height(resultCopyFooterHeight), s.Align(s.Center)).Children(func() {
+						provider := ui.Untrack(func() string { return result().ServiceName })
+						m.copyButton(d, "copy-"+id, "复制 "+provider+" 译文", func() string { return ui.Untrack(text) }, 22).
+							Style(s.MarginLeft(-4))
+						ui.Spacer()
+					})
+				})
+				size := panel.Size()
+				ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+					if height > 0 {
+						layout.expandedHeight = resultHeaderOnlyHeight + resultBodyGap + height
+						m.setResultLayout(id, layout)
+					}
+				})
 			})
 		})
-		if panel.Valid() {
-			if height := panel.LayoutBounds().H; height > 0 {
-				layout.expandedHeight = resultHeaderOnlyHeight + resultBodyGap + height
-			} else {
-				c.AnimationFrame()
-			}
-		}
-		if layout.opening && parts.Progress() == 1 {
-			_, windowHeight := c.Size()
-			layout.opening = windowHeight < float32(m.TranslationWindowHeight(c.Now()))
-		}
 	})
-	if layout.opening {
-		card.Shrink(1).MinHeight(resultHeaderOnlyHeight)
-	}
-	m.setResultLayout(id, layout)
 }
 
-func activityDots(c *ui.Context, d design, id string) {
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Height(12).Children(func() {
+func activityDots(d design, id string, now *ui.Signal[time.Time]) {
+	ui.Row().Style(s.Gap(2.5), s.Align(s.Center), s.Height(12)).Children(func() {
 		for index := 0; index < activityDotCount; index++ {
 			label := "translation-activity-" + id + "-dot-" + string(rune('0'+index))
-			alpha, scale := activityDotMotion(c.Now(), index)
-			ui.Box(c).
-				Key(label).
-				Label(label).
-				Size(activityDotSize, activityDotSize).
-				Radius(activityDotSize/2).
-				Background(d.activity.Alpha(alpha)).
-				Scale(scale, scale)
+			ui.Box().Key(label).Label(label).Style(s.Width(activityDotSize), s.Height(activityDotSize), s.Radius(activityDotSize/2),
+				s.Background(func() s.Color { alpha, _ := activityDotMotion(now.Get(), index); return d.activity.Alpha(alpha) }),
+				s.Scale(func() float32 { _, scale := activityDotMotion(now.Get(), index); return scale }))
 		}
 	})
 }
@@ -300,12 +359,18 @@ func serviceActivityVisible(state string) bool {
 	return state == "queued" || state == "running" || state == "streaming"
 }
 
-func (m *Model) emptyTranslation(c *ui.Context, d design) {
-	ui.Column(c).Fill().Center().Gap(8).Children(func() {
-		ui.Box(c).Size(34, 34).Radius(9).Background(d.surface).Center().Children(func() {
-			ui.Icon(c, iconSwap).Size(16, 16).TextColor(d.muted)
+func (m *Model) emptyTranslation(d design) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+
+		badge := ui.Box().Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center))
+		applyCardElevation(badge, d).Children(func() {
+
+			ui.Icon(iconSwap).Style(s.Width(15), s.Height(15), s.TextColor(d.muted))
 		})
-		ui.Text(c, "输入文字后按 Enter").FontSize(11).TextColor(d.secondary)
-		ui.Text(c, "也可以使用 ⌥ D 翻译当前选区").FontSize(9).TextColor(d.muted)
+
+		ui.Text("输入文字后按 Enter").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(d.secondary))
+		hint := "也可以使用 " + shortcutDisplay(m.Config.Hotkeys.Selection) + " 翻译当前选区"
+
+		ui.Text(hint).Style(s.FontSize(10), s.TextColor(d.muted))
 	})
 }

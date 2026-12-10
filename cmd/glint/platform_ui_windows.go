@@ -6,8 +6,13 @@ import "github.com/egoist/mygo"
 
 func configureApplicationChrome() {}
 
-func applySettingsWindowChrome(*mygo.WindowOptions) {}
+func usesApplicationMenu() bool { return false }
+
+func applySettingsWindowChrome(options *mygo.WindowOptions) {
+	options.TitleBarStyle = mygo.TitleBarHidden
+}
 
 func presentSelectionOverlay(window *mygo.Window) {
-	window.ShowInactive()
+	window.Show()
+	window.Focus()
 }

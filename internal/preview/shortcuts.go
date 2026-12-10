@@ -1,6 +1,8 @@
 package preview
 
 import (
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ const (
 )
 
 func (m *Model) beginShortcutCapture(target shortcutTarget) {
+	defer m.shortcutView.Update(nextRevision)
 	if m.shortcutCapture != shortcutNone {
 		m.endShortcutCapture()
 	}
@@ -34,11 +37,12 @@ func (m *Model) beginShortcutCapture(target shortcutTarget) {
 	}
 }
 
-func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
+func (m *Model) CaptureShortcut(event ui.KeyEvent, now time.Time) bool {
+	defer m.shortcutView.Update(nextRevision)
 	if m.shortcutCapture == shortcutNone {
 		return false
 	}
-	if event.Kind != ui.InputKeyDown || event.Repeat {
+	if event.Repeat {
 		return true
 	}
 	if event.Key == ui.KeyEscape && event.Mods == 0 {
@@ -51,7 +55,7 @@ func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
 	}
 	m.shortcutCandidate = chord
 	m.shortcutError = ""
-	m.shortcutReadyAt = event.Time.Add(shortcutCaptureDelay)
+	m.shortcutReadyAt = now.Add(shortcutCaptureDelay)
 	if m.SettingsCommands.CommitShortcut != nil {
 		m.SettingsCommands.CommitShortcut(m.shortcutReadyAt)
 	}
@@ -59,6 +63,7 @@ func (m *Model) CaptureShortcut(event ui.InputEvent) bool {
 }
 
 func (m *Model) finishShortcutCaptureIfReady(now time.Time) {
+	defer m.shortcutView.Update(nextRevision)
 	if m.shortcutCapture == shortcutNone || m.shortcutCandidate == "" || now.Before(m.shortcutReadyAt) {
 		return
 	}
@@ -108,6 +113,7 @@ func (m *Model) CancelShortcutCapture() {
 }
 
 func (m *Model) endShortcutCapture() {
+	defer m.shortcutView.Update(nextRevision)
 	m.shortcutCapture = shortcutNone
 	m.shortcutCandidate = ""
 	m.shortcutReadyAt = time.Time{}
@@ -142,13 +148,10 @@ type shortcutLayout struct {
 	secondaryName string
 }
 
-func shortcutAccelerator(event ui.InputEvent, layout shortcutLayout) (string, bool) {
-	if event.Kind != ui.InputKeyDown {
-		return "", false
-	}
+func shortcutAccelerator(event ui.KeyEvent, layout shortcutLayout) (string, bool) {
 	key := event.Key
 	if key == ui.KeyUnknown {
-		key = event.PhysicalKey
+		key = event.Physical
 	}
 	name := shortcutKeyName(key)
 	if name == "" {
@@ -178,7 +181,7 @@ func shortcutKeyName(key ui.Key) string {
 	case key >= ui.Key0 && key <= ui.Key9:
 		return string(rune('0' + key - ui.Key0))
 	case key >= ui.KeyF1 && key <= ui.KeyF12:
-		return "F" + string(rune('1'+key-ui.KeyF1))
+		return "F" + strconv.Itoa(1+int(key-ui.KeyF1))
 	}
 	switch key {
 	case ui.KeyEnter:
@@ -238,5 +241,25 @@ func shortcutDisplay(chord string) string {
 	if chord == "" {
 		return "未设置"
 	}
-	return displayPlatformShortcut(chord)
+	return formatShortcutForOS(chord, runtime.GOOS)
+}
+
+func formatShortcutForOS(chord, goos string) string {
+	switch goos {
+	case "darwin":
+		return strings.NewReplacer(
+			"CmdOrCtrl+", "⌘",
+			"Ctrl+", "⌃",
+			"Alt+", "⌥",
+			"Shift+", "⇧",
+			"Super+", "✦",
+		).Replace(chord)
+	case "windows":
+		return strings.NewReplacer(
+			"CmdOrCtrl+", "Ctrl+",
+			"Super+", "Win+",
+		).Replace(chord)
+	default:
+		return strings.ReplaceAll(chord, "CmdOrCtrl+", "Ctrl+")
+	}
 }

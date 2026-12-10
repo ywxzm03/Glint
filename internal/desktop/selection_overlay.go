@@ -3,12 +3,14 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 
 	"glint/internal/domain"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,6 +40,7 @@ type selectionResult struct {
 type SelectionOverlay struct {
 	window  *mygo.Window
 	present func(*mygo.Window)
+	repaint *ui.Signal[uint64]
 
 	mu      sync.Mutex
 	nextID  uint64
@@ -46,7 +49,7 @@ type SelectionOverlay struct {
 }
 
 func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
-	return &SelectionOverlay{present: present}
+	return &SelectionOverlay{present: present, repaint: ui.NewSignal(uint64(0))}
 }
 
 // Create initializes the reusable native selection panel.
@@ -99,7 +102,7 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	o.mu.Unlock()
 
 	o.window.SetContentBounds(display.Bounds)
-	o.window.Update(func() {})
+	o.window.Update(func() { o.repaint.Update(func(revision uint64) uint64 { return revision + 1 }) })
 	o.present(o.window)
 	content := o.window.ContentBounds()
 
@@ -124,43 +127,43 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	}
 }
 
-func (o *SelectionOverlay) view(c *ui.Context) {
+func (o *SelectionOverlay) view() {
+	c := ui.Current()
 	c.SetTheme(ui.DarkTheme())
-	c.Root().Background(ui.Transparent)
+	c.Root().Style(s.Background(s.Transparent))
 
-	o.mu.Lock()
-	state := o.state
-	o.mu.Unlock()
-
-	if c.Shortcut(0, ui.KeyEscape) {
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		o.finish(selectionResult{err: ErrSelectionCancelled})
-		return
-	}
-
-	box := ui.Box(c).Fill().Cursor(ui.CursorCrosshair).
-		HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputPointerDown:
-				o.pointerDown(ev.X, ev.Y)
-				return true
-			case ui.InputPointerMove:
-				o.pointerMove(ev.X, ev.Y)
-				return true
-			case ui.InputPointerUp:
-				if ev.Canceled {
-					o.finish(selectionResult{err: ErrSelectionCancelled})
-				} else {
-					o.pointerUp(ev.X, ev.Y)
-				}
-				return true
-			default:
-				return false
-			}
-		})
-
+	})
+	box := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair))
+	box.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button == 1 && ev.Kind == ui.PointerPress {
+			o.finish(selectionResult{err: ErrSelectionCancelled})
+			return
+		}
+		if ev.Button != 0 {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			o.pointerDown(ev.X, ev.Y)
+		case ui.PointerMove:
+			o.pointerMove(ev.X, ev.Y)
+		case ui.PointerRelease:
+			o.pointerUp(ev.X, ev.Y)
+		case ui.PointerCancel:
+			o.finish(selectionResult{err: ErrSelectionCancelled})
+		}
+		box.Repaint()
+	})
+	ui.Watch(o.repaint.Get, func(uint64, uint64) { box.Repaint() })
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		o.mu.Lock()
+		state := o.state
+		o.mu.Unlock()
 		if !state.dragging {
-			p.Fill(r, ui.RGBA(0, 0, 0, 0.18), 0)
+			p.Fill(r, s.RGBA(0, 0, 0, 0.16), 0)
+			drawSelectionHint(p, r)
 			return
 		}
 		region := normalizeDrag(state.start, state.end, mygo.Rectangle{
@@ -173,12 +176,90 @@ func (o *SelectionOverlay) view(c *ui.Context) {
 		y := float32(region.Y)
 		w := float32(region.Width)
 		h := float32(region.Height)
-		mask := ui.RGBA(0, 0, 0, 0.42)
+		mask := s.RGBA(0, 0, 0, 0.44)
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: y}, mask, 0)
 		p.Fill(ui.Rect{X: r.X, Y: y, W: x, H: h}, mask, 0)
 		p.Fill(ui.Rect{X: x + w, Y: y, W: r.W - x - w, H: h}, mask, 0)
 		p.Fill(ui.Rect{X: r.X, Y: y + h, W: r.W, H: r.H - y - h}, mask, 0)
-		p.Stroke(ui.Rect{X: x, Y: y, W: w, H: h}, ui.RGBA(255, 255, 255, 0.94), 1, 1)
+
+		sel := ui.Rect{X: x, Y: y, W: w, H: h}
+		// Dual-contrast frame stays crisp over both bright and dark content.
+		p.Border(ui.Rect{X: x - 1, Y: y - 1, W: w + 2, H: h + 2}, s.RGBA(0, 0, 0, 0.45), 1, 2)
+		p.Border(sel, s.RGBA(255, 255, 255, 0.94), 1, 1)
+		drawSelectionCorners(p, sel)
+		if region.Width > 1 && region.Height > 1 {
+			drawSelectionBadge(p, r, sel, fmt.Sprintf("%d × %d", region.Width, region.Height))
+		}
+	})
+}
+
+func drawSelectionHint(p *ui.Painter, r ui.Rect) {
+	const text = "拖拽框选区域 · Esc 取消"
+	layout := p.ShapeText(text, s.Of(s.FontSize(12), s.FontWeight(500)), 0)
+	tw, th := layout.Width, layout.Height
+	pw := tw + 24
+	ph := th + 12
+	pill := ui.Rect{
+		X: r.X + (r.W-pw)/2,
+		Y: r.Y + 32,
+		W: pw,
+		H: ph,
+	}
+	p.Shadow(pill, ph/2, 0, 6, 18, 0, s.RGBA(0, 0, 0, 0.35))
+	p.Fill(pill, s.RGBA(17, 18, 21, 0.86), ph/2)
+	p.Border(pill, s.RGBA(255, 255, 255, 0.14), 1, ph/2)
+	p.RichText(pill.X+12, pill.Y+(ph-th)/2, 0, ui.Span{
+		Text: text,
+		Style: s.Of(s.FontSize(12),
+			s.FontWeight(500),
+			s.TextColor(s.RGBA(243, 244, 246, 0.95))),
+	})
+}
+
+func drawSelectionCorners(p *ui.Painter, sel ui.Rect) {
+	if sel.W < 24 || sel.H < 24 {
+		return
+	}
+	const arm float32 = 9
+	const thickness float32 = 2
+	ink := s.RGBA(255, 255, 255, 0.98)
+	// Top-left
+	p.Fill(ui.Rect{X: sel.X, Y: sel.Y, W: arm, H: thickness}, ink, 1)
+	p.Fill(ui.Rect{X: sel.X, Y: sel.Y, W: thickness, H: arm}, ink, 1)
+	// Top-right
+	p.Fill(ui.Rect{X: sel.X + sel.W - arm, Y: sel.Y, W: arm, H: thickness}, ink, 1)
+	p.Fill(ui.Rect{X: sel.X + sel.W - thickness, Y: sel.Y, W: thickness, H: arm}, ink, 1)
+	// Bottom-left
+	p.Fill(ui.Rect{X: sel.X, Y: sel.Y + sel.H - thickness, W: arm, H: thickness}, ink, 1)
+	p.Fill(ui.Rect{X: sel.X, Y: sel.Y + sel.H - arm, W: thickness, H: arm}, ink, 1)
+	// Bottom-right
+	p.Fill(ui.Rect{X: sel.X + sel.W - arm, Y: sel.Y + sel.H - thickness, W: arm, H: thickness}, ink, 1)
+	p.Fill(ui.Rect{X: sel.X + sel.W - thickness, Y: sel.Y + sel.H - arm, W: thickness, H: arm}, ink, 1)
+}
+
+func drawSelectionBadge(p *ui.Painter, viewport, sel ui.Rect, label string) {
+	layout := p.ShapeText(label, s.Of(s.FontSize(11), s.FontWeight(600)), 0)
+	tw, th := layout.Width, layout.Height
+	pw := tw + 16
+	ph := th + 8
+	bx := sel.X
+	if bx+pw > viewport.X+viewport.W-8 {
+		bx = viewport.X + viewport.W - pw - 8
+	}
+	bx = max(viewport.X+8, bx)
+	by := sel.Y - ph - 8
+	if by < viewport.Y+8 {
+		by = sel.Y + 8
+	}
+	badge := ui.Rect{X: bx, Y: by, W: pw, H: ph}
+	p.Shadow(badge, 6, 0, 4, 12, 0, s.RGBA(0, 0, 0, 0.35))
+	p.Fill(badge, s.RGBA(17, 18, 21, 0.88), 6)
+	p.Border(badge, s.RGBA(255, 255, 255, 0.14), 1, 6)
+	p.RichText(badge.X+8, badge.Y+(ph-th)/2, 0, ui.Span{
+		Text: label,
+		Style: s.Of(s.FontSize(11),
+			s.FontWeight(600),
+			s.TextColor(s.RGBA(243, 244, 246, 0.96))),
 	})
 }
 

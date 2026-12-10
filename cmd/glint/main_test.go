@@ -24,7 +24,7 @@ func TestPackagedAppStartsAsAccessory(t *testing.T) {
 	var config struct {
 		MacOS struct {
 			MinimumSystemVersion string `json:"minimumSystemVersion"`
-			InfoPlist struct {
+			InfoPlist            struct {
 				LSUIElement bool `json:"LSUIElement"`
 			} `json:"infoPlist"`
 		} `json:"macos"`

@@ -3,74 +3,162 @@ package preview
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+const (
+	darkBackgroundHex  = "#111215"
+	lightBackgroundHex = "#F5F6F8"
+)
+
+// WindowBackgroundHex returns the native window backdrop color matching the active theme.
+func WindowBackgroundHex(dark bool) string {
+	if dark {
+		return darkBackgroundHex
+	}
+	return lightBackgroundHex
+}
+
+var (
+	colorHoverAnim = ui.Animation{
+		Duration: 140 * time.Millisecond,
+		Ease:     ui.EaseOut,
+		Oklab:    true,
+	}
+	pressScaleAnim = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.08},
+	}
+	pinSpringAnim = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.16},
+	}
+	swapSpringAnim = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12},
+	}
+	iconSwapTransition = ui.ContentTransition{
+		Animation: ui.Animation{
+			Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.12},
+		},
+	}
+)
+
 type design struct {
-	background   ui.Color
-	rail         ui.Color
-	surface      ui.Color
-	surfaceHover ui.Color
-	elevated     ui.Color
-	border       ui.Color
-	divider      ui.Color
-	text         ui.Color
-	secondary    ui.Color
-	muted        ui.Color
-	toolbarIcon  ui.Color
-	pinActive    ui.Color
-	accent       ui.Color
-	accentQuiet  ui.Color
-	activity     ui.Color
-	success      ui.Color
-	errorText    ui.Color
-	switchAccent ui.Color
+	dark          bool
+	background    s.Color
+	rail          s.Color
+	surface       s.Color
+	surfaceHover  s.Color
+	surfaceActive s.Color
+	elevated      s.Color
+	inputBg       s.Color
+	border        s.Color
+	borderStrong  s.Color
+	divider       s.Color
+	windowBorder  s.Color
+	highlight     s.Color
+	shadow        s.Color
+	text          s.Color
+	secondary     s.Color
+	muted         s.Color
+	toolbarIcon   s.Color
+	accent        s.Color
+	accentHover   s.Color
+	accentPressed s.Color
+	accentText    s.Color
+	accentSoft    s.Color
+	accentQuiet   s.Color
+	accentRing    s.Color
+	activity      s.Color
+	success       s.Color
+	successQuiet  s.Color
+	errorText     s.Color
+	errorQuiet    s.Color
 }
 
 func darkDesign() design {
+	accent := s.Hex("#1F6FEB")
 	return design{
-		background:   ui.Hex("#131416"),
-		rail:         ui.Hex("#0F1012"),
-		surface:      ui.Hex("#1B1D20"),
-		surfaceHover: ui.Hex("#24272B"),
-		elevated:     ui.Hex("#22252A"),
-		border:       ui.Hex("#2A2D32"),
-		divider:      ui.Hex("#24262A"),
-		text:         ui.Hex("#F2F3F5"),
-		secondary:    ui.Hex("#B7BBC2"),
-		muted:        ui.Hex("#777D87"),
-		toolbarIcon:  ui.Hex("#C0C2C5"),
-		pinActive:    ui.Hex("#0A84FF"),
-		accent:       ui.Hex("#9DB6D5"),
-		accentQuiet:  ui.RGBA(157, 182, 213, 0.12),
-		activity:     ui.Hex("#FCBE03"),
-		success:      ui.Hex("#86B49A"),
-		errorText:    ui.Hex("#E19696"),
-		switchAccent: ui.Hex("#2F8BFF"),
+		dark:          true,
+		background:    s.Hex(darkBackgroundHex),
+		rail:          s.Hex("#0C0D10"),
+		surface:       s.Hex("#181A1F"),
+		surfaceHover:  s.Hex("#20232B"),
+		surfaceActive: s.Hex("#262A34"),
+		elevated:      s.Hex("#232730"),
+		inputBg:       s.Hex("#121418"),
+		border:        s.Hex("#262932"),
+		borderStrong:  s.Hex("#353A47"),
+		divider:       s.Hex("#1F222A"),
+		windowBorder:  s.RGBA(255, 255, 255, 0.09),
+		highlight:     s.RGBA(255, 255, 255, 0.055),
+		shadow:        s.RGBA(0, 0, 0, 0.36),
+		text:          s.Hex("#F3F4F6"),
+		secondary:     s.Hex("#A8AEBA"),
+		muted:         s.Hex("#6E7482"),
+		toolbarIcon:   s.Hex("#B2B8C5"),
+		accent:        accent,
+		accentHover:   s.Hex("#347EF2"),
+		accentPressed: s.Hex("#195ED0"),
+		accentText:    s.Hex("#FFFFFF"),
+		accentSoft:    s.Hex("#589CFF"),
+		accentQuiet:   s.RGBA(31, 111, 235, 0.16),
+		accentRing:    s.RGBA(68, 147, 248, 0.55),
+		activity:      s.Hex("#E5A93C"),
+		success:       s.Hex("#34C77B"),
+		successQuiet:  s.RGBA(52, 199, 123, 0.14),
+		errorText:     s.Hex("#F06E6E"),
+		errorQuiet:    s.RGBA(240, 110, 110, 0.12),
 	}
 }
 
 func lightDesign() design {
+	accent := s.Hex("#1A66E0")
 	return design{
-		background:   ui.Hex("#F7F7F4"),
-		rail:         ui.Hex("#EFEFEB"),
-		surface:      ui.Hex("#FFFFFF"),
-		surfaceHover: ui.Hex("#ECEDE9"),
-		elevated:     ui.Hex("#FFFFFF"),
-		border:       ui.Hex("#DADCD8"),
-		divider:      ui.Hex("#E4E5E1"),
-		text:         ui.Hex("#1A1C1F"),
-		secondary:    ui.Hex("#4E535A"),
-		muted:        ui.Hex("#80858D"),
-		toolbarIcon:  ui.Hex("#555A60"),
-		pinActive:    ui.Hex("#0066D8"),
-		accent:       ui.Hex("#5F7C95"),
-		accentQuiet:  ui.RGBA(95, 124, 149, 0.12),
-		activity:     ui.Hex("#B87900"),
-		success:      ui.Hex("#4F8062"),
-		errorText:    ui.Hex("#A84444"),
-		switchAccent: ui.Hex("#0878F9"),
+		dark:          false,
+		background:    s.Hex(lightBackgroundHex),
+		rail:          s.Hex("#ECEEF2"),
+		surface:       s.Hex("#FFFFFF"),
+		surfaceHover:  s.Hex("#E6E9F0"),
+		surfaceActive: s.Hex("#DCE1EB"),
+		elevated:      s.Hex("#FFFFFF"),
+		inputBg:       s.Hex("#F8F9FB"),
+		border:        s.Hex("#DCE0E8"),
+		borderStrong:  s.Hex("#C3C9D6"),
+		divider:       s.Hex("#E7EAF0"),
+		windowBorder:  s.RGBA(15, 23, 42, 0.10),
+		highlight:     s.RGBA(255, 255, 255, 0.92),
+		shadow:        s.RGBA(15, 23, 42, 0.08),
+		text:          s.Hex("#14171F"),
+		secondary:     s.Hex("#4B5262"),
+		muted:         s.Hex("#788091"),
+		toolbarIcon:   s.Hex("#565E6E"),
+		accent:        accent,
+		accentHover:   s.Hex("#1559C7"),
+		accentPressed: s.Hex("#1049A6"),
+		accentText:    s.Hex("#FFFFFF"),
+		accentSoft:    accent,
+		accentQuiet:   s.RGBA(26, 102, 224, 0.10),
+		accentRing:    s.RGBA(26, 102, 224, 0.42),
+		activity:      s.Hex("#C88212"),
+		success:       s.Hex("#1D8F56"),
+		successQuiet:  s.RGBA(29, 143, 86, 0.11),
+		errorText:     s.Hex("#C93B3B"),
+		errorQuiet:    s.RGBA(201, 59, 59, 0.10),
 	}
+}
+
+func (m *Model) themedView(draw func(design)) {
+	c := ui.Current()
+	c.Root().Style(s.Background(func() s.Color {
+		if m.darkView.Get() {
+			return s.Hex(darkBackgroundHex)
+		}
+		return s.Hex(lightBackgroundHex)
+	}))
+	ui.DynamicOn(m.darkView.Get, func(bool) {
+		theme, d := m.theme()
+		ui.Themed(theme).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { draw(d) })
+	})
 }
 
 func (m *Model) theme() (*ui.Theme, design) {
@@ -83,18 +171,21 @@ func (m *Model) theme() (*ui.Theme, design) {
 	t.Background = d.background
 	t.Surface = d.surface
 	t.SurfaceHover = d.surfaceHover
-	t.SurfacePressed = d.elevated
+	t.SurfacePressed = d.surfaceActive
 	t.Border = d.border
 	t.Text = d.text
 	t.TextMuted = d.muted
 	t.Accent = d.accent
-	t.AccentHover = d.accent.Mix(ui.Hex("#FFFFFF"), 0.16)
-	t.AccentPressed = d.accent.Mix(ui.Hex("#000000"), 0.14)
-	t.AccentText = ui.Hex("#101215")
-	t.InactiveAccent = d.muted
+	t.AccentHover = d.accentHover
+	t.AccentPressed = d.accentPressed
+	t.AccentText = d.accentText
+	t.InactiveAccent = d.accent
 	t.Selection = d.accentQuiet
-	t.Focus = d.accent
+	t.Focus = d.accentRing
+	t.FocusRingWidth = 1.5
+	t.FocusRingOffset = 1
 	t.Success = d.success
+	t.Danger = d.errorText
 	t.Radius = 7
 	t.Spacing = 3
 	t.FontSize = 13
@@ -102,23 +193,15 @@ func (m *Model) theme() (*ui.Theme, design) {
 	return t, d
 }
 
-func translationScrollbarStyle(d design, visible bool) ui.ScrollbarStyle {
-	style := ui.ScrollbarStyle{
-		TrackWidth: 9,
-		ThumbWidth: 4,
+func translationScrollbarStyle(d design) ui.ScrollbarStyle {
+	return ui.ScrollbarStyle{
+		TrackWidth: 8,
+		ThumbWidth: 3.5,
 		Radius:     2,
-		MinLength:  22,
-		Track:      ui.RGBA(1, 1, 1, 0),
-		Thumb:      d.muted.Alpha(0.62),
+		MinLength:  24,
+		Track:      s.Transparent,
+		Thumb:      d.muted.Alpha(0.58),
 		Hover:      d.secondary.Alpha(0.76),
-		Active:     d.accent.Alpha(0.78),
+		Active:     d.accent.Alpha(0.82),
 	}
-	if visible {
-		return style
-	}
-	hidden := ui.RGBA(1, 1, 1, 0)
-	style.Thumb = hidden
-	style.Hover = hidden
-	style.Active = hidden
-	return style
 }

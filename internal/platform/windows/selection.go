@@ -193,7 +193,7 @@ func (win32Selection) RequestCopy(target uintptr) error {
 }
 
 func (win32Selection) SendCopy() error {
-	inputs := copyInputs()
+	inputs := buildCopyInputs(pressedModifiers())
 	sent, _, callErr := selectionProcSendInput.Call(
 		uintptr(len(inputs)),
 		uintptr(unsafe.Pointer(&inputs[0])),
@@ -206,6 +206,23 @@ func (win32Selection) SendCopy() error {
 		return fmt.Errorf("SendInput copied %d of %d events", sent, len(inputs))
 	}
 	return nil
+}
+
+func pressedModifiers() modifierState {
+	return modifierState{
+		ctrl:   keyPressed(vkLControl) || keyPressed(vkRControl),
+		lAlt:   keyPressed(vkLMenu),
+		rAlt:   keyPressed(vkRMenu),
+		lShift: keyPressed(vkLShift),
+		rShift: keyPressed(vkRShift),
+		lWin:   keyPressed(vkLWin),
+		rWin:   keyPressed(vkRWin),
+	}
+}
+
+func keyPressed(vk uint16) bool {
+	state, _, _ := selectionProcGetAsyncKeyState.Call(uintptr(vk))
+	return uint16(state)&0x8000 != 0
 }
 
 type Selection struct {
@@ -233,33 +250,6 @@ func (s Selection) ReadSelection(ctx context.Context, target string) (string, er
 	return s.reader.ReadSelection(ctx, target)
 }
 
-func copyInputs() [4]selectionInput {
-	return [4]selectionInput{
-		keyboardInput(vkControl, 0),
-		keyboardInput('C', 0),
-		keyboardInput('C', keyEventUp),
-		keyboardInput(vkControl, keyEventUp),
-	}
-}
-
-func keyboardInput(key uint16, flags uint32) selectionInput {
-	var input selectionInput
-	input.Kind = inputKeyboard
-	input.Union[0] = byte(key)
-	input.Union[1] = byte(key >> 8)
-	input.Union[4] = byte(flags)
-	input.Union[5] = byte(flags >> 8)
-	input.Union[6] = byte(flags >> 16)
-	input.Union[7] = byte(flags >> 24)
-	return input
-}
-
-type selectionInput struct {
-	Kind  uint32
-	_     uint32
-	Union [32]byte
-}
-
 type guiThreadInfo struct {
 	Size          uint32
 	Flags         uint32
@@ -282,9 +272,6 @@ const (
 	gaRoot                 = 2
 	sendMessageAbortIfHung = 0x0002
 	sendMessageBlock       = 0x0001
-	inputKeyboard          = 1
-	keyEventUp             = 0x0002
-	vkControl              = 0x11
 )
 
 var (
@@ -296,6 +283,7 @@ var (
 	selectionProcIsWindow             = selectionUser32.NewProc("IsWindow")
 	selectionProcGetClipboardSequence = selectionUser32.NewProc("GetClipboardSequenceNumber")
 	selectionProcGetForegroundWindow  = selectionUser32.NewProc("GetForegroundWindow")
+	selectionProcGetAsyncKeyState     = selectionUser32.NewProc("GetAsyncKeyState")
 )
 
 func windowExists(handle uint64) bool {

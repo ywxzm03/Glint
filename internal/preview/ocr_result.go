@@ -1,8 +1,13 @@
 package preview
 
 import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
 	"glint/internal/domain"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,6 +21,7 @@ func (m *Model) SetOCRResult(result domain.OCRResult) error {
 	m.ocrResultImageHeight = result.Image.Height
 	m.ocrResultText = result.Text
 	m.ocrResultBlocks = result.Blocks
+	m.ocrView.Update(nextRevision)
 	return nil
 }
 
@@ -25,60 +31,81 @@ func (m *Model) ClearOCRResult() {
 	m.ocrResultImageHeight = 0
 	m.ocrResultText = ""
 	m.ocrResultBlocks = nil
+	m.ocrView.Update(nextRevision)
 }
 
 func (m *Model) HasOCRResult() bool {
 	return m.ocrResultImage != nil
 }
 
-func (m *Model) OCRResultView(c *ui.Context) {
-	theme, d := m.theme()
-	c.SetTheme(theme)
-	c.Root().Background(d.background)
+func (m *Model) OCRResultView() {
+	m.themedView(func(d design) {
+		ui.DynamicOn(m.ocrView.Get, func(uint64) { m.ocrResultContent(d) })
+	})
+}
 
-	ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Height(translationHeaderHeight).AlignItems(ui.Center).
-			DragWindow().Children(func() {
-			pinButton(c, d, m.OCRResultPinned, func() {
+func (m *Model) ocrResultContent(d design) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 12, 12), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
+			pinButton(d, m.OCRResultPinned, func() {
 				m.OCRResultPinned = !m.OCRResultPinned
 				if m.OnOCRResultPinChange != nil {
 					m.OnOCRResultPinChange(m.OCRResultPinned)
 				}
 			})
-			ui.Spacer(c)
+			ui.Spacer()
+
+			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
 		})
-		ui.Row(c).Grow(1).MinHeight(0).Gap(12).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Key("ocr-result-image").Grow(1).FillHeight().MinWidth(0).Padding(12).
-				Background(d.surface).Border(1, d.border).Radius(10).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
+
+			imagePanel := ui.Column().Key("ocr-result-image").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(10))
+			applyCardElevation(imagePanel, d).Children(func() {
 				if m.ocrResultImage == nil {
 					return
 				}
-				ui.Box(c).Key("ocr-result-image-canvas").Role(ui.RoleImage).Label("OCR 截图").
-					Fill().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Image(m.ocrResultImage, r, ui.Contain)
-					for _, block := range m.ocrResultBlocks {
-						if block.Bounds == nil {
-							continue
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(7), s.Background(d.rail), s.BorderWidth(1), s.BorderColor(d.divider), s.Padding(8), s.Overflow(s.Clip)).Children(func() {
+					ui.Box().Key("ocr-result-image-canvas").Role(ui.RoleImage).Label("OCR 截图").
+						Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Image(m.ocrResultImage, r, ui.Contain)
+						for _, block := range m.ocrResultBlocks {
+							if block.Bounds == nil {
+								continue
+							}
+							bounds := ocrBlockBounds(r, m.ocrResultImageWidth, m.ocrResultImageHeight, *block.Bounds)
+							if bounds.W > 0 && bounds.H > 0 {
+								p.Fill(bounds, d.accent.Alpha(0.08), 3)
+								p.Border(bounds, d.accent, 1.5, 3)
+							}
 						}
-						bounds := ocrBlockBounds(r, m.ocrResultImageWidth, m.ocrResultImageHeight, *block.Bounds)
-						if bounds.W > 0 && bounds.H > 0 {
-							p.Stroke(bounds, d.switchAccent, 0, 1)
-						}
-					}
+					})
 				})
 			})
-			ui.Column(c).Key("ocr-result-text-panel").Grow(1).FillHeight().MinWidth(0).
-				Background(d.surface).Border(1, d.border).Radius(10).Clip().Children(func() {
-				ui.TextAreaBase(c.Key("ocr-result-text"), &m.ocrResultText).Label("OCR 识别文本").
-					Fill().MinHeight(0).Padding(14, 14, 8, 14).FontSize(13).
-					FixedLineHeight(20).TextColor(d.text)
-				ui.Row(c).FillWidth().Height(30).PaddingX(8).AlignItems(ui.Center).Children(func() {
-					copyButton(c, d, "ocr-result-copy", "复制 OCR 文本", m.ocrResultText, 22)
-					ui.Spacer(c)
+
+			textPanel := ui.Column().Key("ocr-result-text-panel").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(10), s.Overflow(s.Clip))
+			applyCardElevation(textPanel, d).Children(func() {
+
+				text := ui.NewSignal(m.ocrResultText)
+				ui.TextAreaBase(text).OnChange(func() { m.ocrResultText = text.Peek() }).
+					Key("ocr-result-text").Label("OCR 识别文本").
+					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.accent), s.TextColor(d.text))
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
+				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Align(s.Center)).Children(func() {
+					m.copyButton(d, "ocr-result-copy", "复制 OCR 文本", text.Peek, 24)
+					ui.Spacer()
+					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(text.Get())) }
+					ui.Show(func() bool { return count() > 0 }, func() {
+						ui.Text(func() string { return fmt.Sprintf("%d 字", count()) }).
+							Style(s.Padding(0, 5), s.FontSize(10.5), s.TextColor(d.muted))
+					})
 				})
 			})
 		})
 	})
+
+	panelWindowOutline(d)
 }
 
 func containedImageBounds(box ui.Rect, width, height int) ui.Rect {

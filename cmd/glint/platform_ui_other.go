@@ -6,8 +6,10 @@ import "github.com/egoist/mygo"
 
 func configureApplicationChrome() {}
 
+func usesApplicationMenu() bool { return false }
+
 func applySettingsWindowChrome(*mygo.WindowOptions) {}
 
 func presentSelectionOverlay(window *mygo.Window) {
-	window.ShowInactive()
+	window.Show()
 }
