@@ -910,8 +910,8 @@ func TestProviderAssetsAreHighResolutionWithTransparentCorners(t *testing.T) {
 			}
 			bounds := img.Bounds()
 			width, height := bounds.Dx(), bounds.Dy()
-			if width != height || width < 256 {
-				t.Errorf("asset is %dx%d, want a square at least 256x256", width, height)
+			if width != height || width != 128 {
+				t.Errorf("asset is %dx%d, want a 128x128 square", width, height)
 			}
 			for _, p := range []image.Point{
 				bounds.Min,

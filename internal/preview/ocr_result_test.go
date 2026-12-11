@@ -21,7 +21,7 @@ func TestOCRResultShowsCapturedImageBesideRecognizedText(t *testing.T) {
 	}
 
 	model := NewModel()
-	err := model.SetOCRResult(domain.OCRResult{
+	err := model.SetOCRPreview(domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 4, Height: 3},
 		Text:  "识别到的文字",
 	})
@@ -54,7 +54,7 @@ func TestOCRResultUsesTheTranslationPinControl(t *testing.T) {
 	}
 
 	model := NewModel()
-	if err := model.SetOCRResult(domain.OCRResult{
+	if err := model.SetOCRPreview(domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
 		Text:  "文字",
 	}); err != nil {
@@ -86,7 +86,7 @@ func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
 	}
 
 	model := NewModel()
-	if err := model.SetOCRResult(domain.OCRResult{
+	if err := model.SetOCRPreview(domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
 		Text:  "原始文字",
 	}); err != nil {
@@ -136,7 +136,7 @@ func TestOCRResultShowsFirstResultAfterWindowWasBuiltEmpty(t *testing.T) {
 
 	model := NewModel()
 	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
-	if err := model.SetOCRResult(domain.OCRResult{
+	if err := model.SetOCRPreview(domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
 		Text:  "首次识别结果",
 	}); err != nil {
@@ -178,7 +178,7 @@ func TestOCRResultDrawsBlueBoundsForRecognizedBlocks(t *testing.T) {
 	}
 
 	model := NewModel()
-	if err := model.SetOCRResult(domain.OCRResult{
+	if err := model.SetOCRPreview(domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 200, Height: 100},
 		Text:  "识别到的文字",
 		Blocks: []domain.OCRBlock{{
@@ -209,5 +209,36 @@ func TestOCRResultDrawsBlueBoundsForRecognizedBlocks(t *testing.T) {
 	}
 	if !foundBlue {
 		t.Fatalf("no blue OCR line was drawn around %+v inside %+v", bounds, display)
+	}
+}
+
+func TestOCRPreviewCapsDecodedBitmapAndShowsDownscaledNotice(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 2048, 1024))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		t.Fatal(err)
+	}
+
+	model := NewModel()
+	if err := model.SetOCRPreview(domain.OCRPreview{
+		Image:      domain.Image{PNG: encoded.Bytes(), Width: 2048, Height: 1024},
+		Text:       "缩放结果",
+		Downscaled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w, h := model.ocrResultImage.Size()
+	if w > ocrPreviewMaxSide || h > ocrPreviewMaxSide {
+		t.Fatalf("decoded bitmap size = %dx%d, want <= %d", w, h, ocrPreviewMaxSide)
+	}
+
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	if !tester.HasText("选区较大，已自动压缩") {
+		t.Fatal("downscaled notice is missing")
+	}
+
+	model.ClearOCRResult()
+	if model.HasOCRResult() || model.ocrResultDownscaled || model.ocrResultText != "" || model.ocrResultBlocks != nil {
+		t.Fatal("ClearOCRResult did not release all OCR state")
 	}
 }

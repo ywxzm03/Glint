@@ -44,7 +44,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 		},
 		Detector: languageDetector{system: system},
 		Lifecycle: lifecycleFuncs{
-			start: selector.Create,
+			start: func() {},
 			close: system.Close,
 		},
 	}, nil
@@ -64,8 +64,9 @@ func (b darwinCaptureBackend) PrepareCapture(context.Context) error {
 func (b darwinCaptureBackend) CaptureRegion(
 	ctx context.Context,
 	region domain.Region,
+	budget domain.CaptureBudget,
 ) (domain.Image, error) {
-	return b.system.CaptureRegion(ctx, region)
+	return b.system.CaptureRegion(ctx, region, budget)
 }
 
 type pidSelectionReader struct {

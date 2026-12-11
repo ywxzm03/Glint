@@ -40,7 +40,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 		},
 		Detector: textutil.ScriptLanguageDetector{},
 		Lifecycle: lifecycleFuncs{
-			start: selector.Create,
+			start: func() {},
 			close: func() error {
 				return nil
 			},
@@ -57,6 +57,7 @@ func (windowsCaptureBackend) PrepareCapture(context.Context) error {
 func (windowsCaptureBackend) CaptureRegion(
 	ctx context.Context,
 	region domain.Region,
+	budget domain.CaptureBudget,
 ) (domain.Image, error) {
-	return winplatform.CaptureRegion(ctx, region)
+	return winplatform.CaptureRegion(ctx, region, budget)
 }

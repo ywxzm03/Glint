@@ -182,3 +182,81 @@ func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
 		t.Fatalf("restored zh menu labels = %q / %q", host.menuSettings.Label, host.trayInput.Label)
 	}
 }
+
+func TestWindowHostUpdatesModelSafelyWhenWindowsAreNil(t *testing.T) {
+	model := preview.NewModel()
+	host := newWindowHost(model)
+	dispatched := 0
+	host.runOnMain = func(fn func()) {
+		dispatched++
+		fn()
+	}
+
+	host.updateSettings(func() {
+		model.AppVersion = "1.2.3"
+	})
+	host.updateTranslation(func() {
+		model.Draft = "hello"
+	})
+
+	if dispatched != 2 || model.AppVersion != "1.2.3" || model.Draft != "hello" {
+		t.Fatalf("dispatched=%d version=%q draft=%q", dispatched, model.AppVersion, model.Draft)
+	}
+}
+
+func TestWindowHostHideTranslationStopsResizeAndPausesAnimation(t *testing.T) {
+	model := preview.NewModel()
+	host := newWindowHost(model)
+	stop := make(chan struct{})
+	host.resizeRunning = true
+	host.resizeStop = stop
+
+	host.hideTranslation()
+
+	if host.resizeRunning {
+		t.Fatal("hideTranslation did not stop resize animation")
+	}
+	select {
+	case <-stop:
+	default:
+		t.Fatal("hideTranslation did not close resizeStop channel")
+	}
+	if model.TranslationVisible() {
+		t.Fatal("hideTranslation did not mark translation view hidden")
+	}
+
+	// Starting resize while translationWindow is nil/hidden must be a no-op.
+	host.startTranslationResizeAnimation()
+	if host.resizeRunning {
+		t.Fatal("startTranslationResizeAnimation started while translation window was hidden")
+	}
+}
+
+func TestWindowHostStopShortcutCaptureOnSettingsCleanup(t *testing.T) {
+	registrar := &fakeShortcutRegistrar{}
+	model := preview.NewModel()
+	model.Section = preview.SectionServices
+	host := &windowHost{
+		model:      model,
+		controller: fakeTranslationActions{},
+		hotkeys:    func() settings.Hotkeys { return settings.Hotkeys{Input: "Alt+A"} },
+		shortcuts:  registrar,
+		runOnMain:  func(fn func()) { fn() },
+	}
+	model.SettingsCommands.SetShortcutEvent = host.setShortcutCapture
+	host.registerShortcuts()
+	host.setShortcutCapture(true)
+	registrar.registered = nil
+
+	host.cleanupSettingsBeforeDestroy()
+
+	if host.shortcutCapture {
+		t.Fatal("settings cleanup left shortcut capture active")
+	}
+	if !slices.Equal(registrar.registered, []string{"Alt+A"}) {
+		t.Fatalf("shortcuts after settings cleanup = %q, want [Alt+A]", registrar.registered)
+	}
+	if model.Section != preview.SectionServices {
+		t.Fatalf("model.Section = %v, want SectionServices preserved", model.Section)
+	}
+}

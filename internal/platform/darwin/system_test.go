@@ -31,14 +31,14 @@ func TestCaptureRegionMapsSharedTypes(t *testing.T) {
 		Y:         20,
 		Width:     300,
 		Height:    200,
-	})
+	}, domain.CaptureBudget{MaxEdge: 2048, WarnScaleBelow: 0.5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if native.region.DisplayID != 42 || native.region.Width != 300 {
+	if native.region.DisplayID != 42 || native.region.Width != 300 || native.region.MaxEdge != 2048 {
 		t.Fatalf("native region = %+v", native.region)
 	}
-	if image.Width != 600 || image.Height != 400 || string(image.PNG) != "png" {
+	if image.Width != 600 || image.Height != 400 || string(image.PNG) != "png" || image.CaptureScale != 0.5 {
 		t.Fatalf("image = %+v", image)
 	}
 }
@@ -92,7 +92,7 @@ func (f *fakeNative) CopySelection(context.Context, int32) (string, error) {
 
 func (f *fakeNative) CaptureRegion(_ context.Context, region macos.Region) (macos.Image, error) {
 	f.region = region
-	return macos.Image{PNG: []byte("png"), Width: 600, Height: 400}, nil
+	return macos.Image{PNG: []byte("png"), Width: 600, Height: 400, CaptureScale: 0.5}, nil
 }
 
 func (f *fakeNative) DetectLanguage(context.Context, string) (string, error) {

@@ -25,6 +25,7 @@ const (
 	captureBlt   = 0x40000000
 	dibRGBColors = 0
 	biRGB        = 0
+	halftoneMode = 4
 )
 
 type captureMonitorInfo struct {
@@ -49,25 +50,32 @@ type captureBitmapInfoHeader struct {
 }
 
 var (
-	captureUser32   = windows.NewLazySystemDLL("user32.dll")
-	captureGDI32    = windows.NewLazySystemDLL("gdi32.dll")
-	captureShcore   = windows.NewLazySystemDLL("shcore.dll")
-	captureDwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
-	captureMonitor  = captureUser32.NewProc("GetMonitorInfoW")
-	captureGetDC    = captureUser32.NewProc("GetDC")
-	captureRelease  = captureUser32.NewProc("ReleaseDC")
-	captureCreateDC = captureGDI32.NewProc("CreateCompatibleDC")
-	captureCreateBM = captureGDI32.NewProc("CreateCompatibleBitmap")
-	captureSelect   = captureGDI32.NewProc("SelectObject")
-	captureBitBlt   = captureGDI32.NewProc("BitBlt")
-	captureDIBits   = captureGDI32.NewProc("GetDIBits")
-	captureDeleteDC = captureGDI32.NewProc("DeleteDC")
-	captureDelete   = captureGDI32.NewProc("DeleteObject")
-	captureDPI      = captureShcore.NewProc("GetDpiForMonitor")
-	captureFlush    = captureDwmapi.NewProc("DwmFlush")
+	captureUser32      = windows.NewLazySystemDLL("user32.dll")
+	captureGDI32       = windows.NewLazySystemDLL("gdi32.dll")
+	captureShcore      = windows.NewLazySystemDLL("shcore.dll")
+	captureDwmapi      = windows.NewLazySystemDLL("dwmapi.dll")
+	captureMonitor     = captureUser32.NewProc("GetMonitorInfoW")
+	captureGetDC       = captureUser32.NewProc("GetDC")
+	captureRelease     = captureUser32.NewProc("ReleaseDC")
+	captureCreateDC    = captureGDI32.NewProc("CreateCompatibleDC")
+	captureCreateDIB   = captureGDI32.NewProc("CreateDIBSection")
+	captureSelect      = captureGDI32.NewProc("SelectObject")
+	captureSetStretch  = captureGDI32.NewProc("SetStretchBltMode")
+	captureSetBrushOrg = captureGDI32.NewProc("SetBrushOrgEx")
+	captureBitBlt      = captureGDI32.NewProc("BitBlt")
+	captureStretchBlt  = captureGDI32.NewProc("StretchBlt")
+	captureGdiFlush    = captureGDI32.NewProc("GdiFlush")
+	captureDeleteDC    = captureGDI32.NewProc("DeleteDC")
+	captureDelete      = captureGDI32.NewProc("DeleteObject")
+	captureDPI         = captureShcore.NewProc("GetDpiForMonitor")
+	captureFlush       = captureDwmapi.NewProc("DwmFlush")
 )
 
-func CaptureRegion(ctx context.Context, region domain.Region) (domain.Image, error) {
+func CaptureRegion(
+	ctx context.Context,
+	region domain.Region,
+	budget domain.CaptureBudget,
+) (domain.Image, error) {
 	if err := captureContextError(ctx); err != nil {
 		return domain.Image{}, err
 	}
@@ -83,31 +91,23 @@ func CaptureRegion(ctx context.Context, region domain.Region) (domain.Image, err
 	if err != nil {
 		return domain.Image{}, err
 	}
-	if err := flushDesktop(ctx); err != nil {
-		return domain.Image{}, err
-	}
-	pixels, err := capturePixels(ctx, rect)
+	target, err := computeCaptureTarget(rect, budget.MaxEdge)
 	if err != nil {
 		return domain.Image{}, err
 	}
-	if err := convertBGRA(ctx, pixels); err != nil {
+	if err := flushDesktop(ctx); err != nil {
 		return domain.Image{}, err
 	}
-	width := int(rect.Right - rect.Left)
-	height := int(rect.Bottom - rect.Top)
-	source := &image.RGBA{
-		Pix:    pixels,
-		Stride: width * 4,
-		Rect:   image.Rect(0, 0, width, height),
-	}
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, source); err != nil {
-		return domain.Image{}, captureFailed("encode PNG", err)
-	}
-	if err := captureContextError(ctx); err != nil {
+	encoded, err := capturePNG(ctx, target)
+	if err != nil {
 		return domain.Image{}, err
 	}
-	return domain.Image{PNG: encoded.Bytes(), Width: width, Height: height}, nil
+	return domain.Image{
+		PNG:          encoded,
+		Width:        target.outputWidth,
+		Height:       target.outputHeight,
+		CaptureScale: target.captureScale,
+	}, nil
 }
 
 func parseDisplayHandle(value string) (uintptr, error) {
@@ -164,15 +164,12 @@ func flushDesktop(ctx context.Context) error {
 	return captureContextError(ctx)
 }
 
-func capturePixels(ctx context.Context, rect captureRect) ([]byte, error) {
+func capturePNG(ctx context.Context, target captureTarget) ([]byte, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	width := int(rect.Right - rect.Left)
-	height := int(rect.Bottom - rect.Top)
-	if err := validateCaptureSize(width, height); err != nil {
-		return nil, err
-	}
+	width := target.outputWidth
+	height := target.outputHeight
 	if err := captureContextError(ctx); err != nil {
 		return nil, err
 	}
@@ -194,12 +191,28 @@ func capturePixels(ctx context.Context, rect captureRect) ([]byte, error) {
 	}
 	defer captureDeleteDC.Call(memoryDC)
 
-	if err := captureCreateBM.Find(); err != nil {
-		return nil, captureFailed("load CreateCompatibleBitmap", err)
+	if err := captureCreateDIB.Find(); err != nil {
+		return nil, captureFailed("load CreateDIBSection", err)
 	}
-	bitmap, _, callErr := captureCreateBM.Call(screenDC, uintptr(width), uintptr(height))
-	if bitmap == 0 {
-		return nil, captureCallError("CreateCompatibleBitmap", callErr)
+	header := captureBitmapInfoHeader{
+		Size:        uint32(unsafe.Sizeof(captureBitmapInfoHeader{})),
+		Width:       int32(width),
+		Height:      -int32(height),
+		Planes:      1,
+		BitCount:    32,
+		Compression: biRGB,
+	}
+	var bits unsafe.Pointer
+	bitmap, _, callErr := captureCreateDIB.Call(
+		memoryDC,
+		uintptr(unsafe.Pointer(&header)),
+		dibRGBColors,
+		uintptr(unsafe.Pointer(&bits)),
+		0,
+		0,
+	)
+	if bitmap == 0 || bits == nil {
+		return nil, captureCallError("CreateDIBSection", callErr)
 	}
 	defer captureDelete.Call(bitmap)
 
@@ -210,71 +223,83 @@ func capturePixels(ctx context.Context, rect captureRect) ([]byte, error) {
 	if previous == 0 {
 		return nil, captureCallError("SelectObject", callErr)
 	}
-	selected := true
-	defer func() {
-		if selected {
-			captureSelect.Call(memoryDC, previous)
-		}
-	}()
+	defer captureSelect.Call(memoryDC, previous)
 
-	if err := captureBitBlt.Find(); err != nil {
-		return nil, captureFailed("load BitBlt", err)
-	}
-	copied, _, callErr := captureBitBlt.Call(
-		memoryDC,
-		0,
-		0,
-		uintptr(width),
-		uintptr(height),
-		screenDC,
-		uintptr(int64(rect.Left)),
-		uintptr(int64(rect.Top)),
-		uintptr(sourceCopy|captureBlt),
-	)
-	if copied == 0 {
-		return nil, captureCallError("BitBlt", callErr)
+	srcW := int(target.source.Right - target.source.Left)
+	srcH := int(target.source.Bottom - target.source.Top)
+	if width == srcW && height == srcH {
+		if err := captureBitBlt.Find(); err != nil {
+			return nil, captureFailed("load BitBlt", err)
+		}
+		copied, _, callErr := captureBitBlt.Call(
+			memoryDC,
+			0,
+			0,
+			uintptr(width),
+			uintptr(height),
+			screenDC,
+			uintptr(int64(target.source.Left)),
+			uintptr(int64(target.source.Top)),
+			uintptr(sourceCopy|captureBlt),
+		)
+		if copied == 0 {
+			return nil, captureCallError("BitBlt", callErr)
+		}
+	} else {
+		if err := captureSetStretch.Find(); err != nil {
+			return nil, captureFailed("load SetStretchBltMode", err)
+		}
+		if mode, _, callErr := captureSetStretch.Call(memoryDC, halftoneMode); mode == 0 {
+			return nil, captureCallError("SetStretchBltMode", callErr)
+		}
+		if err := captureSetBrushOrg.Find(); err != nil {
+			return nil, captureFailed("load SetBrushOrgEx", err)
+		}
+		_, _, _ = captureSetBrushOrg.Call(memoryDC, 0, 0, 0)
+		if err := captureStretchBlt.Find(); err != nil {
+			return nil, captureFailed("load StretchBlt", err)
+		}
+		copied, _, callErr := captureStretchBlt.Call(
+			memoryDC,
+			0,
+			0,
+			uintptr(width),
+			uintptr(height),
+			screenDC,
+			uintptr(int64(target.source.Left)),
+			uintptr(int64(target.source.Top)),
+			uintptr(srcW),
+			uintptr(srcH),
+			uintptr(sourceCopy|captureBlt),
+		)
+		if copied == 0 {
+			return nil, captureCallError("StretchBlt", callErr)
+		}
 	}
 	if err := captureContextError(ctx); err != nil {
 		return nil, err
 	}
+	if err := captureGdiFlush.Find(); err == nil {
+		_, _, _ = captureGdiFlush.Call()
+	}
 
-	restored, _, callErr := captureSelect.Call(memoryDC, previous)
-	if restored == 0 {
-		return nil, captureCallError("restore selected bitmap", callErr)
+	pixels := unsafe.Slice((*byte)(bits), width*height*4)
+	if err := convertBGRA(ctx, pixels); err != nil {
+		return nil, err
 	}
-	selected = false
-
-	if err := captureDIBits.Find(); err != nil {
-		return nil, captureFailed("load GetDIBits", err)
+	source := &image.RGBA{
+		Pix:    pixels,
+		Stride: width * 4,
+		Rect:   image.Rect(0, 0, width, height),
 	}
-	pixels := make([]byte, width*height*4)
-	header := captureBitmapInfoHeader{
-		Size:        uint32(unsafe.Sizeof(captureBitmapInfoHeader{})),
-		Width:       int32(width),
-		Height:      -int32(height),
-		Planes:      1,
-		BitCount:    32,
-		Compression: biRGB,
-	}
-	rows, _, callErr := captureDIBits.Call(
-		screenDC,
-		bitmap,
-		0,
-		uintptr(height),
-		uintptr(unsafe.Pointer(&pixels[0])),
-		uintptr(unsafe.Pointer(&header)),
-		dibRGBColors,
-	)
-	if int(rows) != height {
-		if callErr != syscall.Errno(0) {
-			return nil, captureFailed("GetDIBits", callErr)
-		}
-		return nil, captureFailed("GetDIBits", fmt.Errorf("copied %d of %d rows", rows, height))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		return nil, captureFailed("encode PNG", err)
 	}
 	if err := captureContextError(ctx); err != nil {
 		return nil, err
 	}
-	return pixels, nil
+	return encoded.Bytes(), nil
 }
 
 func captureCallError(operation string, callErr error) error {

@@ -105,7 +105,11 @@ func TestVolcengineOCRRejectsInvalidOptionalMetadata(t *testing.T) {
 		},
 	}}
 
-	result := decoded.result(100, 100)
+	result := decoded.result(preparedVolcengineImage{
+		image:         domain.Image{Width: 100, Height: 100},
+		contentWidth:  100,
+		contentHeight: 100,
+	})
 	if len(result.Blocks) != 4 {
 		t.Fatalf("block count = %d", len(result.Blocks))
 	}
@@ -210,6 +214,76 @@ func TestVolcengineOCRUpscalesSmallScreenshots(t *testing.T) {
 	}
 	if result.Text != "Hello" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestVolcengineSingleBufferEncodingMatchesURLForm(t *testing.T) {
+	// Include bytes whose base64 contains '+', '/', and '='.
+	pngBytes := []byte{0xfb, 0xff, 0xbf, 0x3e, 0x7f, 0x00, 0x01}
+	got, err := encodeVolcengineForm(pngBytes, "text_block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantForm := url.Values{
+		"image_base64":      {base64.StdEncoding.EncodeToString(pngBytes)},
+		"mode":              {"text_block"},
+		"filter_thresh":     {"20"},
+		"approximate_pixel": {"0"},
+	}
+	if string(got) != wantForm.Encode() {
+		t.Fatalf("encoded = %q, want %q", string(got), wantForm.Encode())
+	}
+}
+
+func TestVolcengineNormalizesPaddedSmallImageBounds(t *testing.T) {
+	// 200x100 upscales by 2.56 to 512x256 with no padding; use 200x40 -> scale=min(max(1.28,6.4), min(10.24,51.2))=6.4 -> 1280x256 (no padding).
+	// Use 200x10 -> maxScaleW=10.24, scale=10.24 -> target 2048x102 inside canvas 2048x256, contentY=(256-102)/2=77, contentHeight=102.
+	imageData := testPNG(t, 200, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"code": 10000,
+			"data": {"ocr_infos": [
+				{"text":"Strip","rect":[[0,77],[1024,77],[1024,128],[0,128]],"prob":0.95}
+			]},
+			"status": 10000
+		}`))
+	}))
+	defer server.Close()
+
+	adapter := NewVolcengineOCRAdapter(server.Client())
+	adapter.endpoint = server.URL
+	result, err := adapter.Recognize(
+		context.Background(),
+		domain.OCRRequest{Image: domain.Image{PNG: imageData, Width: 200, Height: 10}},
+		ocrService(""),
+		ocrCredentials(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Blocks) != 1 || result.Blocks[0].Bounds == nil {
+		t.Fatalf("blocks = %+v", result.Blocks)
+	}
+	got := *result.Blocks[0].Bounds
+	if got.X != 0 || got.Y != 0 || got.Width != 0.5 || got.Height != 0.5 {
+		t.Fatalf("bounds = %+v, want {X:0 Y:0 Width:0.5 Height:0.5}", got)
+	}
+}
+
+func TestVolcengineRejectsOversizedFormBeforeEncoding(t *testing.T) {
+	oversized := make([]byte, 6*1024*1024+1)
+	_, err := encodeVolcengineForm(oversized, "text_block")
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "image_too_large" {
+		t.Fatalf("error = %v, want image_too_large", err)
+	}
+}
+
+func TestVolcengineCaptureBudget(t *testing.T) {
+	got := NewVolcengineOCRAdapter(nil).CaptureBudget()
+	if got.MaxEdge != volcengineMaxImageEdge || got.WarnScaleBelow != volcengineWarnScale {
+		t.Fatalf("budget = %+v", got)
 	}
 }
 

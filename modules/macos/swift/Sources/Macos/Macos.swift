@@ -3,9 +3,11 @@ import AppKit
 import CoreGraphics
 import CoreImage
 import Foundation
+import ImageIO
 import NaturalLanguage
 import ScreenCaptureKit
 import Security
+import UniformTypeIdentifiers
 
 func makeMacOS() throws -> any MacOS {
     NativeMacOS()
@@ -15,12 +17,14 @@ public struct CaptureGeometry {
     public let sourceRect: CGRect
     public let pixelWidth: Int
     public let pixelHeight: Int
+    public let captureScale: Double
 }
 
 public func captureGeometry(
     local: CGRect,
     screenFrame: CGRect,
-    scale: CGFloat
+    scale: CGFloat,
+    maxEdge: Int = 0
 ) -> CaptureGeometry {
     let appKitRect = CGRect(
         x: screenFrame.minX + local.minX,
@@ -34,6 +38,16 @@ public func captureGeometry(
         width: appKitRect.width * scale,
         height: appKitRect.height * scale
     ).integral
+    let rawWidth = max(1, Int(backingRect.width))
+    let rawHeight = max(1, Int(backingRect.height))
+    var outWidth = rawWidth
+    var outHeight = rawHeight
+    var captureScale = 1.0
+    if maxEdge > 0 && (rawWidth > maxEdge || rawHeight > maxEdge) {
+        captureScale = min(Double(maxEdge) / Double(rawWidth), Double(maxEdge) / Double(rawHeight))
+        outWidth = max(1, min(maxEdge, Int((Double(rawWidth) * captureScale).rounded())))
+        outHeight = max(1, min(maxEdge, Int((Double(rawHeight) * captureScale).rounded())))
+    }
     return CaptureGeometry(
         sourceRect: CGRect(
             x: backingRect.minX / scale - screenFrame.minX,
@@ -41,8 +55,9 @@ public func captureGeometry(
             width: backingRect.width / scale,
             height: backingRect.height / scale
         ),
-        pixelWidth: Int(backingRect.width),
-        pixelHeight: Int(backingRect.height)
+        pixelWidth: outWidth,
+        pixelHeight: outHeight,
+        captureScale: captureScale
     )
 }
 
@@ -169,7 +184,8 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
         let geometry = captureGeometry(
             local: localRect,
             screenFrame: screen.frame,
-            scale: screen.backingScaleFactor
+            scale: screen.backingScaleFactor,
+            maxEdge: region.maxEdge
         )
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = geometry.sourceRect
@@ -179,11 +195,12 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
         configuration.showsCursor = false
         configuration.capturesAudio = false
         configuration.queueDepth = 1
-        configuration.scalesToFit = false
+        configuration.scalesToFit = geometry.captureScale < 1.0
 
         return try await ScreenFrameCapture.capture(
             filter: filter,
-            configuration: configuration
+            configuration: configuration,
+            captureScale: geometry.captureScale
         )
     }
 
@@ -287,15 +304,112 @@ private func postCopyShortcut(pid: pid_t) -> Bool {
     return true
 }
 
-final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+public enum CapturePhase {
+    case idle
+    case starting
+    case encoding
+    case finished
+}
+
+public final class CaptureLifecycle<Continuation, StreamHandle>: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<Image, Error>?
-    private var stream: SCStream?
-    private var finished = false
+    private var phase: CapturePhase = .idle
+    private var continuation: Continuation?
+    private var stream: StreamHandle?
     private var timeout: DispatchWorkItem?
 
-    static func capture(filter: SCContentFilter, configuration: SCStreamConfiguration) async throws -> Image {
-        let capture = ScreenFrameCapture()
+    public init() {}
+
+    public func start(continuation: Continuation, timeout: DispatchWorkItem?) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard phase == .idle else {
+            timeout?.cancel()
+            return false
+        }
+        phase = .starting
+        self.continuation = continuation
+        self.timeout = timeout
+        return true
+    }
+
+    public func attachStream(_ stream: StreamHandle) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard phase == .starting else {
+            return false
+        }
+        self.stream = stream
+        return true
+    }
+
+    public func isFinished() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return phase == .finished
+    }
+
+    public func beginEncoding() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard phase == .starting else {
+            return false
+        }
+        phase = .encoding
+        return true
+    }
+
+    public func finish() -> (continuation: Continuation?, stream: StreamHandle?, timeout: DispatchWorkItem?) {
+        lock.lock()
+        guard phase != .finished else {
+            lock.unlock()
+            return (nil, nil, nil)
+        }
+        phase = .finished
+        let continuation = self.continuation
+        self.continuation = nil
+        let stream = self.stream
+        self.stream = nil
+        let timeout = self.timeout
+        self.timeout = nil
+        lock.unlock()
+        return (continuation, stream, timeout)
+    }
+}
+
+private func encodePNGData(from cgImage: CGImage) -> Data? {
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(
+        data as CFMutableData,
+        UTType.png.identifier as CFString,
+        1,
+        nil
+    ) else {
+        return nil
+    }
+    CGImageDestinationAddImage(destination, cgImage, nil)
+    guard CGImageDestinationFinalize(destination) else {
+        return nil
+    }
+    return data as Data
+}
+
+final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private static let sharedCIContext = CIContext(options: [.cacheIntermediates: false])
+
+    private let lifecycle = CaptureLifecycle<CheckedContinuation<Image, Error>, SCStream>()
+    private let captureScale: Double
+
+    init(captureScale: Double) {
+        self.captureScale = captureScale
+    }
+
+    static func capture(
+        filter: SCContentFilter,
+        configuration: SCStreamConfiguration,
+        captureScale: Double
+    ) async throws -> Image {
+        let capture = ScreenFrameCapture(captureScale: captureScale)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 capture.start(filter: filter, configuration: configuration, continuation: continuation)
@@ -310,20 +424,18 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         configuration: SCStreamConfiguration,
         continuation: CheckedContinuation<Image, Error>
     ) {
-        lock.lock()
-        self.continuation = continuation
-        lock.unlock()
-        let queue = DispatchQueue(label: "local.glint.screen-capture")
-        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
-        lock.lock()
-        self.stream = stream
-        lock.unlock()
         let timeout = DispatchWorkItem { [weak self] in
             self?.finish(.failure(MacosError.captureFailed))
         }
-        lock.lock()
-        self.timeout = timeout
-        lock.unlock()
+        guard lifecycle.start(continuation: continuation, timeout: timeout) else {
+            continuation.resume(throwing: MacosError.captureCancelled)
+            return
+        }
+        let queue = DispatchQueue(label: "local.glint.screen-capture")
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        guard lifecycle.attachStream(stream) else {
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 5, execute: timeout)
         do {
             try stream.addStreamOutput(
@@ -334,6 +446,9 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             Task {
                 do {
                     try await stream.startCapture()
+                    if self.lifecycle.isFinished() {
+                        try? await stream.stopCapture()
+                    }
                 } catch {
                     self.finish(.failure(MacosError.captureFailed))
                 }
@@ -354,17 +469,27 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
-        let image = CIImage(cvPixelBuffer: pixelBuffer)
-        guard let cgImage = CIContext().createCGImage(image, from: image.extent),
-              let png = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:]) else {
+        guard lifecycle.beginEncoding() else {
+            return
+        }
+        let encoded: Image? = autoreleasepool {
+            let image = CIImage(cvPixelBuffer: pixelBuffer)
+            guard let cgImage = Self.sharedCIContext.createCGImage(image, from: image.extent),
+                  let png = encodePNGData(from: cgImage) else {
+                return nil
+            }
+            return Image(
+                png: png,
+                width: cgImage.width,
+                height: cgImage.height,
+                captureScale: captureScale
+            )
+        }
+        guard let encoded else {
             finish(.failure(MacosError.captureFailed))
             return
         }
-        finish(.success(Image(
-            png: png,
-            width: cgImage.width,
-            height: cgImage.height
-        )))
+        finish(.success(encoded))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -372,24 +497,14 @@ final class ScreenFrameCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     }
 
     private func finish(_ result: Result<Image, Error>) {
-        lock.lock()
-        guard !finished else {
-            lock.unlock()
-            return
+        let done = lifecycle.finish()
+        done.timeout?.cancel()
+        if let stream = done.stream {
+            Task {
+                try? await stream.stopCapture()
+            }
         }
-        finished = true
-        let continuation = self.continuation
-        self.continuation = nil
-        let stream = self.stream
-        self.stream = nil
-        let timeout = self.timeout
-        self.timeout = nil
-        lock.unlock()
-        timeout?.cancel()
-        Task {
-            try? await stream?.stopCapture()
-        }
-        continuation?.resume(with: result)
+        done.continuation?.resume(with: result)
     }
 
     private func frameIsComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {

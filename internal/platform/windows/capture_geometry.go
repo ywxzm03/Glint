@@ -11,7 +11,7 @@ import (
 
 const (
 	maxCaptureDimension = 32_767
-	maxCapturePixels    = 64 * 1024 * 1024
+	maxCapturePixels    = 16 * 1024 * 1024
 )
 
 type captureRect struct {
@@ -19,6 +19,13 @@ type captureRect struct {
 	Top    int32
 	Right  int32
 	Bottom int32
+}
+
+type captureTarget struct {
+	source       captureRect
+	outputWidth  int
+	outputHeight int
+	captureScale float64
 }
 
 func mapRegion(region domain.Region, monitor captureRect, dpiX, dpiY uint32) (captureRect, error) {
@@ -56,10 +63,44 @@ func mapRegion(region domain.Region, monitor captureRect, dpiX, dpiY uint32) (ca
 		Right:  int32(right),
 		Bottom: int32(bottom),
 	}
-	if err := validateCaptureSize(int(int64(rect.Right)-int64(rect.Left)), int(int64(rect.Bottom)-int64(rect.Top))); err != nil {
+	if err := validateSourceBounds(int(int64(rect.Right)-int64(rect.Left)), int(int64(rect.Bottom)-int64(rect.Top))); err != nil {
 		return captureRect{}, err
 	}
 	return rect, nil
+}
+
+func validateSourceBounds(width, height int) error {
+	if width <= 0 || height <= 0 {
+		return captureFailed("validate capture size", errors.New("capture dimensions must be positive"))
+	}
+	if width > maxCaptureDimension || height > maxCaptureDimension {
+		return captureFailed("validate capture size", fmt.Errorf("capture dimensions %dx%d exceed the limit", width, height))
+	}
+	return nil
+}
+
+func computeCaptureTarget(source captureRect, maxEdge int) (captureTarget, error) {
+	rawW := int(int64(source.Right) - int64(source.Left))
+	rawH := int(int64(source.Bottom) - int64(source.Top))
+	if err := validateSourceBounds(rawW, rawH); err != nil {
+		return captureTarget{}, err
+	}
+	outW, outH := rawW, rawH
+	scale := 1.0
+	if maxEdge > 0 && (rawW > maxEdge || rawH > maxEdge) {
+		scale = min(float64(maxEdge)/float64(rawW), float64(maxEdge)/float64(rawH))
+		outW = max(1, min(maxEdge, int(math.Round(float64(rawW)*scale))))
+		outH = max(1, min(maxEdge, int(math.Round(float64(rawH)*scale))))
+	}
+	if err := validateCaptureSize(outW, outH); err != nil {
+		return captureTarget{}, err
+	}
+	return captureTarget{
+		source:       source,
+		outputWidth:  outW,
+		outputHeight: outH,
+		captureScale: scale,
+	}, nil
 }
 
 func validateCaptureSize(width, height int) error {

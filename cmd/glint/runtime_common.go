@@ -46,7 +46,7 @@ type selectionSource interface {
 
 type screenCaptureBackend interface {
 	PrepareCapture(context.Context) error
-	CaptureRegion(context.Context, domain.Region) (domain.Image, error)
+	CaptureRegion(context.Context, domain.Region, domain.CaptureBudget) (domain.Image, error)
 }
 
 func newRuntimeWithPlatform(platform platformServices, client *http.Client) *runtimeServices {
@@ -107,8 +107,9 @@ func (a *captureArea) SelectRegion(ctx context.Context) (domain.Region, error) {
 func (a *captureArea) CaptureRegion(
 	ctx context.Context,
 	region domain.Region,
+	budget domain.CaptureBudget,
 ) (domain.Image, error) {
-	return a.capture.CaptureRegion(ctx, region)
+	return a.capture.CaptureRegion(ctx, region, budget)
 }
 
 type lifecycleFuncs struct {
@@ -141,6 +142,10 @@ func newOCRRecognizer(
 		credentials: credentials,
 		adapter:     ocr.NewVolcengineOCRAdapter(client),
 	}, nil
+}
+
+func (r secureOCRRecognizer) CaptureBudget() domain.CaptureBudget {
+	return r.adapter.CaptureBudget()
 }
 
 func (r secureOCRRecognizer) Recognize(

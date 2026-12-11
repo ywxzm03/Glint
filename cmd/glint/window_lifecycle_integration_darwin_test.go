@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"glint/internal/desktop"
 	"glint/internal/domain"
 	"glint/internal/preview"
 	"glint/internal/settings"
@@ -45,9 +44,10 @@ func TestMain(m *testing.M) {
 	mygo.App.WhenReady(func() {
 		switch scenario {
 		case "quit":
-			desktop.NewSelectionOverlay(func(window *mygo.Window) {
-				window.Show()
-			}).Create()
+			host := newWindowHost(preview.NewModel())
+			app.host = host
+			host.install(fakeTranslationActions{}, func() settings.Hotkeys { return host.model.Config.Hotkeys })
+			host.showTranslation()
 		case "recording":
 			if err := testCloseWhileRecording(app); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -92,10 +92,11 @@ func runWindowLifecycleTest(t *testing.T, scenario string) {
 func testCloseWhileRecording(app *appWindow) error {
 	model := preview.NewModel()
 	registrar := &fakeShortcutRegistrar{}
-	host := &windowHost{model: model, shortcuts: registrar}
+	host := &windowHost{model: model, shortcuts: registrar, runOnMain: mygo.RunOnMain}
 	app.host = host
 	model.SettingsCommands.SetShortcutEvent = host.setShortcutCapture
 	host.install(fakeTranslationActions{}, func() settings.Hotkeys { return model.Config.Hotkeys })
+	host.showSettings()
 	registered := slices.Clone(registrar.registered)
 
 	tester := ui.NewTester(model.SettingsView, preview.SettingsWidth, preview.SettingsHeight)
@@ -127,7 +128,7 @@ func testFirstOCRWindowFrame(app *appWindow) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	result := domain.OCRResult{
+	result := domain.OCRPreview{
 		Image: domain.Image{PNG: encoded.Bytes(), Width: 1, Height: 1},
 		Text:  "First OCR result",
 	}
@@ -144,11 +145,7 @@ func testFirstOCRWindowFrame(app *appWindow) {
 		})
 	})
 	host.install(fakeTranslationActions{}, func() settings.Hotkeys { return model.Config.Hotkeys })
-	ready := host.settingsWindow
-	if host.ocrWindow != nil {
-		ready = host.ocrWindow
-	}
-	ready.OnReadyToShow(func() { host.showOCRResult(result) })
+	host.showOCRResult(result)
 }
 
 func checkFirstOCRFrame(w *mygo.Window) error {

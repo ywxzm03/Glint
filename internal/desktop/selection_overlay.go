@@ -17,6 +17,14 @@ import (
 
 var ErrSelectionCancelled = errors.New("selection cancelled")
 
+type overlayWindow interface {
+	SetContentBounds(mygo.Rectangle)
+	ContentBounds() mygo.Rectangle
+	Hide()
+	Destroy()
+	OnClose(func(*mygo.CloseEvent)) func()
+}
+
 type selectionState struct {
 	dragging bool
 	start    mygo.Point
@@ -27,9 +35,11 @@ type selectionState struct {
 
 type selectionRequest struct {
 	id      uint64
+	window  overlayWindow
 	display mygo.Display
 	result  chan selectionResult
 	cancel  context.CancelFunc
+	state   selectionState
 }
 
 type selectionResult struct {
@@ -37,26 +47,100 @@ type selectionResult struct {
 	err    error
 }
 
-// SelectionOverlay presents one display-sized native region selector.
+// SelectionOverlay presents one display-sized native region selector per request
+// and destroys the window before returning the selected region.
 type SelectionOverlay struct {
-	window  *mygo.Window
-	present func(*mygo.Window)
-	repaint *ui.Signal[uint64]
+	present         func(overlayWindow)
+	displayAtCursor func() mygo.Display
+	newWindow       func(mygo.WindowOptions) overlayWindow
+	serial          chan struct{}
 
 	mu      sync.Mutex
 	nextID  uint64
 	request *selectionRequest
-	state   selectionState
 }
 
 func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
-	return &SelectionOverlay{present: present, repaint: ui.NewSignal(uint64(0))}
+	return newSelectionOverlayWithHooks(
+		func(w overlayWindow) {
+			if present != nil {
+				if native, ok := w.(*mygo.Window); ok {
+					present(native)
+				}
+			}
+		},
+		func() mygo.Display {
+			return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+		},
+		func(opts mygo.WindowOptions) overlayWindow {
+			return mygo.NewWindow(opts)
+		},
+	)
 }
 
-// Create initializes the reusable native selection panel.
-func (o *SelectionOverlay) Create() {
-	o.window = mygo.NewWindow(mygo.WindowOptions{
+func newSelectionOverlayWithHooks(
+	present func(overlayWindow),
+	displayAtCursor func() mygo.Display,
+	newWindow func(mygo.WindowOptions) overlayWindow,
+) *SelectionOverlay {
+	serial := make(chan struct{}, 1)
+	serial <- struct{}{}
+	return &SelectionOverlay{
+		present:         present,
+		displayAtCursor: displayAtCursor,
+		newWindow:       newWindow,
+		serial:          serial,
+	}
+}
+
+// SelectRegion creates a selector window on the display under the pointer and
+// destroys it before returning so full-screen GPU surfaces are never retained.
+func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, error) {
+	// Cancel any in-flight selection so it releases the serialization token promptly.
+	o.mu.Lock()
+	if o.request != nil {
+		o.request.cancel()
+	}
+	o.mu.Unlock()
+
+	select {
+	case <-o.serial:
+	case <-ctx.Done():
+		return domain.Region{}, ctx.Err()
+	}
+	defer func() { o.serial <- struct{}{} }()
+
+	if err := ctx.Err(); err != nil {
+		return domain.Region{}, err
+	}
+
+	display := o.displayAtCursor()
+	if display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
+		return domain.Region{}, errors.New("no display available")
+	}
+
+	requestCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	o.mu.Lock()
+	o.nextID++
+	req := &selectionRequest{
+		id:      o.nextID,
+		display: display,
+		result:  make(chan selectionResult, 1),
+		cancel:  cancel,
+		state:   selectionState{display: display},
+	}
+	o.request = req
+	o.mu.Unlock()
+
+	origin := mygo.Point{X: display.Bounds.X, Y: display.Bounds.Y}
+	win := o.newWindow(mygo.WindowOptions{
 		Title:             i18n.Current().OverlayTitle,
+		Position:          &origin,
+		Width:             display.Bounds.Width,
+		Height:            display.Bounds.Height,
+		UseContentSize:    true,
 		Hidden:            true,
 		Frameless:         true,
 		Transparent:       true,
@@ -69,47 +153,37 @@ func (o *SelectionOverlay) Create() {
 		DisableMaximize:   true,
 		DisableFullScreen: true,
 		DisableShadow:     true,
-		Content:           ui.View(o.view),
+		Content:           ui.View(func() { o.view(req.id) }),
 	})
-	o.window.OnClose(func(e *mygo.CloseEvent) {
-		e.PreventDefault()
-		o.finish(selectionResult{err: ErrSelectionCancelled})
-	})
-}
-
-// SelectRegion displays the selector on the display under the pointer.
-func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, error) {
-	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-	if display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
-		return domain.Region{}, errors.New("no display available")
-	}
-
-	requestCtx, cancel := context.WithCancel(ctx)
-	result := make(chan selectionResult, 1)
 
 	o.mu.Lock()
-	if o.request != nil {
-		o.request.cancel()
-	}
-	o.nextID++
-	req := &selectionRequest{
-		id:      o.nextID,
-		display: display,
-		result:  result,
-		cancel:  cancel,
-	}
-	o.request = req
-	o.state = selectionState{display: display}
+	req.window = win
+	stillActive := o.request == req
 	o.mu.Unlock()
 
-	o.window.SetContentBounds(display.Bounds)
-	o.window.Update(func() { o.repaint.Update(func(revision uint64) uint64 { return revision + 1 }) })
-	o.present(o.window)
-	content := o.window.ContentBounds()
+	defer func() {
+		o.clearRequest(req.id)
+		win.Destroy()
+	}()
+
+	if !stillActive || requestCtx.Err() != nil {
+		if requestCtx.Err() != nil {
+			return domain.Region{}, requestCtx.Err()
+		}
+		return domain.Region{}, ErrSelectionCancelled
+	}
+
+	win.OnClose(func(e *mygo.CloseEvent) {
+		e.PreventDefault()
+		o.finishFor(req.id, selectionResult{err: ErrSelectionCancelled})
+	})
+	win.SetContentBounds(display.Bounds)
+	o.present(win)
+	content := win.ContentBounds()
 
 	o.mu.Lock()
 	if o.request == req {
-		o.state.content = content
+		req.state.content = content
 	}
 	o.mu.Unlock()
 
@@ -119,8 +193,7 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	defer stop()
 
 	select {
-	case outcome := <-result:
-		cancel()
+	case outcome := <-req.result:
 		return outcome.region, outcome.err
 	case <-requestCtx.Done():
 		o.cancelRequest(req.id)
@@ -128,18 +201,18 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	}
 }
 
-func (o *SelectionOverlay) view() {
+func (o *SelectionOverlay) view(requestID uint64) {
 	c := ui.Current()
 	c.SetTheme(ui.DarkTheme())
 	c.Root().Style(s.Background(s.Transparent))
 
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		o.finish(selectionResult{err: ErrSelectionCancelled})
+		o.finishFor(requestID, selectionResult{err: ErrSelectionCancelled})
 	})
 	box := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair))
 	box.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Button == 1 && ev.Kind == ui.PointerPress {
-			o.finish(selectionResult{err: ErrSelectionCancelled})
+			o.finishFor(requestID, selectionResult{err: ErrSelectionCancelled})
 			return
 		}
 		if ev.Button != 0 {
@@ -147,20 +220,22 @@ func (o *SelectionOverlay) view() {
 		}
 		switch ev.Kind {
 		case ui.PointerPress:
-			o.pointerDown(ev.X, ev.Y)
+			o.pointerDownFor(requestID, ev.X, ev.Y)
 		case ui.PointerMove:
-			o.pointerMove(ev.X, ev.Y)
+			o.pointerMoveFor(requestID, ev.X, ev.Y)
 		case ui.PointerRelease:
-			o.pointerUp(ev.X, ev.Y)
+			o.pointerUpFor(requestID, ev.X, ev.Y)
 		case ui.PointerCancel:
-			o.finish(selectionResult{err: ErrSelectionCancelled})
+			o.finishFor(requestID, selectionResult{err: ErrSelectionCancelled})
 		}
 		box.Repaint()
 	})
-	ui.Watch(o.repaint.Get, func(uint64, uint64) { box.Repaint() })
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		o.mu.Lock()
-		state := o.state
+		var state selectionState
+		if o.request != nil && o.request.id == requestID {
+			state = o.request.state
+		}
 		o.mu.Unlock()
 		if !state.dragging {
 			p.Fill(r, s.RGBA(0, 0, 0, 0.16), 0)
@@ -264,36 +339,35 @@ func drawSelectionBadge(p *ui.Painter, viewport, sel ui.Rect, label string) {
 	})
 }
 
-func (o *SelectionOverlay) pointerDown(x, y float32) {
+func (o *SelectionOverlay) pointerDownFor(id uint64, x, y float32) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.request == nil {
+	if o.request == nil || o.request.id != id {
 		return
 	}
 	point := mygo.Point{X: int(x), Y: int(y)}
-	o.state.dragging = true
-	o.state.start = point
-	o.state.end = point
+	o.request.state.dragging = true
+	o.request.state.start = point
+	o.request.state.end = point
 }
 
-func (o *SelectionOverlay) pointerMove(x, y float32) {
+func (o *SelectionOverlay) pointerMoveFor(id uint64, x, y float32) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.state.dragging {
+	if o.request == nil || o.request.id != id || !o.request.state.dragging {
 		return
 	}
-	o.state.end = mygo.Point{X: int(x), Y: int(y)}
+	o.request.state.end = mygo.Point{X: int(x), Y: int(y)}
 }
 
-func (o *SelectionOverlay) pointerUp(x, y float32) {
+func (o *SelectionOverlay) pointerUpFor(id uint64, x, y float32) {
 	o.mu.Lock()
-	if !o.state.dragging || o.request == nil {
+	if o.request == nil || o.request.id != id || !o.request.state.dragging {
 		o.mu.Unlock()
 		return
 	}
-	o.state.end = mygo.Point{X: int(x), Y: int(y)}
-	state := o.state
-	req := o.request
+	o.request.state.end = mygo.Point{X: int(x), Y: int(y)}
+	state := o.request.state
 	o.mu.Unlock()
 
 	bounds := state.display.Bounds
@@ -304,7 +378,7 @@ func (o *SelectionOverlay) pointerUp(x, y float32) {
 		Height: bounds.Height,
 	})
 	if local.Width <= 1 || local.Height <= 1 {
-		o.finishFor(req.id, selectionResult{err: errors.New("selected region is empty")})
+		o.finishFor(id, selectionResult{err: errors.New("selected region is empty")})
 		return
 	}
 	content := state.content
@@ -312,7 +386,7 @@ func (o *SelectionOverlay) pointerUp(x, y float32) {
 		content = state.display.Bounds
 	}
 	local = selectionRegion(state.display.Bounds, content, state.start, state.end)
-	o.finishFor(req.id, selectionResult{region: domain.Region{
+	o.finishFor(id, selectionResult{region: domain.Region{
 		DisplayID: strconv.FormatInt(state.display.ID, 10),
 		X:         float64(local.X),
 		Y:         float64(local.Y),
@@ -342,25 +416,16 @@ func selectionRegion(
 	return local
 }
 
-func (o *SelectionOverlay) cancelRequest(id uint64) {
+func (o *SelectionOverlay) clearRequest(id uint64) {
 	o.mu.Lock()
-	if o.request == nil || o.request.id != id {
-		o.mu.Unlock()
-		return
+	if o.request != nil && o.request.id == id {
+		o.request = nil
 	}
 	o.mu.Unlock()
-	o.finishFor(id, selectionResult{err: ErrSelectionCancelled})
 }
 
-func (o *SelectionOverlay) finish(result selectionResult) {
-	o.mu.Lock()
-	if o.request == nil {
-		o.mu.Unlock()
-		return
-	}
-	id := o.request.id
-	o.mu.Unlock()
-	o.finishFor(id, result)
+func (o *SelectionOverlay) cancelRequest(id uint64) {
+	o.finishFor(id, selectionResult{err: ErrSelectionCancelled})
 }
 
 func (o *SelectionOverlay) finishFor(id uint64, result selectionResult) {
@@ -371,9 +436,12 @@ func (o *SelectionOverlay) finishFor(id uint64, result selectionResult) {
 	}
 	req := o.request
 	o.request = nil
-	o.state.dragging = false
+	req.state.dragging = false
+	win := req.window
 	o.mu.Unlock()
 
-	o.window.Hide()
+	if win != nil {
+		win.Hide()
+	}
 	req.result <- result
 }

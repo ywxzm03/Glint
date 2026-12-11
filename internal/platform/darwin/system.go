@@ -75,7 +75,11 @@ func (s *System) CopySelection(ctx context.Context, pid int32) (string, error) {
 	return text, mapError(err)
 }
 
-func (s *System) CaptureRegion(ctx context.Context, region domain.Region) (domain.Image, error) {
+func (s *System) CaptureRegion(
+	ctx context.Context,
+	region domain.Region,
+	budget domain.CaptureBudget,
+) (domain.Image, error) {
 	displayID, err := strconv.ParseUint(region.DisplayID, 10, 32)
 	if err != nil {
 		return domain.Image{}, fmt.Errorf("invalid display id: %w", err)
@@ -86,11 +90,17 @@ func (s *System) CaptureRegion(ctx context.Context, region domain.Region) (domai
 		Y:         region.Y,
 		Width:     region.Width,
 		Height:    region.Height,
+		MaxEdge:   budget.MaxEdge,
 	})
 	if err != nil {
 		return domain.Image{}, mapError(err)
 	}
-	return domain.Image{PNG: image.PNG, Width: image.Width, Height: image.Height}, nil
+	return domain.Image{
+		PNG:          image.PNG,
+		Width:        image.Width,
+		Height:       image.Height,
+		CaptureScale: image.CaptureScale,
+	}, nil
 }
 
 func (s *System) DetectLanguage(ctx context.Context, text string) (string, error) {

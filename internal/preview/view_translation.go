@@ -73,6 +73,9 @@ func (m *Model) translationContent() translationContent {
 }
 
 func (m *Model) translationAnimating(now time.Time) bool {
+	if !m.translationVisible {
+		return false
+	}
 	if m.StreamingActive(now) {
 		return true
 	}

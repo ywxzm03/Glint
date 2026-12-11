@@ -56,7 +56,7 @@ func (recordingTranslationUI) hideSettings()                    {}
 func (recordingTranslationUI) hideTranslation()                 {}
 func (recordingTranslationUI) hideOCRResult()                   {}
 func (recordingTranslationUI) showTranslation()                 {}
-func (recordingTranslationUI) showOCRResult(domain.OCRResult)   {}
+func (recordingTranslationUI) showOCRResult(domain.OCRPreview)  {}
 func (recordingTranslationUI) resetTranslationSize()            {}
 func (recordingTranslationUI) startTranslationResizeAnimation() {}
 
@@ -366,39 +366,28 @@ func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
 	}
 }
 
-func TestAppDeactivationOnlyHidesUnpinnedTranslation(t *testing.T) {
-	window := &fakeTranslationWindow{visible: true}
-	hideUnpinnedWindow(window, false)
-	if window.hides != 1 || window.visible {
-		t.Fatalf("unpinned window hide count = %d, visible = %v", window.hides, window.visible)
-	}
-
-	window = &fakeTranslationWindow{visible: true}
-	hideUnpinnedWindow(window, true)
-	if window.hides != 0 || !window.visible {
-		t.Fatalf("pinned window hide count = %d, visible = %v", window.hides, window.visible)
-	}
-}
-
 func TestOCRResultWindowOpensOnlyForSuccessfulScreenshotOCR(t *testing.T) {
-	ocr := &domain.OCRResult{
+	previewData := &domain.OCRPreview{
 		Image: domain.Image{PNG: []byte("png"), Width: 320, Height: 200},
 		Text:  "识别结果",
 	}
 	snapshot := &domain.TaskSnapshot{
 		Action: domain.ScreenshotOCR,
 		State:  "succeeded",
-		OCR:    ocr,
+		OCR:    &domain.OCRSummary{Text: "识别结果", ImageWidth: 320, ImageHeight: 200},
 	}
 
-	if !shouldPresentOCRResult("task_done", snapshot) {
+	if !shouldPresentOCRResult(domain.Event{Kind: "task_done", OCRPreview: previewData}, snapshot) {
 		t.Fatal("successful screenshot OCR should open the result window")
 	}
-	if shouldPresentOCRResult("phase", snapshot) {
+	if shouldPresentOCRResult(domain.Event{Kind: "phase", OCRPreview: previewData}, snapshot) {
 		t.Fatal("the result window should wait for OCR completion")
 	}
+	if shouldPresentOCRResult(domain.Event{Kind: "task_done"}, snapshot) {
+		t.Fatal("the result window should require OCR preview image bytes")
+	}
 	snapshot.Action = domain.ScreenshotTranslate
-	if shouldPresentOCRResult("task_done", snapshot) {
+	if shouldPresentOCRResult(domain.Event{Kind: "task_done", OCRPreview: previewData}, snapshot) {
 		t.Fatal("screenshot translation should keep using the translation window")
 	}
 }

@@ -251,3 +251,59 @@ func TestChatAdapterRejectsEmptySuccessfulResponse(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestReadChatStreamMultilineDataClonesScannerSlice(t *testing.T) {
+	stream := strings.Join([]string{
+		`data: {"choices":[{"index":0,`,
+		`data: "delta":{"content":"hello"},`,
+		`data: "finish_reason":"stop"}]}`,
+		"",
+		"data: [DONE]",
+		"",
+	}, "\n")
+	text, err := readChatStream(strings.NewReader(stream), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "hello" {
+		t.Fatalf("text = %q, want %q", text, "hello")
+	}
+}
+
+func TestReadChatStreamEnforcesOutputLimit(t *testing.T) {
+	chunk := strings.Repeat("a", 64*1024)
+	var b strings.Builder
+	for range (maxStreamOutputBytes / len(chunk)) + 2 {
+		b.WriteString(`data: {"choices":[{"index":0,"delta":{"content":"`)
+		b.WriteString(chunk)
+		b.WriteString(`"}}]}`)
+		b.WriteString("\n\n")
+	}
+	_, err := readChatStream(strings.NewReader(b.String()), nil)
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "length_limited" {
+		t.Fatalf("error = %v, want length_limited", err)
+	}
+}
+
+func TestChatAdapterRejectsOversizedJSONResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"index":0,"message":{"content":"` + strings.Repeat("a", maxJSONResponseBytes) + `"},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	adapter := newChatAdapter(server.Client())
+	adapter.endpoint = server.URL
+	_, err := adapter.Translate(
+		context.Background(),
+		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
+		chatService("model"),
+		chatCredentials(),
+		nil,
+	)
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "invalid_response" {
+		t.Fatalf("error = %v, want invalid_response", err)
+	}
+}

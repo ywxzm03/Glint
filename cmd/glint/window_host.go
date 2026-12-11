@@ -35,9 +35,12 @@ type windowHost struct {
 	controller translationActions
 	hotkeys    func() settings.Hotkeys
 	shortcuts  globalhotkey.Registrar
+	runOnMain  func(func())
+	installed  bool
 	stopping   bool
 
 	settingsWindow    *mygo.Window
+	settingsBounds    mygo.Rectangle
 	translationWindow *mygo.Window
 	ocrWindow         *mygo.Window
 	ocrWindowReady    bool
@@ -98,8 +101,24 @@ func newWindowHost(model *preview.Model) *windowHost {
 	return &windowHost{
 		model:       model,
 		shortcuts:   globalhotkey.New(),
+		runOnMain:   mygo.RunOnMain,
 		resizeWidth: preview.TranslationWidth,
 	}
+}
+
+func (h *windowHost) dispatchMain(fn func()) {
+	if h.runOnMain != nil {
+		h.runOnMain(fn)
+		return
+	}
+	mygo.RunOnMain(fn)
+}
+
+func (h *windowHost) windowButtonsTheme() mygo.ThemeSource {
+	if h.model.Dark {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
 }
 
 func (h *windowHost) install(
@@ -108,6 +127,8 @@ func (h *windowHost) install(
 ) {
 	h.controller = controller
 	h.hotkeys = hotkeys
+	h.installed = true
+	h.model.SetTranslationVisible(false)
 	h.model.OnLayoutResize = h.startTranslationResizeAnimation
 	h.model.SetSystemDark(mygo.Theme.IsDark())
 	h.themeUnsub = mygo.Theme.OnUpdated(func() {
@@ -126,16 +147,37 @@ func (h *windowHost) install(
 		h.applyResolvedLocale(locale)
 	})
 	h.syncLanguage()
-	bgHex := preview.WindowBackgroundHex(h.model.Dark)
+	h.syncWindowAppearance()
+	if usesApplicationMenu() {
+		h.installMenu()
+	}
+	h.installTray()
+	h.registerShortcuts()
+	h.finishSettingsInstallation(h.presentSettings)
+}
 
+func (h *windowHost) ensureSettingsWindow() *mygo.Window {
+	if h.stopping {
+		return nil
+	}
+	if h.settingsWindow != nil && !h.settingsWindow.IsDestroyed() {
+		return h.settingsWindow
+	}
+	width := preview.SettingsWidth
+	height := preview.SettingsHeight
+	if h.settingsBounds.Width >= 620 && h.settingsBounds.Height >= 440 {
+		width = h.settingsBounds.Width
+		height = h.settingsBounds.Height
+	}
 	settingsOptions := mygo.WindowOptions{
 		Title:           "Glint",
-		Width:           preview.SettingsWidth,
-		Height:          preview.SettingsHeight,
+		Width:           width,
+		Height:          height,
 		UseContentSize:  true,
+		Hidden:          true,
 		MinWidth:        620,
 		MinHeight:       440,
-		BackgroundColor: bgHex,
+		BackgroundColor: preview.WindowBackgroundHex(h.model.Dark),
 		Content: ui.View(func() {
 			ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 				h.showSettings()
@@ -144,14 +186,52 @@ func (h *windowHost) install(
 		}),
 	}
 	applySettingsWindowChrome(&settingsOptions)
-	h.settingsWindow = mygo.NewWindow(settingsOptions)
-	h.settingsWindow.OnBlur(h.cancelSettingsShortcutCapture)
-	h.settingsWindow.OnClose(func(e *mygo.CloseEvent) {
+	w := mygo.NewWindow(settingsOptions)
+	w.SetWindowButtonsTheme(h.windowButtonsTheme())
+	w.OnBlur(h.cancelSettingsShortcutCapture)
+	w.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
-		h.hideSettings()
+		h.destroySettingsWindow(w)
 	})
+	h.settingsWindow = w
+	return w
+}
 
-	h.translationWindow = mygo.NewWindow(mygo.WindowOptions{
+func (h *windowHost) cleanupSettingsBeforeDestroy() {
+	h.cancelSettingsShortcutCapture()
+	h.stopShortcutCommit()
+	if h.shortcutCapture {
+		h.setShortcutCapture(false)
+	}
+}
+
+func (h *windowHost) destroySettingsWindow(w *mygo.Window) {
+	if w == nil || h.settingsWindow != w {
+		return
+	}
+	if !w.IsDestroyed() {
+		h.settingsBounds = w.ContentBounds()
+	}
+	h.cleanupSettingsBeforeDestroy()
+	h.settingsWindow = nil
+	if !w.IsDestroyed() {
+		w.Hide()
+		h.dispatchMain(func() {
+			if !w.IsDestroyed() {
+				w.Destroy()
+			}
+		})
+	}
+}
+
+func (h *windowHost) ensureTranslationWindow() *mygo.Window {
+	if h.stopping {
+		return nil
+	}
+	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
+		return h.translationWindow
+	}
+	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Glint",
 		Width:             preview.TranslationWidth,
 		Height:            preview.TranslationHeight,
@@ -165,37 +245,43 @@ func (h *windowHost) install(
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		BackgroundColor:   bgHex,
+		BackgroundColor:   preview.WindowBackgroundHex(h.model.Dark),
 		Content:           ui.View(h.renderTranslation),
 	})
-	h.translationWindow.OnResize(func() {
-		if h.translationWindow == nil {
+	w.SetWindowButtonsTheme(h.windowButtonsTheme())
+	w.OnResize(func() {
+		if h.translationWindow != w || w.IsDestroyed() {
 			return
 		}
-		h.recordTranslationResize(h.translationWindow.ContentBounds())
+		h.recordTranslationResize(w.ContentBounds())
 	})
-	h.model.OnPinChange = h.translationWindow.SetAlwaysOnTop
-	h.translationWindow.OnBlur(func() {
+	h.model.OnPinChange = func(pinned bool) {
+		if h.translationWindow == w && !w.IsDestroyed() {
+			w.SetAlwaysOnTop(pinned)
+		}
+	}
+	if h.model.Pinned {
+		w.SetAlwaysOnTop(true)
+	}
+	w.OnBlur(func() {
 		if !h.model.Pinned {
-			h.translationWindow.Hide()
+			h.hideTranslation()
 		}
 	})
-	h.translationWindow.OnClose(func(e *mygo.CloseEvent) {
+	w.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
-		h.translationWindow.Hide()
+		h.hideTranslation()
 	})
-
-	h.syncWindowAppearance()
-	if usesApplicationMenu() {
-		h.installMenu()
-	}
-	h.installTray()
-	h.registerShortcuts()
-	h.finishSettingsInstallation(h.presentSettings)
+	h.translationWindow = w
+	return w
 }
 
 func (h *windowHost) createOCRWindow() {
-	h.ocrWindow = mygo.NewWindow(mygo.WindowOptions{
+	if h.stopping {
+		return
+	}
+	var w *mygo.Window
+	w = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Glint OCR",
 		Width:             preview.OCRResultWidth,
 		Height:            preview.OCRResultHeight,
@@ -211,25 +297,58 @@ func (h *windowHost) createOCRWindow() {
 		BackgroundColor:   preview.WindowBackgroundHex(h.model.Dark),
 		Content: ui.View(func() {
 			ui.Shortcut(0, ui.KeyEscape, func() {
-				h.ocrWindow.Hide()
+				h.dismissOCRWindow(w)
 			})
 			h.model.OCRResultView()
 		}),
 	})
-	h.ocrWindow.OnClose(func(e *mygo.CloseEvent) {
+	w.SetWindowButtonsTheme(h.windowButtonsTheme())
+	if h.model.OCRResultPinned {
+		w.SetAlwaysOnTop(true)
+	}
+	w.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
-		h.ocrWindow.Hide()
+		h.dismissOCRWindow(w)
 	})
-	h.ocrWindow.OnBlur(func() {
-		hideUnpinnedWindow(h.ocrWindow, h.model.OCRResultPinned)
+	w.OnBlur(func() {
+		if !h.model.OCRResultPinned {
+			h.dismissOCRWindow(w)
+		}
 	})
-	h.model.OnOCRResultPinChange = h.ocrWindow.SetAlwaysOnTop
-	h.ocrWindow.OnReadyToShow(func() {
+	h.model.OnOCRResultPinChange = func(pinned bool) {
+		if h.ocrWindow == w && !w.IsDestroyed() {
+			w.SetAlwaysOnTop(pinned)
+		}
+	}
+	h.ocrWindow = w
+	h.ocrWindowReady = false
+	w.OnReadyToShow(func() {
+		if h.ocrWindow != w || w.IsDestroyed() {
+			return
+		}
 		h.ocrWindowReady = true
 		if !h.stopping && h.model.HasOCRResult() {
 			h.presentOCRWindow()
 		}
 	})
+}
+
+func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
+	if w == nil || h.ocrWindow != w {
+		return
+	}
+	h.ocrWindow = nil
+	h.ocrWindowReady = false
+	h.model.OnOCRResultPinChange = nil
+	h.model.ClearOCRResult()
+	if !w.IsDestroyed() {
+		w.Hide()
+		h.dispatchMain(func() {
+			if !w.IsDestroyed() {
+				w.Destroy()
+			}
+		})
+	}
 }
 
 func (h *windowHost) renderTranslation() {
@@ -242,12 +361,12 @@ func (h *windowHost) renderTranslation() {
 		h.resizeMu.Unlock()
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
-		h.translationWindow.Hide()
+		h.hideTranslation()
 		h.showSettings()
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		h.runController(func(controller translationActions) { controller.Cancel() })
-		h.translationWindow.Hide()
+		h.hideTranslation()
 	})
 	h.model.TranslationView()
 }
@@ -441,7 +560,7 @@ func (h *windowHost) scheduleShortcutCommit(readyAt time.Time) {
 		}
 		h.shortcutTimer = nil
 		h.shortcutMu.Unlock()
-		h.settingsWindow.Update(func() {
+		h.updateSettings(func() {
 			h.model.FinishShortcutCaptureIfReady(time.Now())
 		})
 	})
@@ -535,12 +654,9 @@ func (h *windowHost) syncWindowAppearance() {
 		}
 	}
 	bgHex := preview.WindowBackgroundHex(h.model.Dark)
-	buttonsTheme := mygo.ThemeLight
-	if h.model.Dark {
-		buttonsTheme = mygo.ThemeDark
-	}
+	buttonsTheme := h.windowButtonsTheme()
 	for _, w := range []*mygo.Window{h.settingsWindow, h.translationWindow, h.ocrWindow} {
-		if w == nil {
+		if w == nil || w.IsDestroyed() {
 			continue
 		}
 		_ = w.SetBackgroundColor(bgHex)
@@ -576,7 +692,7 @@ func (h *windowHost) requestSettings(show func()) {
 	if h.stopping {
 		return
 	}
-	if h.settingsWindow == nil {
+	if !h.installed {
 		h.settingsRequested = true
 		return
 	}
@@ -592,24 +708,26 @@ func (h *windowHost) finishSettingsInstallation(show func()) {
 }
 
 func (h *windowHost) presentSettings() {
-	if h.translationWindow != nil {
-		h.translationWindow.Hide()
+	h.hideTranslation()
+	w := h.ensureSettingsWindow()
+	if w == nil {
+		return
 	}
-	if h.settingsWindow.IsMinimized() {
-		h.settingsWindow.Restore()
+	if w.IsMinimized() {
+		w.Restore()
 	}
-	h.settingsWindow.Show()
-	h.settingsWindow.Focus()
+	w.Show()
+	w.Focus()
 }
 
 func (h *windowHost) showTranslation() {
-	if h.translationWindow == nil {
+	w := h.ensureTranslationWindow()
+	if w == nil {
 		return
 	}
-	if h.settingsWindow != nil {
-		h.hideSettings()
-	}
-	if !h.translationWindow.IsVisible() {
+	h.hideSettings()
+	h.model.SetTranslationVisible(true)
+	if !w.IsVisible() {
 		h.resizeMu.Lock()
 		width := h.translationWidthLocked()
 		manualHeight := h.manualHeight
@@ -622,45 +740,64 @@ func (h *windowHost) showTranslation() {
 		h.resizeOrigin.Reset()
 		h.resizeMu.Unlock()
 		if !manualHeight {
-			anchorTranslationSurface(h.translationWindow)
-			h.translationWindow.SetContentSize(width, height)
+			anchorTranslationSurface(w)
+			w.SetContentSize(width, height)
 		}
 	}
-	presentTranslation(h.translationWindow, h.model.Pinned)
+	presentTranslation(w, h.model.Pinned)
+	if h.model.StreamingActive(time.Now()) {
+		h.startTranslationResizeAnimation()
+	}
 }
 
 func (h *windowHost) hideSettings() {
 	h.cancelSettingsShortcutCapture()
-	h.settingsWindow.Hide()
+	if h.settingsWindow != nil && !h.settingsWindow.IsDestroyed() {
+		h.settingsWindow.Hide()
+	}
 }
 
 func (h *windowHost) hideTranslation() {
-	h.translationWindow.Hide()
+	h.stopTranslationResize()
+	h.model.SetTranslationVisible(false)
+	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
+		h.translationWindow.Hide()
+	}
 }
 
 func (h *windowHost) hideOCRResult() {
 	if h.ocrWindow != nil {
-		h.ocrWindow.Hide()
+		h.dismissOCRWindow(h.ocrWindow)
+		return
 	}
+	h.model.ClearOCRResult()
 }
 
 func (h *windowHost) updateTranslation(update func()) {
-	h.translationWindow.Update(update)
+	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
+		h.translationWindow.Update(update)
+		return
+	}
+	h.dispatchMain(update)
 }
 
 func (h *windowHost) updateSettings(update func()) {
-	h.settingsWindow.Update(update)
+	if h.settingsWindow != nil && !h.settingsWindow.IsDestroyed() {
+		h.settingsWindow.Update(update)
+		return
+	}
+	h.dispatchMain(update)
 }
 
-func (h *windowHost) showOCRResult(result domain.OCRResult) {
+func (h *windowHost) showOCRResult(result domain.OCRPreview) {
 	if h.stopping {
 		return
 	}
-	if err := h.model.SetOCRResult(result); err != nil {
+	if err := h.model.SetOCRPreview(result); err != nil {
 		log.Printf("display OCR result: %v", err)
 		return
 	}
-	if h.ocrWindow == nil {
+	if h.ocrWindow == nil || h.ocrWindow.IsDestroyed() {
 		h.createOCRWindow()
 		return
 	}
@@ -671,6 +808,9 @@ func (h *windowHost) showOCRResult(result domain.OCRResult) {
 }
 
 func (h *windowHost) presentOCRWindow() {
+	if h.ocrWindow == nil || h.ocrWindow.IsDestroyed() {
+		return
+	}
 	if !h.model.OCRResultPinned && !h.ocrWindow.IsVisible() {
 		h.ocrWindow.Center()
 	}
@@ -678,17 +818,17 @@ func (h *windowHost) presentOCRWindow() {
 }
 
 func (h *windowHost) isIdle() bool {
-	translationHidden := h.translationWindow == nil || !h.translationWindow.IsVisible()
-	ocrHidden := h.ocrWindow == nil || !h.ocrWindow.IsVisible()
+	translationHidden := h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible()
+	ocrHidden := h.ocrWindow == nil || h.ocrWindow.IsDestroyed() || !h.ocrWindow.IsVisible()
 	return translationHidden && ocrHidden
 }
 
 func (h *windowHost) hideUnpinned() {
-	if h.translationWindow != nil {
-		hideUnpinnedWindow(h.translationWindow, h.model.Pinned)
+	if h.translationWindow != nil && !h.model.Pinned {
+		h.hideTranslation()
 	}
-	if h.ocrWindow != nil {
-		hideUnpinnedWindow(h.ocrWindow, h.model.OCRResultPinned)
+	if h.ocrWindow != nil && !h.model.OCRResultPinned {
+		h.dismissOCRWindow(h.ocrWindow)
 	}
 }
 
@@ -737,7 +877,7 @@ func (h *windowHost) resetTranslationSize() {
 	h.resizeHeight = height
 	h.resizeOrigin.Reset()
 	h.resizeMu.Unlock()
-	if h.translationWindow != nil {
+	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
 		anchorTranslationSurface(h.translationWindow)
 		h.translationWindow.SetContentSize(width, height)
 	}
@@ -762,7 +902,8 @@ func (h *windowHost) translationResetHeight(now time.Time) int {
 
 func (h *windowHost) startTranslationResizeAnimation() {
 	h.resizeMu.Lock()
-	if h.translationWindow == nil || h.resizeRunning || h.manualHeight {
+	if h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible() ||
+		h.resizeRunning || h.manualHeight {
 		h.resizeMu.Unlock()
 		return
 	}
@@ -782,9 +923,9 @@ func (h *windowHost) animateTranslationSize(stop <-chan struct{}) {
 			return
 		case now := <-ticker.C:
 			done := false
-			mygo.RunOnMain(func() {
+			h.dispatchMain(func() {
 				h.resizeMu.Lock()
-				if h.resizeStop != stop || h.translationWindow == nil {
+				if h.resizeStop != stop || h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible() {
 					h.resizeMu.Unlock()
 					done = true
 					return
@@ -858,16 +999,6 @@ func presentTranslation(w translationPresenter, pinned bool) {
 		w.Center()
 	}
 	w.Show()
-}
-
-type hideableWindow interface {
-	Hide()
-}
-
-func hideUnpinnedWindow(w hideableWindow, pinned bool) {
-	if !pinned {
-		w.Hide()
-	}
 }
 
 func trayIcon() []byte {

@@ -187,6 +187,7 @@ type Messages struct {
 	OCRImageLabel       string
 	OCRTextLabel        string
 	CopyOCRText         string
+	OCRDownscaledNotice string
 	DemoSource          string
 	DemoZhipuResult     string
 
@@ -305,6 +306,7 @@ var zhMessages = Messages{
 	OCRImageLabel:       "OCR 截图",
 	OCRTextLabel:        "OCR 识别文本",
 	CopyOCRText:         "复制 OCR 文本",
+	OCRDownscaledNotice: "选区较大，已自动压缩",
 	DemoSource:          "设计不是装饰，而是让复杂的事情显得自然。",
 	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 
@@ -421,6 +423,7 @@ var enMessages = Messages{
 	OCRImageLabel:       "OCR Screenshot",
 	OCRTextLabel:        "Recognized OCR Text",
 	CopyOCRText:         "Copy OCR Text",
+	OCRDownscaledNotice: "Large region scaled down",
 	DemoSource:          "Design is not decoration; it makes complex things feel natural.",
 	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 

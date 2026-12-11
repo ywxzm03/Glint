@@ -257,21 +257,34 @@ func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
 }
 
 func (c *Coordinator) finishOCR(t *task, result domain.OCRResult, text string) {
+	summary := &domain.OCRSummary{
+		Text:        text,
+		Blocks:      cloneOCRBlocks(result.Blocks),
+		ImageWidth:  result.Image.Width,
+		ImageHeight: result.Image.Height,
+		Downscaled:  result.Downscaled,
+	}
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		snapshot.SourceText = text
-		snapshot.OCR = &result
+		snapshot.OCR = summary
 		snapshot.Phase = "ocr"
 	}) {
 		return
 	}
+	preview := &domain.OCRPreview{
+		Image:      result.Image,
+		Text:       text,
+		Blocks:     cloneOCRBlocks(result.Blocks),
+		Downscaled: result.Downscaled,
+	}
 	if t.options.OCRAutoCopy && c.config.Output != nil {
 		if err := c.config.Output.WriteClipboard(text); err == nil {
-			c.finishTask(t)
+			c.finishOCRTask(t, preview)
 			return
 		}
 	}
 	if c.config.Output != nil && c.config.Output.NotifyResult(t.ctx, t.ref.QueryID, text) == nil {
-		c.finishTask(t)
+		c.finishOCRTask(t, preview)
 		return
 	}
 	c.failTask(t, "ocr_output_failed", "识别结果无法写入剪贴板", true)
@@ -571,7 +584,7 @@ func (c *Coordinator) cancelTask(t *task) {
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
 }
 
-func (c *Coordinator) finishTask(t *task) {
+func (c *Coordinator) finishOCRTask(t *task, preview *domain.OCRPreview) {
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		snapshot.State = "succeeded"
 		snapshot.Phase = "done"
@@ -579,7 +592,7 @@ func (c *Coordinator) finishTask(t *task) {
 		return
 	}
 	snapshot := c.snapshot(t)
-	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
+	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot, OCRPreview: preview})
 }
 
 // Cancel cancels the current task and marks it canceled once.
@@ -791,19 +804,7 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 	}
 	if source.OCR != nil {
 		ocr := *source.OCR
-		ocr.Image.PNG = append([]byte(nil), source.OCR.Image.PNG...)
-		ocr.Blocks = make([]domain.OCRBlock, len(source.OCR.Blocks))
-		for i, block := range source.OCR.Blocks {
-			ocr.Blocks[i] = block
-			if block.Bounds != nil {
-				bounds := *block.Bounds
-				ocr.Blocks[i].Bounds = &bounds
-			}
-			if block.Confidence != nil {
-				confidence := *block.Confidence
-				ocr.Blocks[i].Confidence = &confidence
-			}
-		}
+		ocr.Blocks = cloneOCRBlocks(source.OCR.Blocks)
 		clone.OCR = &ocr
 	}
 	if source.Error != nil {
@@ -811,6 +812,25 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 		clone.Error = &failure
 	}
 	return clone
+}
+
+func cloneOCRBlocks(source []domain.OCRBlock) []domain.OCRBlock {
+	if len(source) == 0 {
+		return nil
+	}
+	blocks := make([]domain.OCRBlock, len(source))
+	for i, block := range source {
+		blocks[i] = block
+		if block.Bounds != nil {
+			bounds := *block.Bounds
+			blocks[i].Bounds = &bounds
+		}
+		if block.Confidence != nil {
+			confidence := *block.Confidence
+			blocks[i].Confidence = &confidence
+		}
+	}
+	return blocks
 }
 
 func cloneTaskSnapshot(task *task) domain.TaskSnapshot {

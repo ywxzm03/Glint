@@ -2,10 +2,12 @@ package translate
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"glint/internal/domain"
@@ -79,5 +81,27 @@ func TestDeepLAdapterUsesSupportedCodesForSelectedLanguages(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestDeepLAdapterRejectsOversizedJSONResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"translations":[{"text":"` + strings.Repeat("a", maxJSONResponseBytes) + `"}]}`))
+	}))
+	defer server.Close()
+
+	adapter := NewDeepLAdapter(server.Client())
+	adapter.endpoint = server.URL
+	_, err := adapter.Translate(
+		context.Background(),
+		domain.TranslateRequest{Text: "Hello", Target: "zh-Hans"},
+		domain.ServiceInstance{ProviderID: domain.ProviderDeepL},
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+		nil,
+	)
+	var failureErr *domain.FailureError
+	if !errors.As(err, &failureErr) || failureErr.Failure.Code != "invalid_response" {
+		t.Fatalf("error = %v, want invalid_response", err)
 	}
 }

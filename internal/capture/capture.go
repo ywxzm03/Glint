@@ -15,10 +15,11 @@ var ErrUnsupportedProvider = domain.NewFailureError(
 
 type AreaSource interface {
 	SelectRegion(ctx context.Context) (domain.Region, error)
-	CaptureRegion(ctx context.Context, region domain.Region) (domain.Image, error)
+	CaptureRegion(ctx context.Context, region domain.Region, budget domain.CaptureBudget) (domain.Image, error)
 }
 
 type Recognizer interface {
+	CaptureBudget() domain.CaptureBudget
 	Recognize(ctx context.Context, req domain.OCRRequest, service domain.ServiceInstance) (domain.OCRResult, error)
 }
 
@@ -65,7 +66,8 @@ func (p *Pipeline) Run(
 			false,
 		)
 	}
-	image, err := p.Area.CaptureRegion(ctx, region)
+	budget := recognizer.CaptureBudget()
+	image, err := p.Area.CaptureRegion(ctx, region, budget)
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
@@ -104,5 +106,6 @@ func (p *Pipeline) Run(
 		)
 	}
 	result.Image = image
+	result.Downscaled = budget.WarnScaleBelow > 0 && image.CaptureScale > 0 && image.CaptureScale < budget.WarnScaleBelow
 	return result, nil
 }

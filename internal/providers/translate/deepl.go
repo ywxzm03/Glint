@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -72,13 +73,17 @@ func (a *DeepLAdapter) Translate(
 	if err := httpclient.StatusError(resp); err != nil {
 		return domain.Translation{}, err
 	}
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONResponseBytes+1))
+	if err != nil || len(rawResp) > maxJSONResponseBytes {
+		return domain.Translation{}, domain.NewFailureError("invalid_response", "DeepL 返回了无法解析的结果", true)
+	}
 	var decoded struct {
 		Translations []struct {
 			DetectedSourceLanguage string `json:"detected_source_language"`
 			Text                   string `json:"text"`
 		} `json:"translations"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+	if err := json.Unmarshal(rawResp, &decoded); err != nil {
 		return domain.Translation{}, domain.NewFailureError("invalid_response", "DeepL 返回了无法解析的结果", true)
 	}
 	if len(decoded.Translations) == 0 || strings.TrimSpace(decoded.Translations[0].Text) == "" {

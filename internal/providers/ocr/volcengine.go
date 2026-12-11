@@ -14,6 +14,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -32,15 +33,27 @@ import (
 const (
 	volcengineMinImageEdge = 256
 	volcengineMaxImageEdge = 2048
+	volcengineMaxFormBytes = 8 * 1024 * 1024
+	volcengineWarnScale    = 0.5
+	volcengineMaxRespBytes = 4 * 1024 * 1024
 )
 
 type Adapter interface {
+	CaptureBudget() domain.CaptureBudget
 	Recognize(
 		ctx context.Context,
 		req domain.OCRRequest,
 		service domain.ServiceInstance,
 		credentials domain.CredentialValues,
 	) (domain.OCRResult, error)
+}
+
+type preparedVolcengineImage struct {
+	image         domain.Image
+	contentX      int
+	contentY      int
+	contentWidth  int
+	contentHeight int
 }
 
 type VolcengineOCRAdapter struct {
@@ -54,6 +67,13 @@ func NewVolcengineOCRAdapter(client *http.Client) *VolcengineOCRAdapter {
 		client:   httpclient.NoRedirect(client),
 		endpoint: "https://visual.volcengineapi.com",
 		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (a *VolcengineOCRAdapter) CaptureBudget() domain.CaptureBudget {
+	return domain.CaptureBudget{
+		MaxEdge:        volcengineMaxImageEdge,
+		WarnScaleBelow: volcengineWarnScale,
 	}
 }
 
@@ -71,7 +91,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
-	preparedImage, err := prepareVolcengineImage(req.Image)
+	prepared, err := prepareVolcengineImage(req.Image)
 	if err != nil {
 		return domain.OCRResult{}, err
 	}
@@ -80,15 +100,9 @@ func (a *VolcengineOCRAdapter) Recognize(
 	if mode == "" {
 		mode = "text_block"
 	}
-	form := url.Values{
-		"image_base64":      {base64.StdEncoding.EncodeToString(preparedImage.PNG)},
-		"mode":              {mode},
-		"filter_thresh":     {"20"},
-		"approximate_pixel": {"0"},
-	}
-	body := []byte(form.Encode())
-	if len(body) > 8*1024*1024 {
-		return domain.OCRResult{}, domain.NewFailureError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
+	body, err := encodeVolcengineForm(prepared.image.PNG, mode)
+	if err != nil {
+		return domain.OCRResult{}, err
 	}
 
 	apiURL, err := url.Parse(a.endpoint)
@@ -99,7 +113,7 @@ func (a *VolcengineOCRAdapter) Recognize(
 	query.Set("Action", "MultiLanguageOCR")
 	query.Set("Version", "2022-08-31")
 	apiURL.RawQuery = query.Encode()
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL.String(), strings.NewReader(string(body)))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return domain.OCRResult{}, fmt.Errorf("create Volcengine request: %w", err)
 	}
@@ -119,8 +133,12 @@ func (a *VolcengineOCRAdapter) Recognize(
 		return domain.OCRResult{}, err
 	}
 
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, volcengineMaxRespBytes+1))
+	if err != nil || len(rawResp) > volcengineMaxRespBytes {
+		return domain.OCRResult{}, domain.NewFailureError("invalid_response", "火山 OCR 返回了无法解析的结果", true)
+	}
 	var decoded volcengineResponse
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+	if err := json.Unmarshal(rawResp, &decoded); err != nil {
 		return domain.OCRResult{}, domain.NewFailureError("invalid_response", "火山 OCR 返回了无法解析的结果", true)
 	}
 	if decoded.Code != 10000 || decoded.Status != 10000 {
@@ -130,30 +148,88 @@ func (a *VolcengineOCRAdapter) Recognize(
 		}
 		return domain.OCRResult{}, domain.NewFailureError(code, "火山 OCR 识别失败", false)
 	}
-	return decoded.Data.result(preparedImage.Width, preparedImage.Height), nil
+	return decoded.Data.result(prepared), nil
 }
 
-func prepareVolcengineImage(source domain.Image) (domain.Image, error) {
+func encodeVolcengineForm(pngBytes []byte, mode string) ([]byte, error) {
+	const prefix = "approximate_pixel=0&filter_thresh=20&image_base64="
+	escapedMode := url.QueryEscape(mode)
+	const modePrefix = "&mode="
+	encodedLen := base64.StdEncoding.EncodedLen(len(pngBytes))
+	minLen := len(prefix) + encodedLen + len(modePrefix) + len(escapedMode)
+	if minLen > volcengineMaxFormBytes {
+		return nil, domain.NewFailureError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
+	}
+
+	var buf bytes.Buffer
+	buf.Grow(minLen + encodedLen/16)
+	buf.WriteString(prefix)
+	encoder := base64.NewEncoder(base64.StdEncoding, &urlBase64Escaper{buf: &buf})
+	_, _ = encoder.Write(pngBytes)
+	_ = encoder.Close()
+	buf.WriteString(modePrefix)
+	buf.WriteString(escapedMode)
+	if buf.Len() > volcengineMaxFormBytes {
+		return nil, domain.NewFailureError("image_too_large", "截图编码后超过火山 OCR 的 8 MB 限制", false)
+	}
+	return buf.Bytes(), nil
+}
+
+type urlBase64Escaper struct {
+	buf *bytes.Buffer
+}
+
+func (w *urlBase64Escaper) Write(p []byte) (int, error) {
+	start := 0
+	for i, b := range p {
+		var esc string
+		switch b {
+		case '+':
+			esc = "%2B"
+		case '/':
+			esc = "%2F"
+		case '=':
+			esc = "%3D"
+		default:
+			continue
+		}
+		if i > start {
+			w.buf.Write(p[start:i])
+		}
+		w.buf.WriteString(esc)
+		start = i + 1
+	}
+	if start < len(p) {
+		w.buf.Write(p[start:])
+	}
+	return len(p), nil
+}
+
+func prepareVolcengineImage(source domain.Image) (preparedVolcengineImage, error) {
 	if source.Width <= 0 || source.Height <= 0 {
-		return domain.Image{}, domain.NewFailureError("invalid_image", "截图尺寸无效", false)
+		return preparedVolcengineImage{}, domain.NewFailureError("invalid_image", "截图尺寸无效", false)
 	}
 	if source.Width > volcengineMaxImageEdge || source.Height > volcengineMaxImageEdge {
-		return domain.Image{}, domain.NewFailureError("image_too_large", "火山 OCR 要求图片边长不超过 2048 像素", false)
+		return preparedVolcengineImage{}, domain.NewFailureError("image_too_large", "火山 OCR 要求图片边长不超过 2048 像素", false)
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(source.PNG))
 	if err != nil {
-		return domain.Image{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
+		return preparedVolcengineImage{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
 	}
 	if config.Width != source.Width || config.Height != source.Height {
-		return domain.Image{}, domain.NewFailureError("invalid_image", "截图尺寸与实际像素不一致", false)
+		return preparedVolcengineImage{}, domain.NewFailureError("invalid_image", "截图尺寸与实际像素不一致", false)
 	}
 	if source.Width >= volcengineMinImageEdge && source.Height >= volcengineMinImageEdge {
-		return source, nil
+		return preparedVolcengineImage{
+			image:         source,
+			contentWidth:  source.Width,
+			contentHeight: source.Height,
+		}, nil
 	}
 
 	decoded, err := png.Decode(bytes.NewReader(source.PNG))
 	if err != nil {
-		return domain.Image{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
+		return preparedVolcengineImage{}, domain.NewFailureError("invalid_image", "截图数据损坏", false)
 	}
 	scaleW := float64(volcengineMinImageEdge) / float64(source.Width)
 	scaleH := float64(volcengineMinImageEdge) / float64(source.Height)
@@ -166,22 +242,25 @@ func prepareVolcengineImage(source domain.Image) (domain.Image, error) {
 	canvasHeight := max(volcengineMinImageEdge, targetHeight)
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasWidth, canvasHeight))
 	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
-	targetRect := image.Rect(
-		(canvasWidth-targetWidth)/2,
-		(canvasHeight-targetHeight)/2,
-		(canvasWidth-targetWidth)/2+targetWidth,
-		(canvasHeight-targetHeight)/2+targetHeight,
-	)
+	offsetX := (canvasWidth - targetWidth) / 2
+	offsetY := (canvasHeight - targetHeight) / 2
+	targetRect := image.Rect(offsetX, offsetY, offsetX+targetWidth, offsetY+targetHeight)
 	xdraw.CatmullRom.Scale(canvas, targetRect, decoded, decoded.Bounds(), draw.Over, nil)
 
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, canvas); err != nil {
-		return domain.Image{}, fmt.Errorf("encode normalized Volcengine image: %w", err)
+		return preparedVolcengineImage{}, fmt.Errorf("encode normalized Volcengine image: %w", err)
 	}
-	return domain.Image{
-		PNG:    encoded.Bytes(),
-		Width:  canvasWidth,
-		Height: canvasHeight,
+	return preparedVolcengineImage{
+		image: domain.Image{
+			PNG:    encoded.Bytes(),
+			Width:  canvasWidth,
+			Height: canvasHeight,
+		},
+		contentX:      offsetX,
+		contentY:      offsetY,
+		contentWidth:  targetWidth,
+		contentHeight: targetHeight,
 	}, nil
 }
 
@@ -201,7 +280,7 @@ type volcengineLine struct {
 	Prob json.RawMessage `json:"prob"`
 }
 
-func (data volcengineData) result(width, height int) domain.OCRResult {
+func (data volcengineData) result(prepared preparedVolcengineImage) domain.OCRResult {
 	result := domain.OCRResult{Blocks: make([]domain.OCRBlock, 0, len(data.OCRInfos))}
 	lines := make([]string, 0, len(data.OCRInfos))
 	for _, line := range data.OCRInfos {
@@ -209,7 +288,7 @@ func (data volcengineData) result(width, height int) domain.OCRResult {
 			continue
 		}
 		lines = append(lines, line.Text)
-		block := domain.OCRBlock{Text: line.Text, Bounds: normalizeRect(line.Rect, width, height)}
+		block := domain.OCRBlock{Text: line.Text, Bounds: normalizeContentRect(line.Rect, prepared)}
 		if confidence, ok := parseConfidence(line.Prob); ok {
 			block.Confidence = &confidence
 		}
@@ -219,8 +298,9 @@ func (data volcengineData) result(width, height int) domain.OCRResult {
 	return result
 }
 
-func normalizeRect(points [][2]float64, width, height int) *domain.UnitRect {
-	if len(points) < 4 || width <= 0 || height <= 0 {
+func normalizeContentRect(points [][2]float64, prepared preparedVolcengineImage) *domain.UnitRect {
+	canvasW, canvasH := prepared.image.Width, prepared.image.Height
+	if len(points) < 4 || canvasW <= 0 || canvasH <= 0 || prepared.contentWidth <= 0 || prepared.contentHeight <= 0 {
 		return nil
 	}
 	minX, minY := points[0][0], points[0][1]
@@ -239,14 +319,21 @@ func normalizeRect(points [][2]float64, width, height int) *domain.UnitRect {
 			maxY = point[1]
 		}
 	}
-	if minX < 0 || minY < 0 || maxX > float64(width) || maxY > float64(height) {
+	if minX < 0 || minY < 0 || maxX > float64(canvasW) || maxY > float64(canvasH) {
+		return nil
+	}
+	left := max(0.0, min(1.0, (minX-float64(prepared.contentX))/float64(prepared.contentWidth)))
+	top := max(0.0, min(1.0, (minY-float64(prepared.contentY))/float64(prepared.contentHeight)))
+	right := max(left, min(1.0, (maxX-float64(prepared.contentX))/float64(prepared.contentWidth)))
+	bottom := max(top, min(1.0, (maxY-float64(prepared.contentY))/float64(prepared.contentHeight)))
+	if right <= left || bottom <= top {
 		return nil
 	}
 	return &domain.UnitRect{
-		X:      minX / float64(width),
-		Y:      minY / float64(height),
-		Width:  (maxX - minX) / float64(width),
-		Height: (maxY - minY) / float64(height),
+		X:      left,
+		Y:      top,
+		Width:  right - left,
+		Height: bottom - top,
 	}
 }
 

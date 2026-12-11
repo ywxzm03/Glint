@@ -803,6 +803,68 @@ func TestTaskErrorDeterminesTranslationWindowBottom(t *testing.T) {
 	}
 }
 
+func TestStreamingTextFoldsSettledPrefixIntoSingleSpan(t *testing.T) {
+	start := time.Unix(10, 0)
+	stream := NewStreamingText()
+	text := strings.Repeat("word ", 200)
+	stream.SetTarget(text, start)
+
+	settledAt := start.Add(time.Second)
+	spans := stream.Reveal(settledAt)
+	if len(spans) != 1 || spans[0].Text != text || spans[0].Alpha != 1 {
+		t.Fatalf("settled spans count = %d, want 1 folded span with alpha 1", len(spans))
+	}
+	if got := stream.VisibleText(settledAt); got != text {
+		t.Fatalf("VisibleText = %q, want %q", got, text)
+	}
+
+	// Appending a fresh delta after settlement keeps the settled prefix folded as 1 span + active tail.
+	appendAt := settledAt.Add(time.Millisecond)
+	stream.AppendTarget("tail", appendAt)
+	active := stream.Reveal(appendAt)
+	if len(active) != 2 || active[0].Text != text || active[0].Alpha != 1 || active[1].Text != "tail" || active[1].Alpha != 0 {
+		t.Fatalf("active spans after append = %+v", active)
+	}
+	if got := stream.VisibleText(appendAt); got != text+"tail" {
+		t.Fatalf("VisibleText after append = %q, want %q", got, text+"tail")
+	}
+}
+
+func TestModelStopsTranslationAnimationWhenHidden(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(15, 0)
+	model.SetTask(taskSnapshot("hide-query", "Streaming text"), now)
+	if !model.translationAnimating(now) {
+		t.Fatal("visible translation should animate while streaming")
+	}
+	model.SetTranslationVisible(false)
+	if model.translationAnimating(now) {
+		t.Fatal("hidden translation should not animate")
+	}
+	model.SetTranslationVisible(true)
+	if !model.translationAnimating(now) {
+		t.Fatal("shown translation should resume animation while unsettled")
+	}
+}
+
+func TestProviderIconsAre128pxAndFallbackSVGIsCached(t *testing.T) {
+	for _, name := range []string{"智谱翻译", "火山 OCR", "DeepL"} {
+		bm := previewProviderIcon(name)
+		if bm == nil {
+			t.Fatalf("missing bitmap for %q", name)
+		}
+		w, h := bm.Size()
+		if w != 128 || h != 128 {
+			t.Fatalf("%q icon size = %dx%d, want 128x128", name, w, h)
+		}
+	}
+	first := providerVisualFor("unknown-a")
+	second := providerVisualFor("unknown-b")
+	if first == nil || first != second {
+		t.Fatal("providerVisualFor should reuse a cached fallback SVG")
+	}
+}
+
 func taskSnapshot(queryID, text string) *domain.TaskSnapshot {
 	return &domain.TaskSnapshot{
 		Ref:    domain.NewTaskRef(queryID),

@@ -174,7 +174,11 @@ func TestEmptyInputTranslationStaysDraft(t *testing.T) {
 func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 	done := make(chan domain.Event, 1)
 	output := &fakeOutput{}
-	capture := &fakeCapture{text: "第一行\r\n\r\n第二行"}
+	capture := &fakeCapture{
+		text:       "第一行\r\n\r\n第二行",
+		image:      domain.Image{PNG: []byte("png-bytes"), Width: 640, Height: 480},
+		downscaled: true,
+	}
 	translatorCalls := 0
 	coordinator := New(Config{
 		Options: func() QueryOptions {
@@ -207,6 +211,13 @@ func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 	}
 	if translatorCalls != 0 || output.clipboardCalls != 1 || output.clipboardText != "第一行\n第二行" {
 		t.Fatalf("translator=%d output=%+v", translatorCalls, output)
+	}
+	if event.OCRPreview == nil || string(event.OCRPreview.Image.PNG) != "png-bytes" ||
+		event.OCRPreview.Text != "第一行\n第二行" || !event.OCRPreview.Downscaled {
+		t.Fatalf("ocr preview = %+v", event.OCRPreview)
+	}
+	if event.Task.OCR == nil || event.Task.OCR.ImageWidth != 640 || !event.Task.OCR.Downscaled {
+		t.Fatalf("ocr summary = %+v", event.Task.OCR)
 	}
 }
 
@@ -829,9 +840,11 @@ func (f fakeDetector) DetectLanguage(context.Context, string) (string, error) {
 }
 
 type fakeCapture struct {
-	text  string
-	err   error
-	calls int
+	text       string
+	image      domain.Image
+	downscaled bool
+	err        error
+	calls      int
 }
 
 func (f *fakeCapture) Run(
@@ -840,7 +853,11 @@ func (f *fakeCapture) Run(
 	func(),
 ) (domain.OCRResult, error) {
 	f.calls++
-	return domain.OCRResult{Text: f.text}, f.err
+	return domain.OCRResult{
+		Image:      f.image,
+		Text:       f.text,
+		Downscaled: f.downscaled,
+	}, f.err
 }
 
 type blockingCapture struct {

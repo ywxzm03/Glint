@@ -29,8 +29,12 @@ type revealPart struct {
 }
 
 type StreamingText struct {
-	target strings.Builder
-	parts  []revealPart
+	target        strings.Builder
+	parts         []revealPart
+	settledPrefix strings.Builder
+	settledCount  int
+	visibleCache  string
+	visibleCount  int
 }
 
 func NewStreamingText() *StreamingText {
@@ -46,6 +50,10 @@ func (s *StreamingText) SetTarget(target string, now time.Time) {
 		s.target.Reset()
 		s.target.WriteString(target)
 		s.parts = scheduleRevealParts(splitRevealParts(target), now)
+		s.settledPrefix.Reset()
+		s.settledCount = 0
+		s.visibleCache = ""
+		s.visibleCount = -1
 		return
 	}
 	s.appendTarget(target[len(current):], current, now)
@@ -60,29 +68,62 @@ func (s *StreamingText) AppendTarget(target string, now time.Time) {
 
 func (s *StreamingText) appendTarget(suffix, current string, now time.Time) {
 	s.target.WriteString(suffix)
-	lastPartActive := len(s.parts) > 0 && now.Before(s.parts[len(s.parts)-1].start.Add(streamWordFade))
+	lastPartActive := len(s.parts) > s.settledCount && now.Before(s.parts[len(s.parts)-1].start.Add(streamWordFade))
 	if lastPartActive && endsInsideLatinWord(current) {
 		firstBoundary := firstWordBoundary(suffix)
 		s.parts[len(s.parts)-1].text += suffix[:firstBoundary]
 		suffix = suffix[firstBoundary:]
+		s.visibleCount = -1
 	}
 	s.parts = append(s.parts, scheduleRevealParts(splitRevealParts(suffix), now)...)
 }
 
-func (s *StreamingText) VisibleText(now time.Time) string {
-	var text strings.Builder
-	for _, part := range s.parts {
-		if part.start.After(now) {
-			break
-		}
-		text.WriteString(part.text)
+func (s *StreamingText) advanceSettled(now time.Time) {
+	for s.settledCount < len(s.parts) && !now.Before(s.parts[s.settledCount].start.Add(streamWordFade)) {
+		s.settledPrefix.WriteString(s.parts[s.settledCount].text)
+		s.settledCount++
 	}
-	return text.String()
+}
+
+func (s *StreamingText) VisibleText(now time.Time) string {
+	s.advanceSettled(now)
+	n := s.settledCount
+	for n < len(s.parts) && !s.parts[n].start.After(now) {
+		n++
+	}
+	if n == s.visibleCount {
+		return s.visibleCache
+	}
+	if n == s.settledCount {
+		s.visibleCache = s.settledPrefix.String()
+		s.visibleCount = n
+		return s.visibleCache
+	}
+	var text strings.Builder
+	text.WriteString(s.settledPrefix.String())
+	for i := s.settledCount; i < n; i++ {
+		text.WriteString(s.parts[i].text)
+	}
+	s.visibleCache = text.String()
+	s.visibleCount = n
+	return s.visibleCache
 }
 
 func (s *StreamingText) Reveal(now time.Time) []RevealSpan {
-	spans := make([]RevealSpan, 0, len(s.parts))
-	for _, part := range s.parts {
+	s.advanceSettled(now)
+	extra := 0
+	if s.settledPrefix.Len() > 0 {
+		extra = 1
+	}
+	spans := make([]RevealSpan, 0, extra+len(s.parts)-s.settledCount)
+	if extra == 1 {
+		spans = append(spans, RevealSpan{
+			Text:  s.settledPrefix.String(),
+			Alpha: 1,
+		})
+	}
+	for i := s.settledCount; i < len(s.parts); i++ {
+		part := s.parts[i]
 		if part.start.After(now) {
 			break
 		}

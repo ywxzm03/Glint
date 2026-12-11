@@ -14,7 +14,7 @@ type translationUI interface {
 	hideTranslation()
 	hideOCRResult()
 	showTranslation()
-	showOCRResult(domain.OCRResult)
+	showOCRResult(domain.OCRPreview)
 	resetTranslationSize()
 	startTranslationResizeAnimation()
 }
@@ -146,8 +146,8 @@ func (c *translationController) handleEvent(event domain.Event) {
 			(event.Phase == "translate" || event.Kind == "task_done") {
 			c.model.SetDraft(task.SourceText)
 		}
-		if shouldPresentOCRResult(event.Kind, task) {
-			c.ui.showOCRResult(*task.OCR)
+		if shouldPresentOCRResult(event, task) {
+			c.ui.showOCRResult(*event.OCRPreview)
 		}
 		c.ui.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
@@ -159,10 +159,10 @@ func (c *translationController) handleEvent(event domain.Event) {
 	})
 }
 
-func shouldPresentOCRResult(kind string, task *domain.TaskSnapshot) bool {
-	return kind == "task_done" &&
+func shouldPresentOCRResult(event domain.Event, task *domain.TaskSnapshot) bool {
+	return event.Kind == "task_done" &&
 		task.Action == domain.ScreenshotOCR &&
 		task.State == "succeeded" &&
-		task.OCR != nil &&
-		len(task.OCR.Image.PNG) > 0
+		event.OCRPreview != nil &&
+		len(event.OCRPreview.Image.PNG) > 0
 }

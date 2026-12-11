@@ -9,8 +9,11 @@ import (
 )
 
 func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
-	area := &fakeArea{image: domain.Image{PNG: []byte("png"), Width: 640, Height: 480}}
-	selected := &fakeRecognizer{result: domain.OCRResult{Text: "Hello\n世界"}}
+	area := &fakeArea{image: domain.Image{PNG: []byte("png"), Width: 640, Height: 480, CaptureScale: 1}}
+	selected := &fakeRecognizer{
+		budget: domain.CaptureBudget{MaxEdge: 2048, WarnScaleBelow: 0.5},
+		result: domain.OCRResult{Text: "Hello\n世界"},
+	}
 	pipeline := &Pipeline{
 		Area: area,
 		Recognizer: func(providerID domain.ProviderID) (Recognizer, error) {
@@ -41,6 +44,38 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 	}
 	if area.captureCalls != 1 {
 		t.Fatalf("capture calls = %d", area.captureCalls)
+	}
+	if area.budget != selected.budget {
+		t.Fatalf("budget = %+v, want %+v", area.budget, selected.budget)
+	}
+	if result.Downscaled {
+		t.Fatalf("result.Downscaled = true, want false")
+	}
+}
+
+func TestPipelineMarksDownscaledWhenCaptureScaleBelowThreshold(t *testing.T) {
+	area := &fakeArea{image: domain.Image{PNG: []byte("png"), Width: 2048, Height: 1152, CaptureScale: 0.4}}
+	selected := &fakeRecognizer{
+		budget: domain.CaptureBudget{MaxEdge: 2048, WarnScaleBelow: 0.5},
+		result: domain.OCRResult{Text: "Hello"},
+	}
+	pipeline := &Pipeline{
+		Area: area,
+		Recognizer: func(domain.ProviderID) (Recognizer, error) {
+			return selected, nil
+		},
+	}
+
+	result, err := pipeline.Run(
+		context.Background(),
+		domain.ServiceInstance{ID: "ocr-1", ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Downscaled {
+		t.Fatal("result.Downscaled = false, want true")
 	}
 }
 
@@ -144,6 +179,7 @@ type fakeArea struct {
 	err          error
 	selectCalls  int
 	captureCalls int
+	budget       domain.CaptureBudget
 	afterCapture func()
 }
 
@@ -152,8 +188,9 @@ func (f *fakeArea) SelectRegion(context.Context) (domain.Region, error) {
 	return domain.Region{DisplayID: "1", X: 10, Y: 20, Width: 300, Height: 200}, f.err
 }
 
-func (f *fakeArea) CaptureRegion(context.Context, domain.Region) (domain.Image, error) {
+func (f *fakeArea) CaptureRegion(_ context.Context, _ domain.Region, budget domain.CaptureBudget) (domain.Image, error) {
 	f.captureCalls++
+	f.budget = budget
 	if f.afterCapture != nil {
 		f.afterCapture()
 	}
@@ -161,10 +198,15 @@ func (f *fakeArea) CaptureRegion(context.Context, domain.Region) (domain.Image, 
 }
 
 type fakeRecognizer struct {
+	budget  domain.CaptureBudget
 	request domain.OCRRequest
 	result  domain.OCRResult
 	err     error
 	calls   int
+}
+
+func (f *fakeRecognizer) CaptureBudget() domain.CaptureBudget {
+	return f.budget
 }
 
 func (f *fakeRecognizer) Recognize(

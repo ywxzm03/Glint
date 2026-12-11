@@ -18,12 +18,14 @@ type Region struct {
 	Y         float64
 	Width     float64
 	Height    float64
+	MaxEdge   int
 }
 
 type Image struct {
-	PNG    []byte
-	Width  int
-	Height int
+	PNG          []byte
+	Width        int
+	Height       int
+	CaptureScale float64
 }
 
 // MacOS exposes the native services used by Glint.

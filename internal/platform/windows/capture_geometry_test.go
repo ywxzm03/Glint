@@ -137,3 +137,70 @@ func TestValidateCaptureSize(t *testing.T) {
 		})
 	}
 }
+
+func TestComputeCaptureTargetScalesOversizedRegion(t *testing.T) {
+	tests := []struct {
+		name      string
+		rect      captureRect
+		maxEdge   int
+		wantW     int
+		wantH     int
+		wantScale float64
+	}{
+		{
+			name:      "5K scaled to 2048",
+			rect:      captureRect{Left: 0, Top: 0, Right: 5120, Bottom: 2880},
+			maxEdge:   2048,
+			wantW:     2048,
+			wantH:     1152,
+			wantScale: 0.4,
+		},
+		{
+			name:      "4K scaled to 2048",
+			rect:      captureRect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+			maxEdge:   2048,
+			wantW:     2048,
+			wantH:     1152,
+			wantScale: 2048.0 / 3840.0,
+		},
+		{
+			name:      "wide strip preserves minimum 1px height",
+			rect:      captureRect{Left: 0, Top: 0, Right: 4096, Bottom: 2},
+			maxEdge:   2048,
+			wantW:     2048,
+			wantH:     1,
+			wantScale: 0.5,
+		},
+		{
+			name:      "within budget unchanged",
+			rect:      captureRect{Left: 10, Top: 20, Right: 810, Bottom: 620},
+			maxEdge:   2048,
+			wantW:     800,
+			wantH:     600,
+			wantScale: 1,
+		},
+		{
+			name:      "zero budget unchanged",
+			rect:      captureRect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+			maxEdge:   0,
+			wantW:     3840,
+			wantH:     2160,
+			wantScale: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := computeCaptureTarget(tt.rect, tt.maxEdge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.outputWidth != tt.wantW || got.outputHeight != tt.wantH {
+				t.Fatalf("output = %dx%d, want %dx%d", got.outputWidth, got.outputHeight, tt.wantW, tt.wantH)
+			}
+			if math.Abs(got.captureScale-tt.wantScale) > 1e-6 {
+				t.Fatalf("scale = %f, want %f", got.captureScale, tt.wantScale)
+			}
+		})
+	}
+}

@@ -31,7 +31,7 @@ var providerBitmaps = map[string]*ui.Bitmap{
 }
 
 func mustProviderBitmap(data []byte) *ui.Bitmap {
-	bitmap, err := ui.DecodeBitmap(data)
+	bitmap, err := ui.DecodeBitmapScaled(data, 128)
 	if err != nil {
 		panic(err)
 	}
@@ -42,8 +42,10 @@ func previewProviderIcon(name string) *ui.Bitmap {
 	return providerBitmaps[name]
 }
 
+var defaultProviderIcon = shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
+
 func providerVisualFor(name string) *ui.SVG {
-	return shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
+	return defaultProviderIcon
 }
 
 func providerMark(d design, name string, size float32) {

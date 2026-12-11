@@ -19,7 +19,13 @@ import (
 
 type EmitFunc func(string)
 
-const defaultChatEndpoint = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+const (
+	defaultChatEndpoint  = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+	maxJSONResponseBytes = 4 * 1024 * 1024
+	maxSSELineBytes      = 2 * 1024 * 1024
+	maxSSEEventBytes     = 2 * 1024 * 1024
+	maxStreamOutputBytes = 2 * 1024 * 1024
+)
 
 type Adapter interface {
 	Translate(
@@ -130,8 +136,12 @@ func (a *ChatAdapter) Translate(
 		return domain.Translation{Text: text, Source: req.Source, Target: req.Target, Format: "plain"}, nil
 	}
 
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONResponseBytes+1))
+	if err != nil || len(rawResp) > maxJSONResponseBytes {
+		return domain.Translation{}, domain.NewFailureError("invalid_response", "服务返回了无法解析的结果", true)
+	}
 	var decoded chatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+	if err := json.Unmarshal(rawResp, &decoded); err != nil {
 		return domain.Translation{}, domain.NewFailureError("invalid_response", "服务返回了无法解析的结果", true)
 	}
 	text, err := chatText(decoded)
@@ -143,8 +153,9 @@ func (a *ChatAdapter) Translate(
 
 func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 64*1024), 2*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), maxSSELineBytes)
 	var data [][]byte
+	eventBytes := 0
 	var text strings.Builder
 	finished := false
 	sawDone := false
@@ -155,6 +166,7 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 		}
 		payload := bytes.Join(data, []byte("\n"))
 		data = data[:0]
+		eventBytes = 0
 		if bytes.Equal(bytes.TrimSpace(payload), []byte("[DONE]")) {
 			sawDone = true
 			return nil
@@ -171,9 +183,13 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 				continue
 			}
 			if choice.Delta != nil && choice.Delta.Content != nil && *choice.Delta.Content != "" {
-				text.WriteString(*choice.Delta.Content)
+				chunk := *choice.Delta.Content
+				if text.Len()+len(chunk) > maxStreamOutputBytes {
+					return domain.NewFailureError("length_limited", "译文超过模型输出上限", false)
+				}
+				text.WriteString(chunk)
 				if emit != nil {
-					emit(*choice.Delta.Content)
+					emit(chunk)
 				}
 			}
 			if choice.FinishReason != nil {
@@ -208,7 +224,11 @@ func readChatStream(body io.Reader, emit EmitFunc) (string, error) {
 		}
 		if bytes.HasPrefix(line, []byte("data:")) {
 			value := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
-			data = append(data, value)
+			eventBytes += len(value)
+			if eventBytes > maxSSEEventBytes {
+				return "", domain.NewFailureError("length_limited", "译文超过模型输出上限", false)
+			}
+			data = append(data, bytes.Clone(value))
 		}
 	}
 	if err := scanner.Err(); err != nil {

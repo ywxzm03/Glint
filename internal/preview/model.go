@@ -98,12 +98,13 @@ type Model struct {
 
 	OnLayoutResize func()
 
-	streams        map[string]*StreamingText
-	streamQuery    string
-	composerHeight float32
-	languages      domain.LanguageChoice
-	swapCount      int
-	copiedAt       map[string]time.Time
+	streams            map[string]*StreamingText
+	streamQuery        string
+	translationVisible bool
+	composerHeight     float32
+	languages          domain.LanguageChoice
+	swapCount          int
+	copiedAt           map[string]time.Time
 
 	resultsScroll          *ui.ScrollState
 	resultsScrollActivity  scrollActivity
@@ -114,6 +115,7 @@ type Model struct {
 	ocrResultImageHeight   int
 	ocrResultText          string
 	ocrResultBlocks        []domain.OCRBlock
+	ocrResultDownscaled    bool
 
 	darkView      *ui.Signal[bool]
 	localeView    *ui.Signal[string]
@@ -162,26 +164,41 @@ type resultLayout struct {
 func NewModel() *Model {
 	cfg := settings.DefaultConfig()
 	return &Model{
-		Section:         SectionGeneral,
-		Dark:            true,
-		systemDark:      true,
-		Locale:          i18n.LangZH,
-		UpdateState:     UpdateState{AutomaticChecks: true},
-		Config:          cfg,
-		persistedConfig: settings.CloneConfig(cfg),
-		darkView:        ui.NewSignal(true),
-		localeView:      ui.NewSignal(i18n.LangZH),
-		draftView:       ui.NewSignal(""),
-		resultsView:     ui.NewSignal(uint64(0)),
-		configView:      ui.NewSignal(uint64(0)),
-		serviceView:     ui.NewSignal(uint64(0)),
-		serviceStatus:   ui.NewSignal(uint64(0)),
-		shortcutView:    ui.NewSignal(uint64(0)),
-		ocrView:         ui.NewSignal(uint64(0)),
-		updateView:      ui.NewSignal(uint64(0)),
-		resultsScroll:   ui.NewScrollState(),
-		addingService:   ui.NewSignal(false),
+		Section:            SectionGeneral,
+		Dark:               true,
+		systemDark:         true,
+		Locale:             i18n.LangZH,
+		UpdateState:        UpdateState{AutomaticChecks: true},
+		Config:             cfg,
+		persistedConfig:    settings.CloneConfig(cfg),
+		darkView:           ui.NewSignal(true),
+		localeView:         ui.NewSignal(i18n.LangZH),
+		draftView:          ui.NewSignal(""),
+		resultsView:        ui.NewSignal(uint64(0)),
+		configView:         ui.NewSignal(uint64(0)),
+		serviceView:        ui.NewSignal(uint64(0)),
+		serviceStatus:      ui.NewSignal(uint64(0)),
+		shortcutView:       ui.NewSignal(uint64(0)),
+		ocrView:            ui.NewSignal(uint64(0)),
+		updateView:         ui.NewSignal(uint64(0)),
+		resultsScroll:      ui.NewScrollState(),
+		addingService:      ui.NewSignal(false),
+		translationVisible: true,
 	}
+}
+
+func (m *Model) SetTranslationVisible(visible bool) {
+	if m.translationVisible == visible {
+		return
+	}
+	m.translationVisible = visible
+	if visible {
+		m.resultsView.Update(nextRevision)
+	}
+}
+
+func (m *Model) TranslationVisible() bool {
+	return m.translationVisible
 }
 
 func nextRevision(revision uint64) uint64 { return revision + 1 }

@@ -115,10 +115,16 @@ type Region struct {
 	Height    float64 `json:"height"`
 }
 
+type CaptureBudget struct {
+	MaxEdge        int     `json:"max_edge"`
+	WarnScaleBelow float64 `json:"warn_scale_below"`
+}
+
 type Image struct {
-	PNG    []byte `json:"-"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	PNG          []byte  `json:"-"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	CaptureScale float64 `json:"capture_scale,omitempty"`
 }
 
 type UnitRect struct {
@@ -139,9 +145,25 @@ type OCRRequest struct {
 }
 
 type OCRResult struct {
-	Image  Image      `json:"-"`
-	Text   string     `json:"text"`
-	Blocks []OCRBlock `json:"blocks,omitempty"`
+	Image      Image      `json:"-"`
+	Text       string     `json:"text"`
+	Blocks     []OCRBlock `json:"blocks,omitempty"`
+	Downscaled bool       `json:"downscaled,omitempty"`
+}
+
+type OCRSummary struct {
+	Text        string     `json:"text"`
+	Blocks      []OCRBlock `json:"blocks,omitempty"`
+	ImageWidth  int        `json:"image_width,omitempty"`
+	ImageHeight int        `json:"image_height,omitempty"`
+	Downscaled  bool       `json:"downscaled,omitempty"`
+}
+
+type OCRPreview struct {
+	Image      Image
+	Text       string
+	Blocks     []OCRBlock
+	Downscaled bool
 }
 
 type TranslateRequest struct {
@@ -175,17 +197,18 @@ type TaskSnapshot struct {
 	SourceText string          `json:"source_text,omitempty"`
 	Source     string          `json:"source,omitempty"`
 	Target     string          `json:"target,omitempty"`
-	OCR        *OCRResult      `json:"ocr,omitempty"`
+	OCR        *OCRSummary     `json:"ocr,omitempty"`
 	Results    []ServiceResult `json:"results,omitempty"`
 	Error      *Failure        `json:"error,omitempty"`
 }
 
 type Event struct {
-	Ref       TaskRef        `json:"ref"`
-	Kind      string         `json:"kind"`
-	Phase     string         `json:"phase,omitempty"`
-	ServiceID string         `json:"service_id,omitempty"`
-	Delta     string         `json:"delta,omitempty"`
-	Result    *ServiceResult `json:"result,omitempty"`
-	Task      *TaskSnapshot  `json:"task,omitempty"`
+	Ref        TaskRef        `json:"ref"`
+	Kind       string         `json:"kind"`
+	Phase      string         `json:"phase,omitempty"`
+	ServiceID  string         `json:"service_id,omitempty"`
+	Delta      string         `json:"delta,omitempty"`
+	Result     *ServiceResult `json:"result,omitempty"`
+	Task       *TaskSnapshot  `json:"task,omitempty"`
+	OCRPreview *OCRPreview    `json:"-"`
 }

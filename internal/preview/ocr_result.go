@@ -10,16 +10,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (m *Model) SetOCRResult(result domain.OCRResult) error {
-	bitmap, err := ui.DecodeBitmap(result.Image.PNG)
+const ocrPreviewMaxSide = 1024
+
+func (m *Model) SetOCRPreview(preview domain.OCRPreview) error {
+	bitmap, err := ui.DecodeBitmapScaled(preview.Image.PNG, ocrPreviewMaxSide)
 	if err != nil {
 		return err
 	}
 	m.ocrResultImage = bitmap
-	m.ocrResultImageWidth = result.Image.Width
-	m.ocrResultImageHeight = result.Image.Height
-	m.ocrResultText = result.Text
-	m.ocrResultBlocks = result.Blocks
+	m.ocrResultImageWidth = preview.Image.Width
+	m.ocrResultImageHeight = preview.Image.Height
+	m.ocrResultText = preview.Text
+	m.ocrResultBlocks = preview.Blocks
+	m.ocrResultDownscaled = preview.Downscaled
 	m.ocrView.Update(nextRevision)
 	return nil
 }
@@ -30,6 +33,7 @@ func (m *Model) ClearOCRResult() {
 	m.ocrResultImageHeight = 0
 	m.ocrResultText = ""
 	m.ocrResultBlocks = nil
+	m.ocrResultDownscaled = false
 	m.ocrView.Update(nextRevision)
 }
 
@@ -54,6 +58,10 @@ func (m *Model) ocrResultContent(d design) {
 				}
 			})
 			ui.Spacer()
+			if m.ocrResultDownscaled {
+				ui.Text(t.OCRDownscaledNotice).Role(ui.RoleStatus).
+					Style(s.SingleLine(true), s.Padding(0, 8), s.FontSize(10.5), s.TextColor(d.activity))
+			}
 
 			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
 		})
