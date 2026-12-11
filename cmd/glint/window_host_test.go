@@ -154,6 +154,8 @@ func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
 	host := newWindowHost(model)
 	host.menuSettings = &mygo.MenuItem{Label: "设置…"}
 	host.traySettings = &mygo.MenuItem{Label: "设置…"}
+	host.menuCheckUpdates = &mygo.MenuItem{Label: "检查更新…"}
+	host.trayCheckUpdates = &mygo.MenuItem{Label: "检查更新…"}
 	host.menuInput = &mygo.MenuItem{Label: "输入翻译"}
 	host.trayInput = &mygo.MenuItem{Label: "输入翻译"}
 
@@ -168,6 +170,9 @@ func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
 	if host.menuSettings.Label != "Settings…" || host.traySettings.Label != "Settings…" {
 		t.Fatalf("settings menu labels = %q / %q", host.menuSettings.Label, host.traySettings.Label)
 	}
+	if host.menuCheckUpdates.Label != "Check for Updates…" || host.trayCheckUpdates.Label != "Check for Updates…" {
+		t.Fatalf("check updates menu labels = %q / %q", host.menuCheckUpdates.Label, host.trayCheckUpdates.Label)
+	}
 	if host.menuInput.Label != "Input Translate" || host.trayInput.Label != "Input Translate" {
 		t.Fatalf("input menu labels = %q / %q", host.menuInput.Label, host.trayInput.Label)
 	}
@@ -178,8 +183,8 @@ func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
 	if i18n.Active() != i18n.LangZH || model.Locale != i18n.LangZH {
 		t.Fatalf("system zh locale = %q / %q, want %q", i18n.Active(), model.Locale, i18n.LangZH)
 	}
-	if host.menuSettings.Label != "设置…" || host.trayInput.Label != "输入翻译" {
-		t.Fatalf("restored zh menu labels = %q / %q", host.menuSettings.Label, host.trayInput.Label)
+	if host.menuSettings.Label != "设置…" || host.trayCheckUpdates.Label != "检查更新…" || host.trayInput.Label != "输入翻译" {
+		t.Fatalf("restored zh menu labels = %q / %q / %q", host.menuSettings.Label, host.trayCheckUpdates.Label, host.trayInput.Label)
 	}
 }
 

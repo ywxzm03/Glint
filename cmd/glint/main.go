@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"glint/internal/domain"
@@ -24,14 +25,16 @@ import (
 )
 
 type appWindow struct {
-	model           *preview.Model
-	host            *windowHost
-	profile         string
-	runtime         *runtimeServices
-	translation     *translationController
-	settingsManager *settings.Manager
-	settingsCancel  func()
-	updaterCancel   func()
+	model                  *preview.Model
+	host                   *windowHost
+	profile                string
+	runtime                *runtimeServices
+	translation            *translationController
+	settingsManager        *settings.Manager
+	settingsCancel         func()
+	updaterCancel          func()
+	updaterInstalledCancel func()
+	updateInstalled        atomic.Bool
 
 	shutdownMu       sync.Mutex
 	shutdownStarted  bool
@@ -187,6 +190,10 @@ func (a *appWindow) prepareShutdown() {
 			a.updaterCancel()
 			a.updaterCancel = nil
 		}
+		if a.updaterInstalledCancel != nil {
+			a.updaterInstalledCancel()
+			a.updaterInstalledCancel = nil
+		}
 	})
 }
 
@@ -254,7 +261,7 @@ func (a *appWindow) ready() {
 	}
 	a.model.SetConfig(a.settingsManager.Current())
 	a.model.SetAppVersion(mygo.App.Version())
-	a.model.SetUpdateState(currentUpdateState())
+	a.model.SetUpdateState(a.currentUpdateState())
 	a.model.SettingsCommands = preview.SettingsCommands{
 		SavePreferences:       a.settingsManager.SavePreferences,
 		SaveService:           a.settingsManager.SaveService,
@@ -266,18 +273,15 @@ func (a *appWindow) ready() {
 		SetAutomaticChecks:    updater.SetAutomaticChecks,
 		SetAutomaticDownloads: updater.SetAutomaticDownloads,
 		CheckForUpdates:       updater.CheckForUpdates,
+		RelaunchForUpdate:     func() { mygo.App.Relaunch() },
 	}
 	a.host.install(a.translation, func() settings.Hotkeys {
 		return a.settingsManager.Current().Hotkeys
 	})
-	a.updaterCancel = updater.OnChange(func() {
-		a.operationsMu.Lock()
-		if !a.operationsStopped && a.host != nil {
-			a.host.updateSettings(func() {
-				a.model.SetUpdateState(currentUpdateState())
-			})
-		}
-		a.operationsMu.Unlock()
+	a.updaterCancel = updater.OnChange(a.syncUpdateState)
+	a.updaterInstalledCancel = updater.OnInstalled(func() {
+		a.updateInstalled.Store(true)
+		a.syncUpdateState()
 	})
 
 	if os.Getenv("GLINT_PREVIEW") == "translation" {
@@ -306,12 +310,25 @@ func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {
 	return store, cfg
 }
 
-func currentUpdateState() preview.UpdateState {
+func (a *appWindow) currentUpdateState() preview.UpdateState {
 	return preview.UpdateState{
 		AutomaticChecks:    updater.AutomaticChecks(),
 		AutomaticDownloads: updater.AutomaticDownloads(),
 		LastCheck:          updater.LastCheck(),
+		AvailableVersion:   updater.AvailableVersion(),
+		Installed:          a.updateInstalled.Load(),
 	}
+}
+
+func (a *appWindow) syncUpdateState() {
+	a.operationsMu.Lock()
+	if !a.operationsStopped && a.host != nil {
+		state := a.currentUpdateState()
+		a.host.updateSettings(func() {
+			a.model.SetUpdateState(state)
+		})
+	}
+	a.operationsMu.Unlock()
 }
 
 func (a *appWindow) handleSettingsChanged(previous, saved settings.Config) {

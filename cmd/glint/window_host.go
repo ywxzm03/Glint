@@ -52,21 +52,23 @@ type windowHost struct {
 	localeSynced      bool
 	localeUnsub       func()
 
-	shortcutChords  []string
-	shortcutCapture bool
-	shortcutMu      sync.Mutex
-	shortcutTimer   *time.Timer
-	shortcutSeq     uint64
-	menuSettings    *mygo.MenuItem
-	menuInput       *mygo.MenuItem
-	menuSelection   *mygo.MenuItem
-	menuScreenshot  *mygo.MenuItem
-	menuOCR         *mygo.MenuItem
-	traySettings    *mygo.MenuItem
-	trayInput       *mygo.MenuItem
-	traySelection   *mygo.MenuItem
-	trayScreenshot  *mygo.MenuItem
-	trayOCR         *mygo.MenuItem
+	shortcutChords   []string
+	shortcutCapture  bool
+	shortcutMu       sync.Mutex
+	shortcutTimer    *time.Timer
+	shortcutSeq      uint64
+	menuSettings     *mygo.MenuItem
+	menuCheckUpdates *mygo.MenuItem
+	menuInput        *mygo.MenuItem
+	menuSelection    *mygo.MenuItem
+	menuScreenshot   *mygo.MenuItem
+	menuOCR          *mygo.MenuItem
+	traySettings     *mygo.MenuItem
+	trayCheckUpdates *mygo.MenuItem
+	trayInput        *mygo.MenuItem
+	traySelection    *mygo.MenuItem
+	trayScreenshot   *mygo.MenuItem
+	trayOCR          *mygo.MenuItem
 
 	resizeMu          sync.Mutex
 	resizeAnimator    *preview.WindowHeightAnimator
@@ -379,6 +381,10 @@ func (h *windowHost) installMenu() {
 		Accelerator: settingsMenuShortcut,
 		Click:       func(*mygo.MenuItem, *mygo.Window) { h.showSettings() },
 	}
+	h.menuCheckUpdates = &mygo.MenuItem{
+		Label: t.MenuCheckUpdates,
+		Click: func(*mygo.MenuItem, *mygo.Window) { h.checkForUpdates() },
+	}
 	h.menuInput = items.input
 	h.menuSelection = items.selection
 	h.menuScreenshot = items.screenshot
@@ -386,6 +392,8 @@ func (h *windowHost) installMenu() {
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Glint", Submenu: []*mygo.MenuItem{
 			h.menuSettings,
+			h.menuCheckUpdates,
+			mygo.Separator(),
 			items.input,
 			items.selection,
 			items.screenshot,
@@ -405,6 +413,10 @@ func (h *windowHost) installTray() {
 		Label: t.MenuSettings,
 		Click: func(*mygo.MenuItem, *mygo.Window) { h.showSettings() },
 	}
+	h.trayCheckUpdates = &mygo.MenuItem{
+		Label: t.MenuCheckUpdates,
+		Click: func(*mygo.MenuItem, *mygo.Window) { h.checkForUpdates() },
+	}
 	h.trayInput = items.input
 	h.traySelection = items.selection
 	h.trayScreenshot = items.screenshot
@@ -416,6 +428,8 @@ func (h *windowHost) installTray() {
 		ToolTip:        "Glint",
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			h.traySettings,
+			h.trayCheckUpdates,
+			mygo.Separator(),
 			items.input,
 			items.selection,
 			items.screenshot,
@@ -619,6 +633,7 @@ func (h *windowHost) refreshMenuLabels() {
 		label string
 	}{
 		{h.menuSettings, h.traySettings, t.MenuSettings},
+		{h.menuCheckUpdates, h.trayCheckUpdates, t.MenuCheckUpdates},
 		{h.menuInput, h.trayInput, t.MenuInput},
 		{h.menuSelection, h.traySelection, t.MenuSelection},
 		{h.menuScreenshot, h.trayScreenshot, t.MenuScreenshot},
@@ -661,6 +676,12 @@ func (h *windowHost) syncWindowAppearance() {
 		}
 		_ = w.SetBackgroundColor(bgHex)
 		w.SetWindowButtonsTheme(buttonsTheme)
+	}
+}
+
+func (h *windowHost) checkForUpdates() {
+	if h.model != nil && h.model.SettingsCommands.CheckForUpdates != nil {
+		h.model.SettingsCommands.CheckForUpdates()
 	}
 }
 

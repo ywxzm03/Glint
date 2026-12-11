@@ -127,20 +127,24 @@ type Messages struct {
 	OCRAutoCopyD       string
 
 	// About & updates
-	AboutTagline      string
-	UpdatesGroup      string
-	AutoCheckUpdates  string
-	AutoCheckBase     string
-	AutoDownloads     string
-	AutoDownloadsD    string
-	CurrentVersion    string
-	UnknownVersion    string
-	CheckForUpdates   string
-	LastCheckedPrefix string
-	JustNow           string
-	MinutesAgoFmt     string
-	HoursAgoFmt       string
-	DaysAgoFmt        string
+	AboutTagline       string
+	UpdatesGroup       string
+	AutoCheckUpdates   string
+	AutoCheckBase      string
+	AutoDownloads      string
+	AutoDownloadsD     string
+	CurrentVersion     string
+	UnknownVersion     string
+	CheckForUpdates    string
+	RestartToUpdate    string
+	UpdateAvailableFmt string
+	UpdateReadyFmt     string
+	UpdateReadyGeneric string
+	LastCheckedPrefix  string
+	JustNow            string
+	MinutesAgoFmt      string
+	HoursAgoFmt        string
+	DaysAgoFmt         string
 
 	// Services page & editor
 	ServiceGroupTranslate  string
@@ -193,6 +197,7 @@ type Messages struct {
 
 	// Desktop chrome (menus, tray, overlay, notifications)
 	MenuSettings        string
+	MenuCheckUpdates    string
 	MenuInput           string
 	MenuSelection       string
 	MenuScreenshot      string
@@ -249,20 +254,24 @@ var zhMessages = Messages{
 	OCRAutoCopy:        "自动复制结果",
 	OCRAutoCopyD:       "识别完成后写入剪贴板",
 
-	AboutTagline:      "一个简洁、安静、且优雅的翻译工具",
-	UpdatesGroup:      "更新",
-	AutoCheckUpdates:  "自动检查更新",
-	AutoCheckBase:     "每天检查一次是否有新版本",
-	AutoDownloads:     "自动下载并安装",
-	AutoDownloadsD:    "在后台下载新版本，下次打开时生效",
-	CurrentVersion:    "当前版本",
-	UnknownVersion:    "未知",
-	CheckForUpdates:   "检查更新",
-	LastCheckedPrefix: "；上次检查：",
-	JustNow:           "刚刚",
-	MinutesAgoFmt:     "%d 分钟前",
-	HoursAgoFmt:       "%d 小时前",
-	DaysAgoFmt:        "%d 天前",
+	AboutTagline:       "一个简洁、安静、且优雅的翻译工具",
+	UpdatesGroup:       "更新",
+	AutoCheckUpdates:   "自动检查更新",
+	AutoCheckBase:      "每天检查一次是否有新版本",
+	AutoDownloads:      "自动下载并安装",
+	AutoDownloadsD:     "在后台下载新版本，下次打开时生效",
+	CurrentVersion:     "当前版本",
+	UnknownVersion:     "未知",
+	CheckForUpdates:    "检查更新",
+	RestartToUpdate:    "重启并更新",
+	UpdateAvailableFmt: "发现新版本 %s",
+	UpdateReadyFmt:     "新版本 %s 已就绪，重启即可生效",
+	UpdateReadyGeneric: "新版本已就绪，重启即可生效",
+	LastCheckedPrefix:  "；上次检查：",
+	JustNow:            "刚刚",
+	MinutesAgoFmt:      "%d 分钟前",
+	HoursAgoFmt:        "%d 小时前",
+	DaysAgoFmt:         "%d 天前",
 
 	ServiceGroupTranslate:  "翻译",
 	ServiceGroupOCR:        "OCR",
@@ -311,6 +320,7 @@ var zhMessages = Messages{
 	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "设置…",
+	MenuCheckUpdates:    "检查更新…",
 	MenuInput:           "输入翻译",
 	MenuSelection:       "划词翻译",
 	MenuScreenshot:      "截图翻译",
@@ -366,20 +376,24 @@ var enMessages = Messages{
 	OCRAutoCopy:        "Auto-Copy Result",
 	OCRAutoCopyD:       "Copy recognized text to clipboard automatically",
 
-	AboutTagline:      "A minimal, quiet, and refined translation tool",
-	UpdatesGroup:      "Updates",
-	AutoCheckUpdates:  "Check for updates automatically",
-	AutoCheckBase:     "Check for new versions once a day",
-	AutoDownloads:     "Download and install automatically",
-	AutoDownloadsD:    "Download updates in the background for next launch",
-	CurrentVersion:    "Version",
-	UnknownVersion:    "Unknown",
-	CheckForUpdates:   "Check for Updates",
-	LastCheckedPrefix: "; last checked: ",
-	JustNow:           "just now",
-	MinutesAgoFmt:     "%d min ago",
-	HoursAgoFmt:       "%d hr ago",
-	DaysAgoFmt:        "%d days ago",
+	AboutTagline:       "A minimal, quiet, and refined translation tool",
+	UpdatesGroup:       "Updates",
+	AutoCheckUpdates:   "Check for updates automatically",
+	AutoCheckBase:      "Check for new versions once a day",
+	AutoDownloads:      "Download and install automatically",
+	AutoDownloadsD:     "Download updates in the background for next launch",
+	CurrentVersion:     "Version",
+	UnknownVersion:     "Unknown",
+	CheckForUpdates:    "Check for Updates",
+	RestartToUpdate:    "Restart to Update",
+	UpdateAvailableFmt: "Version %s available",
+	UpdateReadyFmt:     "Version %s ready to install on restart",
+	UpdateReadyGeneric: "Update ready to install on restart",
+	LastCheckedPrefix:  "; last checked: ",
+	JustNow:            "just now",
+	MinutesAgoFmt:      "%d min ago",
+	HoursAgoFmt:        "%d hr ago",
+	DaysAgoFmt:         "%d days ago",
 
 	ServiceGroupTranslate:  "Translation",
 	ServiceGroupOCR:        "OCR",
@@ -428,6 +442,7 @@ var enMessages = Messages{
 	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "Settings…",
+	MenuCheckUpdates:    "Check for Updates…",
 	MenuInput:           "Input Translate",
 	MenuSelection:       "Selection Translate",
 	MenuScreenshot:      "Screenshot Translate",
@@ -510,6 +525,20 @@ func (m Messages) UpdateCheckSubtitle(now, lastCheck time.Time) string {
 		ago = fmt.Sprintf(m.DaysAgoFmt, int(elapsed/(24*time.Hour)))
 	}
 	return m.AutoCheckBase + m.LastCheckedPrefix + ago
+}
+
+func (m Messages) UpdateVersionDetail(available string, installed bool) string {
+	available = strings.TrimSpace(available)
+	if installed {
+		if available != "" {
+			return fmt.Sprintf(m.UpdateReadyFmt, available)
+		}
+		return m.UpdateReadyGeneric
+	}
+	if available != "" {
+		return fmt.Sprintf(m.UpdateAvailableFmt, available)
+	}
+	return ""
 }
 
 func (m Messages) LanguageOptionLabel(setting string) string {

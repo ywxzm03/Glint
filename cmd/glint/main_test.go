@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +25,10 @@ func TestPackagedAppStartsAsAccessory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var config struct {
+		Updates struct {
+			PublicKey string `json:"publicKey"`
+			GitHub    string `json:"github"`
+		} `json:"updates"`
 		MacOS struct {
 			MinimumSystemVersion string `json:"minimumSystemVersion"`
 			InfoPlist            struct {
@@ -37,6 +44,13 @@ func TestPackagedAppStartsAsAccessory(t *testing.T) {
 	}
 	if config.MacOS.MinimumSystemVersion != "13.0" {
 		t.Fatalf("minimum macOS = %q, want 13.0", config.MacOS.MinimumSystemVersion)
+	}
+	if strings.Count(config.Updates.GitHub, "/") != 1 {
+		t.Fatalf("updates.github = %q, want owner/repo", config.Updates.GitHub)
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(config.Updates.PublicKey))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		t.Fatalf("updates.publicKey invalid (len=%d, err=%v)", len(key), err)
 	}
 }
 

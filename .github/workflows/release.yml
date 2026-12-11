@@ -23,10 +23,10 @@ jobs:
         include:
           - os: macos-latest
             target: darwin-universal
-            asset: dist/darwin-universal/*.dmg
+            installer: '*.dmg'
           - os: windows-latest
             target: windows-amd64
-            asset: dist/windows-amd64/*-setup-*-amd64.exe
+            installer: '*-setup-*-amd64.exe'
     env:
       CGO_ENABLED: '0'
     steps:
@@ -52,23 +52,70 @@ jobs:
           jq --arg version "$version" '.version = $version' mygo.json > mygo.release.json
           mv mygo.release.json mygo.json
 
-      - name: Build universal macOS DMG
+      - name: Verify update signing key
+        shell: bash
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$MYGO_UPDATER_PRIVATE_KEY" ]]; then
+            echo 'MYGO_UPDATER_PRIVATE_KEY secret is required to sign auto-updates.' >&2
+            exit 1
+          fi
+
+      - name: Build universal macOS DMG and update archive
         if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           go tool mygo build -platform darwin/universal -o dist -sign - -skip-notarize
           app=dist/darwin-universal/Glint.app
           lipo "$app/Contents/MacOS/Glint" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
 
-      - name: Build Windows x64 installer
+      - name: Build Windows x64 installer and update archive
         if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform windows/amd64 -o dist
 
-      - name: Upload installer
+      - name: Stage release assets
+        shell: bash
+        run: |
+          shopt -s nullglob
+          out="dist/${{ matrix.target }}"
+          installers=($out/${{ matrix.installer }})
+          archives=("$out"/*-"${{ matrix.target }}".tar.gz)
+          manifest="$out/update-${{ matrix.target }}.json"
+          deltas=("$out"/*-"${{ matrix.target }}".delta)
+
+          if [[ ${#installers[@]} -ne 1 || ! -s "${installers[0]}" ]]; then
+            echo "Expected installer matching $out/${{ matrix.installer }}." >&2
+            exit 1
+          fi
+          if [[ ${#archives[@]} -ne 1 || ! -s "${archives[0]}" ]]; then
+            echo "Expected signed update archive matching $out/*-${{ matrix.target }}.tar.gz." >&2
+            exit 1
+          fi
+          if [[ ! -s "$manifest" ]]; then
+            echo "Expected signed update manifest $manifest." >&2
+            exit 1
+          fi
+
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp "${installers[0]}" "${archives[0]}" "$manifest" release-assets/
+          if [[ ${#deltas[@]} -gt 0 ]]; then
+            cp "${deltas[@]}" release-assets/
+          fi
+          ls -la release-assets
+
+      - name: Upload release assets
         uses: actions/upload-artifact@v7
         with:
           name: glint-${{ matrix.target }}
-          path: ${{ matrix.asset }}
+          path: release-assets/*
           if-no-files-found: error
           overwrite: true
 
@@ -80,32 +127,44 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download installers
+      - name: Download release assets
         uses: actions/download-artifact@v8
         with:
           pattern: glint-*
           path: packages
           merge-multiple: true
 
-      - name: Create or update draft
+      - name: Create or update release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
           mac=(packages/*.dmg)
           windows=(packages/*-setup-*-amd64.exe)
-          if [[ ! -s "${mac[0]}" || ! -s "${windows[0]}" ]]; then
-            echo 'The macOS DMG and Windows installer are both required.' >&2
-            exit 1
-          fi
+          mac_archive=(packages/*-darwin-universal.tar.gz)
+          windows_archive=(packages/*-windows-amd64.tar.gz)
+          deltas=(packages/*.delta)
+          manifests=(packages/update-darwin-universal.json packages/update-windows-amd64.json)
 
-          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-            if [[ "$draft" == true ]]; then
-              gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            else
-              gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY"
+          for required in \
+            "${mac[0]:-}" \
+            "${windows[0]:-}" \
+            "${mac_archive[0]:-}" \
+            "${windows_archive[0]:-}" \
+            "${manifests[@]}"; do
+            if [[ ! -s "$required" ]]; then
+              echo "Missing required release asset: $required" >&2
+              exit 1
             fi
+          done
+
+          payloads=("${mac[@]}" "${windows[@]}" "${mac_archive[@]}" "${windows_archive[@]}" "${deltas[@]}")
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Upload archives and deltas before manifests so clients never fetch a manifest pointing to missing files.
+            gh release upload "$GITHUB_REF_NAME" "${payloads[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$GITHUB_REF_NAME" "${payloads[@]}" "${manifests[@]}" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
           fi

@@ -319,21 +319,50 @@ func (m *Model) updatesGroup(d design) {
 		)
 		settingsRowDivider(d)
 		ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				m.updateView.Get()
-				return t.CurrentVersion + " " + m.displayVersion()
-			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-
-			button := ui.ButtonBase().Key("settings-check-updates").Label(t.CheckForUpdates).
-				Style(s.Height(28), s.Padding(0, 12), s.Radius(7), s.Cursor(s.CursorPointer),
-					s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.text),
-					s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong.Mix(d.text, 0.14))),
-					s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
-					buttonPressMotion)
-			applyCardElevation(button, d).Children(func() {
-				ui.Text(t.CheckForUpdates).Style(s.FontSize(11.5), s.FontWeight(560))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(func() string {
+					m.updateView.Get()
+					return t.CurrentVersion + " " + m.displayVersion()
+				}).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+				ui.Dynamic(func() {
+					m.updateView.Get()
+					detail := t.UpdateVersionDetail(m.UpdateState.AvailableVersion, m.UpdateState.Installed)
+					if detail == "" {
+						return
+					}
+					color := d.accentSoft
+					if !m.UpdateState.Installed {
+						color = d.muted
+					}
+					ui.Text(detail).Style(s.FontSize(10.5), s.TextColor(color))
+				})
 			})
-			button.OnClick(m.checkForUpdates)
+
+			ui.Dynamic(func() {
+				m.updateView.Get()
+				label := t.CheckForUpdates
+				action := m.checkForUpdates
+				bg := d.elevated
+				border := d.borderStrong
+				textColor := d.text
+				if m.UpdateState.Installed {
+					label = t.RestartToUpdate
+					action = m.relaunchForUpdate
+					bg = d.accentQuiet
+					border = d.accent
+					textColor = d.accentSoft
+				}
+				button := ui.ButtonBase().Key("settings-check-updates").Label(label).
+					Style(s.Height(28), s.Padding(0, 12), s.Radius(7), s.Cursor(s.CursorPointer),
+						s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(textColor),
+						s.Hover(s.Background(d.surfaceHover), s.BorderColor(border.Mix(d.text, 0.14))),
+						s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
+						buttonPressMotion)
+				applyCardElevation(button, d).Children(func() {
+					ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(560))
+				})
+				button.OnClick(action)
+			})
 		})
 	})
 }

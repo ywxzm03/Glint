@@ -6,6 +6,10 @@
   "main": "./cmd/glint",
   "icon": "resources/icon.png",
   "out": "build",
+  "updates": {
+    "publicKey": "D1fQ8R51MitJWAK3MglmOSgCIjeHtbYeeNoE9C4Fvpg=",
+    "github": "ywxzm03/Glint"
+  },
   "macos": {
     "signingIdentity": "-",
     "entitlements": "Glint.entitlements",

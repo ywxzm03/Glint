@@ -65,6 +65,8 @@ type UpdateState struct {
 	AutomaticChecks    bool
 	AutomaticDownloads bool
 	LastCheck          time.Time
+	AvailableVersion   string
+	Installed          bool
 }
 
 type SettingsCommands struct {
@@ -78,6 +80,7 @@ type SettingsCommands struct {
 	SetAutomaticChecks    func(bool)
 	SetAutomaticDownloads func(bool)
 	CheckForUpdates       func()
+	RelaunchForUpdate     func()
 }
 
 type Model struct {

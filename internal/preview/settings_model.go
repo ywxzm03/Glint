@@ -489,6 +489,12 @@ func (m *Model) checkForUpdates() {
 	}
 }
 
+func (m *Model) relaunchForUpdate() {
+	if m.SettingsCommands.RelaunchForUpdate != nil {
+		m.SettingsCommands.RelaunchForUpdate()
+	}
+}
+
 func (m *Model) nextServiceID(providerID domain.ProviderID) string {
 	base := string(providerID)
 	used := map[string]bool{}

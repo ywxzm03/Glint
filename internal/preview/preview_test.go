@@ -1727,8 +1727,10 @@ func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
 		checkedCount  int
 	)
 	model.SettingsCommands.SetAutomaticChecks = func(on bool) { autoChecks = on }
+	relaunchCount := 0
 	model.SettingsCommands.SetAutomaticDownloads = func(on bool) { autoDownloads = on }
 	model.SettingsCommands.CheckForUpdates = func() { checkedCount++ }
+	model.SettingsCommands.RelaunchForUpdate = func() { relaunchCount++ }
 
 	tester := newTimedTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	if err := tester.Click("关于"); err != nil {
@@ -1789,6 +1791,35 @@ func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
 	}
 	if checkedCount != 1 {
 		t.Fatalf("checkForUpdates calls = %d, want 1", checkedCount)
+	}
+
+	model.SetUpdateState(UpdateState{
+		AutomaticChecks:    false,
+		AutomaticDownloads: true,
+		LastCheck:          tester.Now(),
+		AvailableVersion:   "0.2.0",
+	})
+	tester.Frame()
+	if !tester.HasText("发现新版本 0.2.0") {
+		t.Fatalf("about page should show available version, texts=%q", tester.Texts())
+	}
+
+	model.SetUpdateState(UpdateState{
+		AutomaticChecks:    false,
+		AutomaticDownloads: true,
+		LastCheck:          tester.Now(),
+		AvailableVersion:   "0.2.0",
+		Installed:          true,
+	})
+	tester.Frame()
+	if !tester.HasText("新版本 0.2.0 已就绪，重启即可生效") {
+		t.Fatalf("about page should show installed update status, texts=%q", tester.Texts())
+	}
+	if err := tester.Click("重启并更新"); err != nil {
+		t.Fatal(err)
+	}
+	if relaunchCount != 1 {
+		t.Fatalf("relaunchForUpdate calls = %d, want 1", relaunchCount)
 	}
 }
 
