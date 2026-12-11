@@ -10,3 +10,6 @@
 - **Input Translate**: Open the floating window anytime to type and translate
 - **Screenshot**: Extract text from any screen area with optional auto-copy to clipboard
 - **Multi-Service Support**: Supports multiple providers (currently Volcengine, DeepL, and Zhipu)
+
+## LICENSE
+[MIT](.LICENSE)
