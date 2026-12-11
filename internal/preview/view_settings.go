@@ -213,7 +213,7 @@ func settingsCard(d design, body func()) {
 
 func settingsGroup(d design, title string, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		ui.Text(title).Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(d.muted), s.Padding(0, 2))
+		ui.Text(title).Style(s.FontSize(11), s.FixedLineHeight(16), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(d.muted), s.Padding(0, 2))
 		settingsCard(d, body)
 	})
 }
