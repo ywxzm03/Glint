@@ -57,7 +57,7 @@ jobs:
         run: |
           go tool mygo build -platform darwin/universal -o dist -sign - -skip-notarize
           app=dist/darwin-universal/Glint.app
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Glint"
+          lipo "$app/Contents/MacOS/Glint" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
 
       - name: Build Windows x64 installer
@@ -99,12 +99,12 @@ jobs:
             exit 1
           fi
 
-          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
-            if [[ "$draft" != true ]]; then
-              echo 'This release has already been published.' >&2
-              exit 1
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            else
+              gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY"
             fi
-            gh release upload "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "${mac[@]}" "${windows[@]}" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
