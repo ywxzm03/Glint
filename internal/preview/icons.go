@@ -15,6 +15,16 @@ func shapeIcon(inner string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + inner + `</svg>`))
 }
 
+const (
+	speakerBodyPath  = `<path d="M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z"/>`
+	speakerInnerPath = `<path d="M16.463 8.288a5.25 5.25 0 0 1 0 7.424"/>`
+	speakerOuterPath = `<path d="M19.114 5.636a9 9 0 0 1 0 12.728"/>`
+)
+
+func speakerIcon(paths string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+}
+
 var (
 	//go:embed assets/providers/zhipu.png
 	zhipuIconPNG []byte
@@ -85,11 +95,15 @@ var (
 <path fill="currentColor" d="M6.4 0h11.2C19.6 0 21 1.2 21 2.8s-1.4 2.8-3.4 2.8h-2.4v4.1C19.9 11 23.7 15.3 24 21.2c0 .45-.35.8-.8.8H.8c-.45 0-.8-.35-.8-.8.3-5.9 4.1-10.2 8.8-11.5V5.6H6.4C4.4 5.6 3 4.4 3 2.8S4.4 0 6.4 0Z"/>
 <path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M9.8 20.8c.35 4.5 1.1 10.1 1.65 14.8M14.2 20.8c-.35 4.5-1.1 10.1-1.65 14.8"/>
 </svg>`))
-	iconSwap      = lineIcon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`)
-	iconChevron   = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
-	resultChevron = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`))
-	iconCopy      = lineIcon(`<rect x="8.5" y="8.5" width="10.5" height="10.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>`)
-	iconCheck     = lineIcon(`<path d="M5 12.5 9.8 17 19 7.5"/>`)
-	iconEye       = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
-	iconEyeOff    = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
+	iconSwap             = lineIcon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`)
+	iconChevron          = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
+	resultChevron        = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`))
+	iconCopy             = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></svg>`))
+	iconSpeaker          = speakerIcon(speakerBodyPath + speakerInnerPath + speakerOuterPath)
+	iconSpeakerBody      = speakerIcon(speakerBodyPath)
+	iconSpeakerWaveInner = speakerIcon(speakerInnerPath)
+	iconSpeakerWaveOuter = speakerIcon(speakerOuterPath)
+	iconCheck            = lineIcon(`<path d="M5 12.5 9.8 17 19 7.5"/>`)
+	iconEye              = lineIcon(`<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.5"/>`)
+	iconEyeOff           = lineIcon(`<path d="M3 3 21 21"/><path d="M10.6 6.2c.5-.1.9-.2 1.4-.2 6 0 9.5 6 9.5 6a18 18 0 0 1-2.7 3.4M6.4 6.4C3.9 8.1 2.5 12 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`)
 )

@@ -48,6 +48,9 @@ func TestLocalizedFormatting(t *testing.T) {
 	if got := zh.CharacterCount(1); got != "1 字" {
 		t.Fatalf("zh count = %q", got)
 	}
+	if got := zh.SpeakTranslationLabel("DeepL"); got != "朗读 DeepL 译文" {
+		t.Fatalf("zh speak label = %q", got)
+	}
 
 	en := For(LangEN)
 	if got := en.UpdateCheckSubtitle(now, now.Add(-3*time.Hour)); got != "Check for new versions once a day; last checked: 3 hr ago" {
@@ -58,5 +61,8 @@ func TestLocalizedFormatting(t *testing.T) {
 	}
 	if got := en.CharacterCount(4); got != "4 chars" {
 		t.Fatalf("en plural count = %q", got)
+	}
+	if got := en.SpeakTranslationLabel("DeepL"); got != "Read DeepL translation aloud" {
+		t.Fatalf("en speak label = %q", got)
 	}
 }

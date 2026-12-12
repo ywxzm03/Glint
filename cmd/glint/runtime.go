@@ -8,6 +8,7 @@ import (
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
+	"glint/internal/speech"
 	"glint/internal/workflow"
 )
 
@@ -15,6 +16,7 @@ type runtimeServices struct {
 	Ports           workflow.Ports
 	Credentials     settings.CredentialStore
 	Validator       settings.ServiceValidator
+	Speech          speech.Speaker
 	selectionTarget func() string
 	Lifecycle       runtimeLifecycle
 }
@@ -28,6 +30,7 @@ type platformServices struct {
 	Selection   selectionSource
 	Capture     capture.AreaSource
 	Detector    workflow.LanguageDetector
+	Speech      speech.Speaker
 	Lifecycle   runtimeLifecycle
 }
 

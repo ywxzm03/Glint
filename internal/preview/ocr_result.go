@@ -10,7 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const ocrPreviewMaxSide = 1024
+const (
+	ocrPreviewMaxSide = 1024
+	ocrSpeakKey       = "ocr-result-speak"
+)
 
 func (m *Model) SetOCRPreview(preview domain.OCRPreview) error {
 	bitmap, err := ui.DecodeBitmapScaled(preview.Image.PNG, ocrPreviewMaxSide)
@@ -23,7 +26,7 @@ func (m *Model) SetOCRPreview(preview domain.OCRPreview) error {
 	m.ocrResultText = preview.Text
 	m.ocrResultBlocks = preview.Blocks
 	m.ocrResultDownscaled = preview.Downscaled
-	m.ocrView.Update(nextRevision)
+	m.refreshOCRResult()
 	return nil
 }
 
@@ -34,6 +37,13 @@ func (m *Model) ClearOCRResult() {
 	m.ocrResultText = ""
 	m.ocrResultBlocks = nil
 	m.ocrResultDownscaled = false
+	m.refreshOCRResult()
+}
+
+func (m *Model) refreshOCRResult() {
+	if m.speechView.Peek().key == ocrSpeakKey {
+		m.resetSpeech()
+	}
 	m.ocrView.Update(nextRevision)
 }
 
@@ -100,8 +110,19 @@ func (m *Model) ocrResultContent(d design) {
 					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.accent), s.SelectionColor(d.textSelection), s.TextColor(d.text))
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
-				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
+					m.speakButton(d, ocrSpeakKey, t.SpeakOCRText, t.PlayingOCRText, text.Peek,
+						func() string { return automaticLanguage }, 24).Disabled(func() bool {
+						return m.OnSpeak == nil || strings.TrimSpace(text.Get()) == ""
+					})
 					m.copyButton(d, "ocr-result-copy", t.CopyOCRText, text.Peek, 24)
+					ui.Show(func() bool {
+						speech := m.speechView.Get()
+						return speech.key == ocrSpeakKey && speech.failed
+					}, func() {
+						ui.Text(t.OCRSpeechFailed).Role(ui.RoleStatus).
+							Style(s.FontSize(10.5), s.TextColor(d.errorText), s.SingleLine(true))
+					})
 					ui.Spacer()
 					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(text.Get())) }
 					ui.Show(func() bool { return count() > 0 }, func() {

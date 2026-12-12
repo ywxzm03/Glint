@@ -62,6 +62,8 @@ public func captureGeometry(
 }
 
 final class NativeMacOS: MacOS, @unchecked Sendable {
+    @MainActor private lazy var speechPlayer = TranslationSpeechPlayer()
+
     @MainActor
     func permissions() -> Permissions {
         Permissions(
@@ -210,6 +212,21 @@ final class NativeMacOS: MacOS, @unchecked Sendable {
             throw MacosError.ocrNoText
         }
         return language.rawValue
+    }
+
+    func speak(text: String, language: String) -> AsyncThrowingStream<Bool, Error> {
+        AsyncThrowingStream { continuation in
+            let id = UUID()
+            let start = Task { @MainActor in
+                guard !Task.isCancelled else { return }
+                speechPlayer.play(id: id, text: text, language: language, continuation: continuation)
+            }
+            continuation.onTermination = { [weak self] reason in
+                guard case .cancelled = reason else { return }
+                start.cancel()
+                Task { @MainActor in self?.speechPlayer.cancel(id: id) }
+            }
+        }
     }
 
     func readCredential(service: String, account: String) async throws -> Data {

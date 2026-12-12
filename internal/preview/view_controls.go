@@ -75,7 +75,7 @@ func (m *Model) copyButton(d design, key, label string, text func() string, size
 		}
 	})
 	button := ui.ButtonBase().Key(key).Label(label).Style(s.Width(size), s.Height(size), s.Radius(6),
-		s.Cursor(s.CursorPointer), s.TextColor(d.muted), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Cursor(s.CursorPointer), s.TextColor(d.text), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
 		s.When(copied, s.Background(d.successQuiet), s.TextColor(d.success)), buttonPressMotion)
 	reset := func(after time.Duration) {
@@ -99,7 +99,43 @@ func (m *Model) copyButton(d design, key, label string, text func() string, size
 				return iconCheck
 			}
 			return iconCopy
-		}).Style(s.Width(13.5), s.Height(13.5), s.TextColor(d.muted), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
+		}).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.text), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
+	})
+	return button
+}
+
+func (m *Model) speakButton(
+	d design,
+	key string,
+	label string,
+	playingLabel string,
+	text func() string,
+	language func() string,
+	size float32,
+) ui.Element {
+	playing := func() bool {
+		speech := m.speechView.Get()
+		return speech.key == key && speech.playing
+	}
+	button := ui.ButtonBase().Key(key).Label(func() string {
+		if playing() {
+			return playingLabel
+		}
+		return label
+	}).Style(s.Width(size), s.Height(size), s.Radius(6), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(d.surfaceHover)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.92)),
+		s.When(playing, s.Background(d.accentQuiet)), buttonPressMotion)
+	button.OnClick(func() { m.playSpeech(key, text(), language()) })
+	button.Children(func() {
+		ui.DynamicOn(playing, func(active bool) {
+			if active {
+				ui.Box().Style(s.Width(16), s.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
+					drawSpeakingIcon(p, r, d)
+				})
+				return
+			}
+			ui.Icon(iconSpeaker).Style(s.Width(16), s.Height(16), s.TextColor(d.text))
+		})
 	})
 	return button
 }

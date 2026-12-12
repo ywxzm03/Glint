@@ -3,6 +3,7 @@ package macos
 
 import (
 	"context"
+	"iter"
 
 	"github.com/egoist/mygo/native"
 )
@@ -44,6 +45,7 @@ type MacOS interface {
 	CopySelection(ctx context.Context, pid int32) (string, error)
 	CaptureRegion(ctx context.Context, region Region) (Image, error)
 	DetectLanguage(ctx context.Context, text string) (string, error)
+	Speak(ctx context.Context, text string, language string) iter.Seq2[bool, error]
 	ReadCredential(ctx context.Context, service string, account string) ([]byte, error)
 	WriteCredential(ctx context.Context, service string, account string, data []byte) error
 	DeleteCredential(ctx context.Context, service string, account string) error
@@ -57,4 +59,5 @@ var (
 	ErrCaptureFailed    = native.NewError("capture_failed")
 	ErrOCRNoText        = native.NewError("ocr_no_text")
 	ErrCredential       = native.NewError("credential")
+	ErrSpeechPlayback   = native.NewError("speech_playback")
 )

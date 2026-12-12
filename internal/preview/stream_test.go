@@ -435,8 +435,110 @@ func TestFinishedResultTextIsSelectable(t *testing.T) {
 	}
 }
 
+func TestFinishedResultSpeaksFromItsFooter(t *testing.T) {
+	model := NewModel()
+	var spokenText, spokenLanguage string
+	model.OnSpeak = func(text, language string, _ func(), _ func(error)) {
+		spokenText = text
+		spokenLanguage = language
+	}
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: "完成后的译文", Target: "ja"},
+			},
+		},
+	}
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.Frame()
+
+	speak, ok := tester.AccessByRole(ui.RoleButton, "朗读 DeepL 译文")
+	if !ok {
+		t.Fatal("the translation speak action is missing")
+	}
+	copyAction, ok := tester.AccessByRole(ui.RoleButton, "复制 DeepL 译文")
+	if !ok {
+		t.Fatal("the translation copy action is missing")
+	}
+	if speak.Bounds.X >= copyAction.Bounds.X {
+		t.Fatalf("speak bounds = %+v, copy bounds = %+v; want speak on the left", speak.Bounds, copyAction.Bounds)
+	}
+	if err := tester.Click("朗读 DeepL 译文"); err != nil {
+		t.Fatal(err)
+	}
+	if spokenText != "完成后的译文" || spokenLanguage != "ja" {
+		t.Fatalf("spoken text/language = %q/%q", spokenText, spokenLanguage)
+	}
+}
+
+func TestResultSpeechIndicatorFollowsPlayback(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded", Output: &domain.Translation{Text: "First translation"}},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "succeeded", Output: &domain.Translation{Text: "Second translation"}},
+		},
+	}
+	var started func()
+	var finished func(error)
+	model.OnSpeak = func(_, _ string, onStart func(), onFinish func(error)) {
+		started, finished = onStart, onFinish
+	}
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	defer tester.Close()
+
+	if err := tester.Click("朗读 DeepL 译文"); err != nil {
+		t.Fatal(err)
+	}
+	if started == nil || finished == nil {
+		t.Fatal("clicking the speaker did not request playback")
+	}
+	if _, ok := tester.Find("正在朗读 DeepL 译文"); ok {
+		t.Fatal("the indicator should wait for playback to start")
+	}
+	started()
+	tester.Frame()
+	if _, ok := tester.Find("正在朗读 DeepL 译文"); !ok {
+		t.Fatal("the active speaker should indicate playback")
+	}
+	previousFinish := finished
+
+	if err := tester.Click("朗读 智谱翻译 译文"); err != nil {
+		t.Fatal(err)
+	}
+	started()
+	previousFinish(nil)
+	tester.Frame()
+	if _, ok := tester.Find("正在朗读 智谱翻译 译文"); !ok {
+		t.Fatal("the previous request ended the new playback indicator")
+	}
+	finished(fmt.Errorf("speech backend failed"))
+	tester.Frame()
+	if _, ok := tester.Find("朗读 智谱翻译 译文"); !ok {
+		t.Fatal("the active speaker should return to idle after failure")
+	}
+	if !tester.HasText("无法播放译文") {
+		t.Fatal("a playback failure should be visible in the result footer")
+	}
+	if err := tester.Click("朗读 智谱翻译 译文"); err != nil {
+		t.Fatal(err)
+	}
+	started()
+	finished(nil)
+	tester.Frame()
+	if _, ok := tester.Find("朗读 智谱翻译 译文"); !ok || tester.HasText("无法播放译文") {
+		t.Fatal("a successful retry should return to idle and clear the error")
+	}
+}
+
 func TestStreamingResultHasNoCopyAction(t *testing.T) {
 	model := NewModel()
+	model.OnSpeak = func(string, string, func(), func(error)) {}
 	model.Task = &domain.TaskSnapshot{
 		Action: domain.InputTranslate,
 		State:  "running",
@@ -448,6 +550,9 @@ func TestStreamingResultHasNoCopyAction(t *testing.T) {
 	tester.Frame()
 	if _, ok := tester.Find("复制 DeepL 译文"); ok {
 		t.Fatal("streaming result should not offer copy before completion")
+	}
+	if _, ok := tester.Find("朗读 DeepL 译文"); ok {
+		t.Fatal("streaming result should not offer speech before completion")
 	}
 }
 

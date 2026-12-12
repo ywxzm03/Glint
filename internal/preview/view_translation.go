@@ -13,6 +13,11 @@ import (
 
 const providerNameWeight = 520
 
+const (
+	textActionSize = 22
+	textActionGap  = 4
+)
+
 var (
 	translationSpring = ui.Animation{
 		Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
@@ -104,11 +109,12 @@ func (m *Model) translationHeader(d design) {
 func (m *Model) translationComposer(d design) {
 	focus := ui.NewSignal(false)
 	composer := ui.Column().Key("translation-input-shell").Label("translation-input-shell").
-		Style(s.Width(s.Fill), s.NoShrink(true), s.MarginY(composerMarginY), s.Padding(10, 12),
+		Style(s.Width(s.Fill), s.NoShrink(true), s.MarginY(composerMarginY), s.Padding(10, 12, 8, 12),
 			s.Background(d.surface), s.Radius(10), s.BorderWidth(1), s.BorderColor(d.border),
 			s.Hover(s.BorderColor(d.borderStrong)), s.When(focus, s.BorderColor(d.borderStrong.Mix(d.accent, 0.32))), buttonMotion)
 	applyCardElevation(composer, d).Children(func() {
-		input := ui.TextAreaBase(m.draftView).Lines(4, 8)
+		// Reserve one line for the actions so revealing them never moves the text.
+		input := ui.TextAreaBase(m.draftView).Lines(3, 7)
 		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
 			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focus.Set(on) })
@@ -137,10 +143,40 @@ func (m *Model) translationComposer(d design) {
 			m.submitDraft(m.Draft)
 			return true
 		})
+		m.composerTextActions(d)
 	})
 	size := composer.Size()
 	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
 		m.observeComposerHeight(height)
+	})
+}
+
+func (m *Model) composerTextActions(d design) {
+	const speakKey = "speak-draft"
+	hovered := ui.NewSignal(false)
+	messages := m.messages()
+	draft := m.draftView.Peek
+	visible := func() bool {
+		return hovered.Get() && strings.TrimSpace(m.draftView.Get()) != ""
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(textActionSize), s.MarginLeft(-4), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(2*textActionSize+textActionGap+8), s.Height(s.Fill),
+			s.Gap(textActionGap), s.Align(s.Center)).OnHover(hovered.Set).Children(func() {
+			ui.Show(visible, func() {
+				if m.OnSpeak != nil {
+					m.speakButton(d, speakKey, messages.SpeakOriginalText, messages.PlayingOriginalText,
+						draft, func() string { return m.TranslationLanguages().Source }, textActionSize)
+				}
+				m.copyButton(d, "copy-draft", messages.CopyOriginalText, draft, textActionSize)
+			})
+		})
+		ui.Show(func() bool {
+			speech := m.speechView.Get()
+			return visible() && speech.key == speakKey && speech.failed
+		}, func() {
+			ui.Text(messages.OriginalSpeechFailed).Role(ui.RoleStatus).
+				Style(s.FontSize(10.5), s.TextColor(d.errorText), s.SingleLine(true))
+		})
 	})
 }
 
@@ -329,10 +365,43 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 					return d.text
 				})).Selectable()
 				ui.Show(copyable, func() {
-					ui.Row().Style(s.Width(s.Fill), s.Height(resultCopyFooterHeight), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Height(resultCopyFooterHeight), s.Gap(textActionGap), s.MarginLeft(-4), s.Align(s.Center)).Children(func() {
 						provider := ui.Untrack(func() string { return result().ServiceName })
-						m.copyButton(d, "copy-"+id, m.messages().CopyTranslationLabel(provider), func() string { return ui.Untrack(text) }, 22).
-							Style(s.MarginLeft(-4))
+						if m.OnSpeak != nil {
+							messages := m.messages()
+							m.speakButton(
+								d,
+								"speak-"+id,
+								messages.SpeakTranslationLabel(provider),
+								messages.PlayingTranslationLabel(provider),
+								func() string {
+									value := result()
+									if value.Output == nil {
+										return ""
+									}
+									return value.Output.Text
+								},
+								func() string {
+									value := result()
+									if value.Output != nil && value.Output.Target != "" {
+										return value.Output.Target
+									}
+									if m.Task != nil && m.Task.Target != "" {
+										return m.Task.Target
+									}
+									return m.TranslationLanguages().Target
+								},
+								textActionSize,
+							)
+						}
+						m.copyButton(d, "copy-"+id, m.messages().CopyTranslationLabel(provider), func() string { return ui.Untrack(text) }, textActionSize)
+						ui.Show(func() bool {
+							speech := m.speechView.Get()
+							return speech.key == "speak-"+id && speech.failed
+						}, func() {
+							ui.Text(m.messages().SpeechPlaybackFailed).Role(ui.RoleStatus).
+								Style(s.FontSize(10.5), s.TextColor(d.errorText), s.SingleLine(true))
+						})
 						ui.Spacer()
 					})
 				})

@@ -39,6 +39,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 			capture:  windowsCaptureBackend{},
 		},
 		Detector: textutil.ScriptLanguageDetector{},
+		Speech:   winplatform.Speaker{},
 		Lifecycle: lifecycleFuncs{
 			start: func() {},
 			close: func() error {

@@ -383,6 +383,69 @@ func TestTranslationComposerUsesTallerInput(t *testing.T) {
 	}
 }
 
+func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
+	const draft = "Bonjour, comment allez-vous ?"
+	model := NewModel()
+	model.SetDraft(draft)
+	model.languages.Source = "fr"
+	model.Task = &domain.TaskSnapshot{Results: []domain.ServiceResult{{
+		ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+		Output: &domain.Translation{Text: "你好，最近怎么样？"},
+	}}}
+	var spokenText, spokenLanguage string
+	model.OnSpeak = func(text, language string, started func(), _ func(error)) {
+		spokenText, spokenLanguage = text, language
+		started()
+	}
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	defer tester.Close()
+	composer, ok := tester.Find("translation-input-shell")
+	if !ok {
+		t.Fatal("translation composer is missing")
+	}
+	assertActions := func(visible bool) {
+		t.Helper()
+		for _, label := range []string{"朗读原文", "复制原文"} {
+			if _, ok := tester.Find(label); ok != visible {
+				t.Fatalf("source action %q visible = %t, want %t", label, ok, visible)
+			}
+		}
+		for _, label := range []string{"朗读 DeepL 译文", "复制 DeepL 译文"} {
+			if _, ok := tester.Find(label); !ok {
+				t.Fatalf("result action %q disappeared", label)
+			}
+		}
+	}
+	assertActions(false)
+	tester.MoveTo(ui.Point{X: composer.X + composer.W - 20, Y: composer.Y + composer.H - 14})
+	assertActions(false)
+	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + composer.H - 14})
+	assertActions(true)
+	if box, _ := tester.Find("translation-input-shell"); box != composer {
+		t.Fatalf("hover moved the composer from %+v to %+v", composer, box)
+	}
+	if err := tester.Click("复制原文"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.Clipboard(); got != draft {
+		t.Fatalf("clipboard = %q, want the source text", got)
+	}
+	if err := tester.Click("朗读原文"); err != nil {
+		t.Fatal(err)
+	}
+	if spokenText != draft || spokenLanguage != "fr" {
+		t.Fatalf("spoken text/language = %q/%q, want the source text and language", spokenText, spokenLanguage)
+	}
+	if _, ok := tester.Find("正在朗读原文"); !ok {
+		t.Fatal("the source action did not show its playback state")
+	}
+	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + 12})
+	if _, ok := tester.Find("正在朗读原文"); ok {
+		t.Fatal("the source speaker stayed visible after the pointer left")
+	}
+	assertActions(false)
+}
+
 func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	emptyModel := NewModel()
 	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationMaxHeight)
@@ -394,7 +457,8 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	}
 
 	grownModel := NewModel()
-	grownModel.Draft = strings.Repeat("需要自适应高度的输入内容，", 12)
+	// Keep this draft between the minimum and maximum line counts on every platform.
+	grownModel.Draft = "Line one\nLine two\nLine three\nLine four\nLine five"
 	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	grownTester.Frame()
 	grownTester.Frame()
@@ -403,11 +467,11 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 		t.Fatal("grown translation composer is missing")
 	}
 	if grown.H <= empty.H {
-		t.Fatalf("wrapped draft composer height = %.1f, empty height = %.1f", grown.H, empty.H)
+		t.Fatalf("five-line draft composer height = %.1f, empty height = %.1f", grown.H, empty.H)
 	}
 
 	cappedModel := NewModel()
-	cappedModel.Draft = strings.Repeat("需要滚动显示的输入内容，", 100)
+	cappedModel.Draft = strings.Repeat("Another line\n", 99) + "Last line"
 	cappedTester := ui.NewTester(cappedModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	cappedTester.Frame()
 	cappedTester.Frame()
@@ -416,7 +480,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 		t.Fatal("capped translation composer is missing")
 	}
 	if capped.H <= grown.H {
-		t.Fatalf("long draft composer height = %.1f, wrapped height = %.1f", capped.H, grown.H)
+		t.Fatalf("long draft composer height = %.1f, five-line height = %.1f", capped.H, grown.H)
 	}
 	if capped.H > 192 {
 		t.Fatalf("composer height = %.1f, want scrolling after the input height cap", capped.H)

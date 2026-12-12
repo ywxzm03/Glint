@@ -78,7 +78,7 @@ func TestOCRResultUsesTheTranslationPinControl(t *testing.T) {
 	}
 }
 
-func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
+func TestOCRResultActionsUseEditedTextAndStayVisible(t *testing.T) {
 	source := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, source); err != nil {
@@ -92,7 +92,14 @@ func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var spokenText, spokenLanguage string
+	var finishSpeech func(error)
+	model.OnSpeak = func(text, language string, started func(), finished func(error)) {
+		spokenText, spokenLanguage, finishSpeech = text, language, finished
+		started()
+	}
 	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	defer tester.Close()
 
 	field, ok := tester.AccessByRole(ui.RoleTextField, "OCR 识别文本")
 	if !ok {
@@ -111,6 +118,11 @@ func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
 		t.Fatalf("edited OCR text = %q", model.ocrResultText)
 	}
 
+	tester.MoveTo(ui.Point{X: 32, Y: 100})
+	speaker, ok := tester.AccessByRole(ui.RoleButton, "朗读 OCR 文本")
+	if !ok {
+		t.Fatal("the OCR speaker should be visible away from the toolbar")
+	}
 	copyButton, ok := tester.AccessByRole(ui.RoleButton, "复制 OCR 文本")
 	if !ok {
 		t.Fatal("the OCR copy action is missing")
@@ -118,12 +130,29 @@ func TestOCRResultTextCanBeEditedAndCopied(t *testing.T) {
 	if copyButton.Bounds.Y <= field.Bounds.Y || copyButton.Bounds.X < field.Bounds.X {
 		t.Fatalf("copy bounds = %+v, field bounds = %+v; want the copy action at the lower left", copyButton.Bounds, field.Bounds)
 	}
+	if speaker.Bounds.Y != copyButton.Bounds.Y || speaker.Bounds.X >= copyButton.Bounds.X {
+		t.Fatalf("speaker bounds = %+v, copy bounds = %+v; want side-by-side actions", speaker.Bounds, copyButton.Bounds)
+	}
 	tester.SetClipboard("before")
 	if err := tester.Click("复制 OCR 文本"); err != nil {
 		t.Fatal(err)
 	}
 	if got := tester.Clipboard(); got != "修改后的文字" {
 		t.Fatalf("clipboard = %q, want the edited OCR text", got)
+	}
+	if err := tester.Click("朗读 OCR 文本"); err != nil {
+		t.Fatal(err)
+	}
+	if spokenText != "修改后的文字" || spokenLanguage != automaticLanguage {
+		t.Fatalf("spoke %q with %q, want the edited OCR text with automatic language detection", spokenText, spokenLanguage)
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, "正在朗读 OCR 文本"); !ok {
+		t.Fatal("the OCR speaker should show that playback started")
+	}
+	finishSpeech(nil)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleButton, "朗读 OCR 文本"); !ok {
+		t.Fatal("the OCR speaker should return to its idle state")
 	}
 }
 
