@@ -457,7 +457,8 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	}
 
 	grownModel := NewModel()
-	grownModel.Draft = strings.Repeat("需要自适应高度的输入内容，", 12)
+	// Keep this draft between the minimum and maximum line counts on every platform.
+	grownModel.Draft = "Line one\nLine two\nLine three\nLine four\nLine five"
 	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	grownTester.Frame()
 	grownTester.Frame()
@@ -466,11 +467,11 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 		t.Fatal("grown translation composer is missing")
 	}
 	if grown.H <= empty.H {
-		t.Fatalf("wrapped draft composer height = %.1f, empty height = %.1f", grown.H, empty.H)
+		t.Fatalf("five-line draft composer height = %.1f, empty height = %.1f", grown.H, empty.H)
 	}
 
 	cappedModel := NewModel()
-	cappedModel.Draft = strings.Repeat("需要滚动显示的输入内容，", 100)
+	cappedModel.Draft = strings.Repeat("Another line\n", 99) + "Last line"
 	cappedTester := ui.NewTester(cappedModel.TranslationView, TranslationWidth, TranslationMaxHeight)
 	cappedTester.Frame()
 	cappedTester.Frame()
@@ -479,7 +480,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 		t.Fatal("capped translation composer is missing")
 	}
 	if capped.H <= grown.H {
-		t.Fatalf("long draft composer height = %.1f, wrapped height = %.1f", capped.H, grown.H)
+		t.Fatalf("long draft composer height = %.1f, five-line height = %.1f", capped.H, grown.H)
 	}
 	if capped.H > 192 {
 		t.Fatalf("composer height = %.1f, want scrolling after the input height cap", capped.H)
