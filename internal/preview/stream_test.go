@@ -410,6 +410,31 @@ func TestFinishedResultCopiesFromItsFooter(t *testing.T) {
 	}
 }
 
+func TestFinishedResultTextIsSelectable(t *testing.T) {
+	model := NewModel()
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{
+			{
+				ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+				Output: &domain.Translation{Text: "Finished translation"},
+			},
+		},
+	}
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester.SetClipboard("")
+	tester.Frame()
+	if err := tester.Click("Finished translation"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Key(ui.Cmd, ui.KeyC)
+	if got := tester.Clipboard(); got != "Finished translation" {
+		t.Fatalf("clipboard = %q, want the selected translation", got)
+	}
+}
+
 func TestFinishedResultSpeaksFromItsFooter(t *testing.T) {
 	model := NewModel()
 	var spokenText, spokenLanguage string

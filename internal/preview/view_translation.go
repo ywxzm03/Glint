@@ -363,7 +363,7 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 						return d.errorText
 					}
 					return d.text
-				}))
+				})).Selectable()
 				ui.Show(copyable, func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(resultCopyFooterHeight), s.Gap(textActionGap), s.MarginLeft(-4), s.Align(s.Center)).Children(func() {
 						provider := ui.Untrack(func() string { return result().ServiceName })
