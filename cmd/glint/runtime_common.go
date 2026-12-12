@@ -75,6 +75,7 @@ func newRuntimeWithPlatform(platform platformServices, client *http.Client) *run
 			Output:   output,
 		},
 		Credentials:     platform.Credentials,
+		Speech:          platform.Speech,
 		selectionTarget: platform.Selection.Target,
 		Validator: func(
 			ctx context.Context,

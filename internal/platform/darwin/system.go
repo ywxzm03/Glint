@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"glint/internal/domain"
+	"glint/internal/speech"
 	"glint/modules/macos"
 )
 
@@ -106,6 +107,18 @@ func (s *System) CaptureRegion(
 func (s *System) DetectLanguage(ctx context.Context, text string) (string, error) {
 	language, err := s.native.DetectLanguage(ctx, text)
 	return language, mapError(err)
+}
+
+func (s *System) Speak(ctx context.Context, text, language string, started func()) error {
+	for playing, err := range s.native.Speak(ctx, text, speech.VoiceLanguage(language)) {
+		if err != nil {
+			return err
+		}
+		if playing {
+			started()
+		}
+	}
+	return nil
 }
 
 func (s *System) ReadCredential(ctx context.Context, ref string) (domain.CredentialValues, error) {

@@ -93,6 +93,7 @@ type Model struct {
 	systemLocale string
 	Task         *domain.TaskSnapshot
 	OnSubmit     func(string)
+	OnSpeak      func(text, language string, started func(), finished func(error))
 	Pinned       bool
 	OnPinChange  func(bool)
 
@@ -108,6 +109,7 @@ type Model struct {
 	languages          domain.LanguageChoice
 	swapCount          int
 	copiedAt           map[string]time.Time
+	speechView         *ui.Signal[speechPlayback]
 
 	resultsScroll          *ui.ScrollState
 	resultsScrollActivity  scrollActivity
@@ -178,6 +180,7 @@ func NewModel() *Model {
 		localeView:         ui.NewSignal(i18n.LangZH),
 		draftView:          ui.NewSignal(""),
 		resultsView:        ui.NewSignal(uint64(0)),
+		speechView:         ui.NewSignal(speechPlayback{}),
 		configView:         ui.NewSignal(uint64(0)),
 		serviceView:        ui.NewSignal(uint64(0)),
 		serviceStatus:      ui.NewSignal(uint64(0)),
@@ -290,6 +293,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		return
 	}
 	if task.Ref.QueryID != m.streamQuery {
+		m.resetTranslationSpeech()
 		m.streams = make(map[string]*StreamingText)
 		m.streamQuery = task.Ref.QueryID
 
@@ -379,6 +383,7 @@ func (m *Model) ResetTask() {
 	m.Task = nil
 	m.streams = nil
 	m.streamQuery = ""
+	m.resetTranslationSpeech()
 
 	m.resultsScroll.ScrollTo(0, 0)
 	m.resultLayouts = nil

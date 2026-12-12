@@ -50,6 +50,7 @@ type appWindow struct {
 	operationsCancel  context.CancelFunc
 	operationsStopped bool
 	operations        sync.WaitGroup
+	speechCancel      context.CancelFunc
 }
 
 func main() {
@@ -258,6 +259,9 @@ func (a *appWindow) ready() {
 			a.runtime.SelectionTarget,
 			ports,
 		)
+		if a.runtime.Speech != nil {
+			a.model.OnSpeak = a.startSpeech
+		}
 	}
 	a.model.SetConfig(a.settingsManager.Current())
 	a.model.SetAppVersion(mygo.App.Version())
@@ -342,7 +346,13 @@ func (a *appWindow) beginOperation(timeout time.Duration) (context.Context, func
 		return nil, nil, false
 	}
 	a.operations.Add(1)
-	ctx, cancel := context.WithTimeout(a.operationsCtx, timeout)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(a.operationsCtx, timeout)
+	} else {
+		ctx, cancel = context.WithCancel(a.operationsCtx)
+	}
 	return ctx, func() {
 		cancel()
 		a.operations.Done()

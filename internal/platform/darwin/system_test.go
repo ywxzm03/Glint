@@ -5,6 +5,7 @@ package darwin
 import (
 	"context"
 	"errors"
+	"iter"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,11 +60,29 @@ func TestCopySelectionMapsNativeNoSelection(t *testing.T) {
 	}
 }
 
+func TestSpeakUsesNormalizedSystemVoiceLanguage(t *testing.T) {
+	native := &fakeNative{}
+	system := newSystemFrom(native)
+
+	started := false
+	if err := system.Speak(context.Background(), "你好", "zh-Hans", func() { started = true }); err != nil {
+		t.Fatal(err)
+	}
+	if native.spokenText != "你好" || native.spokenLanguage != "zh-CN" {
+		t.Fatalf("spoken text/language = %q/%q", native.spokenText, native.spokenLanguage)
+	}
+	if !started {
+		t.Fatal("native playback start did not reach the caller")
+	}
+}
+
 type fakeNative struct {
 	region             macos.Region
 	selectionErr       error
 	copyErr            error
 	credentialServices []string
+	spokenText         string
+	spokenLanguage     string
 }
 
 func (f *fakeNative) Permissions() macos.Permissions {
@@ -97,6 +116,12 @@ func (f *fakeNative) CaptureRegion(_ context.Context, region macos.Region) (maco
 
 func (f *fakeNative) DetectLanguage(context.Context, string) (string, error) {
 	return "zh-Hans", nil
+}
+
+func (f *fakeNative) Speak(_ context.Context, text, language string) iter.Seq2[bool, error] {
+	f.spokenText = text
+	f.spokenLanguage = language
+	return func(yield func(bool, error) bool) { yield(true, nil) }
 }
 
 func (f *fakeNative) ReadCredential(_ context.Context, service, _ string) ([]byte, error) {

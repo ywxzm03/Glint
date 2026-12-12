@@ -43,6 +43,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 			capture:  darwinCaptureBackend{system: system},
 		},
 		Detector: languageDetector{system: system},
+		Speech:   system,
 		Lifecycle: lifecycleFuncs{
 			start: func() {},
 			close: system.Close,

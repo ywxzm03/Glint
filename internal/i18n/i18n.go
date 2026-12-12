@@ -178,22 +178,29 @@ type Messages struct {
 	ShortcutSaveFailed string
 
 	// Translation & OCR windows
-	SourceLabel         string
-	TargetLabel         string
-	AutoDetect          string
-	SwapLanguages       string
-	OriginalTextLabel   string
-	ResultsLabel        string
-	PinWindow           string
-	UnpinWindow         string
-	EmptyInputPrompt    string
-	EmptySelectionHintF string
-	OCRImageLabel       string
-	OCRTextLabel        string
-	CopyOCRText         string
-	OCRDownscaledNotice string
-	DemoSource          string
-	DemoZhipuResult     string
+	SourceLabel          string
+	TargetLabel          string
+	AutoDetect           string
+	SwapLanguages        string
+	OriginalTextLabel    string
+	CopyOriginalText     string
+	SpeakOriginalText    string
+	PlayingOriginalText  string
+	OriginalSpeechFailed string
+	ResultsLabel         string
+	PinWindow            string
+	UnpinWindow          string
+	EmptyInputPrompt     string
+	EmptySelectionHintF  string
+	OCRImageLabel        string
+	OCRTextLabel         string
+	CopyOCRText          string
+	SpeakOCRText         string
+	PlayingOCRText       string
+	OCRSpeechFailed      string
+	OCRDownscaledNotice  string
+	DemoSource           string
+	DemoZhipuResult      string
 
 	// Desktop chrome (menus, tray, overlay, notifications)
 	MenuSettings        string
@@ -207,13 +214,16 @@ type Messages struct {
 	OCRNotificationBody string
 
 	// Parameterized labels
-	SetShortcutFmt     string
-	CopyTranslationFmt string
-	ShowFieldFmt       string
-	HideFieldFmt       string
-	EnableServiceFmt   string
-	CharCountFmt       string
-	CharCountOneFmt    string
+	SetShortcutFmt        string
+	CopyTranslationFmt    string
+	SpeakTranslationFmt   string
+	PlayingTranslationFmt string
+	SpeechPlaybackFailed  string
+	ShowFieldFmt          string
+	HideFieldFmt          string
+	EnableServiceFmt      string
+	CharCountFmt          string
+	CharCountOneFmt       string
 }
 
 var zhMessages = Messages{
@@ -302,22 +312,29 @@ var zhMessages = Messages{
 	ShortcutConflict:   "快捷键已被占用",
 	ShortcutSaveFailed: "无法保存快捷键",
 
-	SourceLabel:         "源语言",
-	TargetLabel:         "目标语言",
-	AutoDetect:          "自动检测",
-	SwapLanguages:       "交换语言",
-	OriginalTextLabel:   "原文",
-	ResultsLabel:        "翻译结果",
-	PinWindow:           "固定窗口",
-	UnpinWindow:         "取消固定窗口",
-	EmptyInputPrompt:    "输入文字后按 Enter",
-	EmptySelectionHintF: "也可以使用 %s 翻译当前选区",
-	OCRImageLabel:       "OCR 截图",
-	OCRTextLabel:        "OCR 识别文本",
-	CopyOCRText:         "复制 OCR 文本",
-	OCRDownscaledNotice: "选区较大，已自动压缩",
-	DemoSource:          "设计不是装饰，而是让复杂的事情显得自然。",
-	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
+	SourceLabel:          "源语言",
+	TargetLabel:          "目标语言",
+	AutoDetect:           "自动检测",
+	SwapLanguages:        "交换语言",
+	OriginalTextLabel:    "原文",
+	CopyOriginalText:     "复制原文",
+	SpeakOriginalText:    "朗读原文",
+	PlayingOriginalText:  "正在朗读原文",
+	OriginalSpeechFailed: "无法播放原文",
+	ResultsLabel:         "翻译结果",
+	PinWindow:            "固定窗口",
+	UnpinWindow:          "取消固定窗口",
+	EmptyInputPrompt:     "输入文字后按 Enter",
+	EmptySelectionHintF:  "也可以使用 %s 翻译当前选区",
+	OCRImageLabel:        "OCR 截图",
+	OCRTextLabel:         "OCR 识别文本",
+	CopyOCRText:          "复制 OCR 文本",
+	SpeakOCRText:         "朗读 OCR 文本",
+	PlayingOCRText:       "正在朗读 OCR 文本",
+	OCRSpeechFailed:      "无法播放 OCR 文本",
+	OCRDownscaledNotice:  "选区较大，已自动压缩",
+	DemoSource:           "设计不是装饰，而是让复杂的事情显得自然。",
+	DemoZhipuResult:      "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "设置…",
 	MenuCheckUpdates:    "检查更新…",
@@ -329,13 +346,16 @@ var zhMessages = Messages{
 	OverlayHint:         "拖拽框选区域 · Esc 取消",
 	OCRNotificationBody: "截图 OCR 已完成，点按复制识别结果",
 
-	SetShortcutFmt:     "设置%s快捷键",
-	CopyTranslationFmt: "复制 %s 译文",
-	ShowFieldFmt:       "显示 %s",
-	HideFieldFmt:       "隐藏 %s",
-	EnableServiceFmt:   "启用 %s",
-	CharCountFmt:       "%d 字",
-	CharCountOneFmt:    "%d 字",
+	SetShortcutFmt:        "设置%s快捷键",
+	CopyTranslationFmt:    "复制 %s 译文",
+	SpeakTranslationFmt:   "朗读 %s 译文",
+	PlayingTranslationFmt: "正在朗读 %s 译文",
+	SpeechPlaybackFailed:  "无法播放译文",
+	ShowFieldFmt:          "显示 %s",
+	HideFieldFmt:          "隐藏 %s",
+	EnableServiceFmt:      "启用 %s",
+	CharCountFmt:          "%d 字",
+	CharCountOneFmt:       "%d 字",
 }
 
 var enMessages = Messages{
@@ -424,22 +444,29 @@ var enMessages = Messages{
 	ShortcutConflict:   "Shortcut is already in use",
 	ShortcutSaveFailed: "Could not save shortcut",
 
-	SourceLabel:         "Source Language",
-	TargetLabel:         "Target Language",
-	AutoDetect:          "Auto Detect",
-	SwapLanguages:       "Swap Languages",
-	OriginalTextLabel:   "Source Text",
-	ResultsLabel:        "Translation Results",
-	PinWindow:           "Pin Window",
-	UnpinWindow:         "Unpin Window",
-	EmptyInputPrompt:    "Type text and press Enter",
-	EmptySelectionHintF: "Or press %s to translate your selection",
-	OCRImageLabel:       "OCR Screenshot",
-	OCRTextLabel:        "Recognized OCR Text",
-	CopyOCRText:         "Copy OCR Text",
-	OCRDownscaledNotice: "Large region scaled down",
-	DemoSource:          "Design is not decoration; it makes complex things feel natural.",
-	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
+	SourceLabel:          "Source Language",
+	TargetLabel:          "Target Language",
+	AutoDetect:           "Auto Detect",
+	SwapLanguages:        "Swap Languages",
+	OriginalTextLabel:    "Source Text",
+	CopyOriginalText:     "Copy source text",
+	SpeakOriginalText:    "Read source text aloud",
+	PlayingOriginalText:  "Reading source text aloud",
+	OriginalSpeechFailed: "Could not play source text",
+	ResultsLabel:         "Translation Results",
+	PinWindow:            "Pin Window",
+	UnpinWindow:          "Unpin Window",
+	EmptyInputPrompt:     "Type text and press Enter",
+	EmptySelectionHintF:  "Or press %s to translate your selection",
+	OCRImageLabel:        "OCR Screenshot",
+	OCRTextLabel:         "Recognized OCR Text",
+	CopyOCRText:          "Copy OCR Text",
+	SpeakOCRText:         "Read OCR text aloud",
+	PlayingOCRText:       "Reading OCR text aloud",
+	OCRSpeechFailed:      "Could not play OCR text",
+	OCRDownscaledNotice:  "Large region scaled down",
+	DemoSource:           "Design is not decoration; it makes complex things feel natural.",
+	DemoZhipuResult:      "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "Settings…",
 	MenuCheckUpdates:    "Check for Updates…",
@@ -451,13 +478,16 @@ var enMessages = Messages{
 	OverlayHint:         "Drag to select · Esc to cancel",
 	OCRNotificationBody: "Screenshot OCR complete. Click to copy the result.",
 
-	SetShortcutFmt:     "Set %s shortcut",
-	CopyTranslationFmt: "Copy %s translation",
-	ShowFieldFmt:       "Show %s",
-	HideFieldFmt:       "Hide %s",
-	EnableServiceFmt:   "Enable %s",
-	CharCountFmt:       "%d chars",
-	CharCountOneFmt:    "%d char",
+	SetShortcutFmt:        "Set %s shortcut",
+	CopyTranslationFmt:    "Copy %s translation",
+	SpeakTranslationFmt:   "Read %s translation aloud",
+	PlayingTranslationFmt: "Reading %s translation aloud",
+	SpeechPlaybackFailed:  "Could not play translation",
+	ShowFieldFmt:          "Show %s",
+	HideFieldFmt:          "Hide %s",
+	EnableServiceFmt:      "Enable %s",
+	CharCountFmt:          "%d chars",
+	CharCountOneFmt:       "%d char",
 }
 
 // For returns the localized message table for locale (LangEN or LangZH).
@@ -483,6 +513,14 @@ func (m Messages) SetShortcutLabel(name string) string {
 
 func (m Messages) CopyTranslationLabel(provider string) string {
 	return fmt.Sprintf(m.CopyTranslationFmt, provider)
+}
+
+func (m Messages) SpeakTranslationLabel(provider string) string {
+	return fmt.Sprintf(m.SpeakTranslationFmt, provider)
+}
+
+func (m Messages) PlayingTranslationLabel(provider string) string {
+	return fmt.Sprintf(m.PlayingTranslationFmt, provider)
 }
 
 func (m Messages) ShowFieldLabel(field string) string {

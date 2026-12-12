@@ -11,7 +11,7 @@
     "github": "ywxzm03/Glint"
   },
   "macos": {
-    "signingIdentity": "-",
+    "signingIdentity": "Local Development",
     "entitlements": "Glint.entitlements",
     "minimumSystemVersion": "13.0",
     "infoPlist": {
