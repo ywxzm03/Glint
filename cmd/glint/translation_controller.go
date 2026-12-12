@@ -15,6 +15,8 @@ type translationUI interface {
 	hideOCRResult()
 	showTranslation()
 	showOCRResult(domain.OCRPreview)
+	resetTranslationSize()
+	startTranslationResizeAnimation()
 }
 
 type translationController struct {
@@ -51,8 +53,10 @@ func (c *translationController) Close() {
 
 func (c *translationController) OpenInput() {
 	c.model.PrepareInputTranslation()
+	c.ui.resetTranslationSize()
 	c.ui.showTranslation()
 	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: domain.InputTranslate}})
+	c.ui.startTranslationResizeAnimation()
 }
 
 func (c *translationController) OpenSelection() {
@@ -60,6 +64,7 @@ func (c *translationController) OpenSelection() {
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
 	c.model.PrepareExternalTranslation()
+	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
 		SelectionTarget: target,
@@ -82,6 +87,7 @@ func (c *translationController) startScreenshot(action domain.Action) {
 		c.ui.hideOCRResult()
 	}
 	c.model.PrepareExternalTranslation()
+	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
 }
 
@@ -95,6 +101,7 @@ func (c *translationController) begin(command workflow.BeginCommand) {
 func (c *translationController) SubmitInput(text string) {
 	c.model.ShowDemo = false
 	c.model.ResetTask()
+	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{
 		Intent: domain.Intent{Action: domain.InputTranslate, Text: text},
 	})
@@ -116,10 +123,12 @@ func (c *translationController) handleEvent(event domain.Event) {
 			switch event.Kind {
 			case "delta":
 				if c.model.ApplyDelta(event.ServiceID, event.Delta, now) {
+					c.ui.startTranslationResizeAnimation()
 					return
 				}
 			case "service_done":
 				if event.Result != nil && c.model.ApplyServiceResult(*event.Result, now) {
+					c.ui.startTranslationResizeAnimation()
 					return
 				}
 			}
@@ -140,6 +149,7 @@ func (c *translationController) handleEvent(event domain.Event) {
 		if shouldPresentOCRResult(event, task) {
 			c.ui.showOCRResult(*event.OCRPreview)
 		}
+		c.ui.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
 			if event.Phase == "translate" ||
 				event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {

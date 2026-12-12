@@ -104,7 +104,7 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 		input = ui.TextInputBase(value)
 		input.Element.Key("service-value-"+string(key)).Label(label).
 			Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, serviceInputPadding), s.Background(s.Transparent),
-				s.CaretColor(d.accent), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
+				s.CaretColor(d.caret), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focused.Set(on) })
 		if secret {
 			input.Password(func() bool { return !visible.Get() })

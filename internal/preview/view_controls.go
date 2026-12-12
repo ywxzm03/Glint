@@ -29,12 +29,12 @@ func applyCardElevation(el ui.Element, d design) ui.Element {
 func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Element {
 	c := ui.Current()
 	theme := ui.Untrack(func() ui.Theme { return *c.Theme() })
-	theme.Accent = d.accent
-	theme.AccentHover = d.accentHover
-	theme.AccentPressed = d.accentPressed
+	theme.Accent = d.switchAccent
+	theme.AccentHover = d.switchHover
+	theme.AccentPressed = d.switchPressed
 	theme.Selection = d.accentQuiet
 	theme.Focus = d.accentRing
-	theme.InactiveAccent = d.accent
+	theme.InactiveAccent = d.switchAccent
 	var toggle ui.Element
 	ui.Themed(&theme).Key(key).Style(s.Background(s.Transparent), s.NoShrink(true)).Children(func() {
 		toggle = ui.Switch(enabled, "").Label(label).
@@ -75,7 +75,7 @@ func (m *Model) copyButton(d design, key, label string, text func() string, size
 		}
 	})
 	button := ui.ButtonBase().Key(key).Label(label).Style(s.Width(size), s.Height(size), s.Radius(6),
-		s.Cursor(s.CursorPointer), s.TextColor(d.text), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Cursor(s.CursorPointer), s.TextColor(d.actionIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
 		s.When(copied, s.Background(d.successQuiet), s.TextColor(d.success)), buttonPressMotion)
 	reset := func(after time.Duration) {
@@ -99,7 +99,7 @@ func (m *Model) copyButton(d design, key, label string, text func() string, size
 				return iconCheck
 			}
 			return iconCopy
-		}).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.text), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
+		}).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.actionIcon), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
 	})
 	return button
 }
@@ -134,7 +134,11 @@ func (m *Model) speakButton(
 				})
 				return
 			}
-			ui.Icon(iconSpeaker).Style(s.Width(16), s.Height(16), s.TextColor(d.text))
+			icon := iconSpeaker
+			if !d.dark {
+				icon = iconSpeakerStrong
+			}
+			ui.Icon(icon).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.actionIcon))
 		})
 	})
 	return button

@@ -12,6 +12,8 @@ import (
 	"glint/internal/settings"
 	"glint/internal/textutil"
 	"glint/internal/workflow"
+
+	"github.com/egoist/mygo"
 )
 
 var (
@@ -19,6 +21,8 @@ var (
 	_ selectionSource           = winplatform.Selection{}
 	_ workflow.LanguageDetector = textutil.ScriptLanguageDetector{}
 )
+
+func anchorTranslationSurface(*mygo.Window) {}
 
 func newPlatformServices(profileDir string) (platformServices, error) {
 	credentialStore, err := credentials.NewStore(profileDir)

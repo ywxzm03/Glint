@@ -9,7 +9,8 @@ import (
 
 const (
 	darkBackgroundHex  = "#111215"
-	lightBackgroundHex = "#F5F6F8"
+	lightBackgroundHex = "#F5F5F5"
+	interactionBlueHex = "#1F6FEB"
 )
 
 // WindowBackgroundHex returns the native window backdrop color matching the active theme.
@@ -69,6 +70,11 @@ type design struct {
 	accentSoft    s.Color
 	accentQuiet   s.Color
 	accentRing    s.Color
+	actionIcon    s.Color
+	caret         s.Color
+	switchAccent  s.Color
+	switchHover   s.Color
+	switchPressed s.Color
 	activity      s.Color
 	success       s.Color
 	successQuiet  s.Color
@@ -77,7 +83,7 @@ type design struct {
 }
 
 func darkDesign() design {
-	accent := s.Hex("#1F6FEB")
+	accent := s.Hex(interactionBlueHex)
 	return design{
 		dark:          true,
 		background:    s.Hex(darkBackgroundHex),
@@ -105,6 +111,11 @@ func darkDesign() design {
 		accentSoft:    s.Hex("#589CFF"),
 		accentQuiet:   s.RGBA(31, 111, 235, 0.16),
 		accentRing:    s.RGBA(68, 147, 248, 0.55),
+		actionIcon:    s.Hex("#F3F4F6"),
+		caret:         s.Hex(interactionBlueHex),
+		switchAccent:  accent,
+		switchHover:   s.Hex("#347EF2"),
+		switchPressed: s.Hex("#195ED0"),
 		activity:      s.Hex("#E5A93C"),
 		success:       s.Hex("#34C77B"),
 		successQuiet:  s.RGBA(52, 199, 123, 0.14),
@@ -114,39 +125,44 @@ func darkDesign() design {
 }
 
 func lightDesign() design {
-	accent := s.Hex("#1A66E0")
+	accent := s.Hex("#383838")
 	return design{
 		dark:          false,
 		background:    s.Hex(lightBackgroundHex),
-		rail:          s.Hex("#ECEEF2"),
+		rail:          s.Hex("#F0F0F0"),
 		surface:       s.Hex("#FFFFFF"),
-		surfaceHover:  s.Hex("#E6E9F0"),
-		surfaceActive: s.Hex("#DCE1EB"),
+		surfaceHover:  s.Hex("#F3F3F3"),
+		surfaceActive: s.Hex("#E9E9E9"),
 		elevated:      s.Hex("#FFFFFF"),
-		inputBg:       s.Hex("#F8F9FB"),
-		border:        s.Hex("#DCE0E8"),
-		borderStrong:  s.Hex("#C3C9D6"),
-		divider:       s.Hex("#E7EAF0"),
-		windowBorder:  s.RGBA(15, 23, 42, 0.10),
+		inputBg:       s.Hex("#F8F8F8"),
+		border:        s.Hex("#E2E2E2"),
+		borderStrong:  s.Hex("#CECECE"),
+		divider:       s.Hex("#ECECEC"),
+		windowBorder:  s.RGBA(0, 0, 0, 0.08),
 		highlight:     s.RGBA(255, 255, 255, 0.92),
-		textSelection: s.RGBA(26, 102, 224, 0.22),
-		shadow:        s.RGBA(15, 23, 42, 0.08),
-		text:          s.Hex("#14171F"),
-		secondary:     s.Hex("#4B5262"),
-		muted:         s.Hex("#788091"),
-		toolbarIcon:   s.Hex("#565E6E"),
+		textSelection: s.RGBA(0, 0, 0, 0.14),
+		shadow:        s.RGBA(0, 0, 0, 0.06),
+		text:          s.Hex("#383838"),
+		secondary:     s.Hex("#676767"),
+		muted:         s.Hex("#8C8C8C"),
+		toolbarIcon:   s.Hex("#6B6B6B"),
 		accent:        accent,
-		accentHover:   s.Hex("#1559C7"),
-		accentPressed: s.Hex("#1049A6"),
+		accentHover:   s.Hex("#4A4A4A"),
+		accentPressed: s.Hex("#242424"),
 		accentText:    s.Hex("#FFFFFF"),
-		accentSoft:    accent,
-		accentQuiet:   s.RGBA(26, 102, 224, 0.10),
-		accentRing:    s.RGBA(26, 102, 224, 0.42),
-		activity:      s.Hex("#C88212"),
-		success:       s.Hex("#1D8F56"),
-		successQuiet:  s.RGBA(29, 143, 86, 0.11),
-		errorText:     s.Hex("#C93B3B"),
-		errorQuiet:    s.RGBA(201, 59, 59, 0.10),
+		accentSoft:    s.Hex("#666666"),
+		accentQuiet:   s.RGBA(0, 0, 0, 0.06),
+		accentRing:    s.RGBA(0, 0, 0, 0.16),
+		actionIcon:    s.Hex("#666666"),
+		caret:         s.Hex(interactionBlueHex),
+		switchAccent:  s.Hex("#0A84FF"),
+		switchHover:   s.Hex("#0071E3"),
+		switchPressed: s.Hex("#0062CC"),
+		activity:      s.Hex("#666666"),
+		success:       s.Hex("#1F7A4C"),
+		successQuiet:  s.RGBA(31, 122, 76, 0.09),
+		errorText:     s.Hex("#B33A3A"),
+		errorQuiet:    s.RGBA(179, 58, 58, 0.09),
 	}
 }
 

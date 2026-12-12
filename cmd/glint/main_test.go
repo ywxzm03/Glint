@@ -65,12 +65,14 @@ func (r recordingTranslator) Translate(_ context.Context, req domain.TranslateRe
 
 type recordingTranslationUI struct{}
 
-func (recordingTranslationUI) updateTranslation(func())        {}
-func (recordingTranslationUI) hideSettings()                   {}
-func (recordingTranslationUI) hideTranslation()                {}
-func (recordingTranslationUI) hideOCRResult()                  {}
-func (recordingTranslationUI) showTranslation()                {}
-func (recordingTranslationUI) showOCRResult(domain.OCRPreview) {}
+func (recordingTranslationUI) updateTranslation(func())         {}
+func (recordingTranslationUI) hideSettings()                    {}
+func (recordingTranslationUI) hideTranslation()                 {}
+func (recordingTranslationUI) hideOCRResult()                   {}
+func (recordingTranslationUI) showTranslation()                 {}
+func (recordingTranslationUI) showOCRResult(domain.OCRPreview)  {}
+func (recordingTranslationUI) resetTranslationSize()            {}
+func (recordingTranslationUI) startTranslationResizeAnimation() {}
 
 type orderedTranslationUI struct {
 	recordingTranslationUI

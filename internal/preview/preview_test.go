@@ -13,6 +13,7 @@ import (
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -244,6 +245,87 @@ func TestSettingsNavigationSelectionSlides(t *testing.T) {
 	}
 }
 
+func TestSettingsNavigationSelectionSlidesToAbout(t *testing.T) {
+	model := NewModel()
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	start, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("settings navigation is missing its selection indicator")
+	}
+	if err := tester.Click("关于"); err != nil {
+		t.Fatal(err)
+	}
+	about, ok := tester.AccessByRole(ui.RoleButton, "关于")
+	if !ok {
+		t.Fatal("about navigation item is missing")
+	}
+	tester.Advance(80 * time.Millisecond)
+	middle, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("selection indicator disappeared while moving to about")
+	}
+	if middle.Y <= start.Y || middle.Y >= about.Bounds.Y {
+		t.Fatalf("selection indicator at 80ms = %.1f, start = %.1f, end = %.1f",
+			middle.Y, start.Y, about.Bounds.Y)
+	}
+	tester.Advance(200 * time.Millisecond)
+	settled, ok := tester.Find("settings-nav-selector")
+	if !ok {
+		t.Fatal("selection indicator did not settle on about")
+	}
+	if absFloat(settled.Y-about.Bounds.Y) > 0.5 {
+		t.Fatalf("selection indicator settled at %.1f, about item at %.1f", settled.Y, about.Bounds.Y)
+	}
+}
+
+func TestLightThemeUsesNeutralChromeAndBlueSwitches(t *testing.T) {
+	d := lightDesign()
+	for name, color := range map[string]s.Color{
+		"background": d.background,
+		"rail":       d.rail,
+		"surface":    d.surface,
+		"hover":      d.surfaceHover,
+		"input":      d.inputBg,
+		"border":     d.border,
+		"text":       d.text,
+		"accent":     d.accent,
+		"selection":  d.textSelection,
+	} {
+		if color.R != color.G || color.G != color.B {
+			t.Fatalf("light %s color = rgb(%d,%d,%d), want a neutral gray", name, color.R, color.G, color.B)
+		}
+	}
+	if !(d.switchAccent.B > d.switchAccent.G && d.switchAccent.G > d.switchAccent.R) {
+		t.Fatalf("light switch accent = rgb(%d,%d,%d), want blue", d.switchAccent.R, d.switchAccent.G, d.switchAccent.B)
+	}
+}
+
+func TestLightSettingsNavigationHoverDoesNotDarkenBackground(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Theme = "light"
+	model.SetConfig(cfg)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	tester.Frame()
+
+	services, ok := tester.AccessByRole(ui.RoleButton, "服务")
+	if !ok {
+		t.Fatal("services navigation item is missing")
+	}
+	point := ui.Point{
+		X: services.Bounds.X + services.Bounds.W - 10,
+		Y: services.Bounds.Y + services.Bounds.H/2,
+	}
+	before := tester.Image().RGBAAt(int(point.X), int(point.Y))
+	tester.MoveTo(point)
+	after := tester.Image().RGBAAt(int(point.X), int(point.Y))
+	if before != after {
+		t.Fatalf("light navigation hover changed background from %v to %v", before, after)
+	}
+}
+
 func TestThemeDropdownAndGeneralSelectWidths(t *testing.T) {
 	model := NewModel()
 	installPreferenceCommand(model)
@@ -284,6 +366,155 @@ func TestThemeDropdownAndGeneralSelectWidths(t *testing.T) {
 
 	if model.Config.Theme != "system" {
 		t.Fatalf("theme after selecting system = %q, want system", model.Config.Theme)
+	}
+}
+
+func TestLightThemeMenuSelectionUsesBlueAccent(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Theme = "light"
+	model.SetConfig(cfg)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	themeSelect, ok := tester.AccessByRole(ui.RolePopUpButton, "主题")
+	if !ok {
+		t.Fatal("theme dropdown is missing")
+	}
+	tester.ClickAt(ui.Point{
+		X: themeSelect.Bounds.X + themeSelect.Bounds.W/2,
+		Y: themeSelect.Bounds.Y + themeSelect.Bounds.H/2,
+	})
+	tester.Advance(200 * time.Millisecond)
+
+	var itemBounds ui.Rect
+	found := false
+	for _, node := range tester.Access().Nodes {
+		if node.Label != "浅色" || node.Role == ui.RolePopUpButton {
+			continue
+		}
+		if !found || float32(node.Bounds.W) > itemBounds.W {
+			itemBounds = ui.Rect{
+				X: float32(node.Bounds.X),
+				Y: float32(node.Bounds.Y),
+				W: float32(node.Bounds.W),
+				H: float32(node.Bounds.H),
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("selected theme menu item is missing")
+	}
+	pixel := tester.Image().RGBAAt(int(itemBounds.X+itemBounds.W-8), int(itemBounds.Y+itemBounds.H/2))
+	if !(pixel.B > pixel.R && pixel.B > pixel.G) {
+		t.Fatalf("selected menu background = %v, want blue", pixel)
+	}
+}
+
+func TestAboutEmblemUsesOriginalAppIcon(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			model := NewModel()
+			cfg := model.Config
+			cfg.Theme = theme
+			model.SetConfig(cfg)
+			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+			tester.Frame()
+			if err := tester.Click("关于"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Advance(300 * time.Millisecond)
+			emblem, ok := tester.Find("about-glint-emblem")
+			if !ok {
+				t.Fatal("about Glint emblem is missing")
+			}
+			frame := tester.Image()
+			corner := frame.RGBAAt(int(emblem.X+8), int(emblem.Y+8))
+			if corner.R > 30 || corner.G > 30 || corner.B > 30 {
+				t.Fatalf("about emblem corner = %v, want the original black app icon", corner)
+			}
+			for y := int(emblem.Y + 10); y < int(emblem.Y+emblem.H-10); y++ {
+				for x := int(emblem.X + 10); x < int(emblem.X+emblem.W-10); x++ {
+					pixel := frame.RGBAAt(x, y)
+					if pixel.R > 230 && pixel.G > 230 && pixel.B > 230 {
+						return
+					}
+				}
+			}
+			t.Fatal("about emblem should contain the original white Glint mark")
+		})
+	}
+}
+
+func TestLightThemeTextInputsUseBlueCaret(t *testing.T) {
+	model := NewModel()
+	cfg := model.Config
+	cfg.Theme = "light"
+	model.SetConfig(cfg)
+	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	tester.Frame()
+	input, ok := tester.AccessByRole(ui.RoleTextField, "原文")
+	if !ok {
+		t.Fatal("translation draft input is missing")
+	}
+	frame := tester.Image()
+	for y := int(input.Bounds.Y); y < int(input.Bounds.Y+input.Bounds.H); y++ {
+		for x := int(input.Bounds.X); x < int(input.Bounds.X+input.Bounds.W); x++ {
+			pixel := frame.RGBAAt(x, y)
+			if int(pixel.B) > 180 &&
+				int(pixel.B) > int(pixel.R)+80 &&
+				int(pixel.B) > int(pixel.G)+40 {
+				return
+			}
+		}
+	}
+	t.Fatal("light theme text inputs should use a blue caret")
+}
+
+func TestShortcutCaptureUsesBlueBorderAndText(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			model := NewModel()
+			cfg := model.Config
+			cfg.Theme = theme
+			model.SetConfig(cfg)
+			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+			tester.Frame()
+
+			if err := tester.Click("设置划词翻译快捷键"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Advance(200 * time.Millisecond)
+			button, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
+			if !ok {
+				t.Fatal("shortcut capture button is missing")
+			}
+			frame := tester.Image()
+			hasBlue := func(left, top, right, bottom int) bool {
+				for y := top; y < bottom; y++ {
+					for x := left; x < right; x++ {
+						pixel := frame.RGBAAt(x, y)
+						if int(pixel.B) > 180 &&
+							int(pixel.B) > int(pixel.R)+80 &&
+							int(pixel.B) > int(pixel.G)+40 {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			left := int(button.Bounds.X)
+			top := int(button.Bounds.Y)
+			right := int(button.Bounds.X + button.Bounds.W)
+			bottom := int(button.Bounds.Y + button.Bounds.H)
+			if !hasBlue(left, top, right, bottom) {
+				t.Fatal("active shortcut capture border should be blue")
+			}
+			if !hasBlue(left+4, top+4, right-4, bottom-4) {
+				t.Fatal("active shortcut capture text should be blue")
+			}
+		})
 	}
 }
 
@@ -486,6 +717,47 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	}
 	if capped.H > 192 {
 		t.Fatalf("composer height = %.1f, want scrolling after the input height cap", capped.H)
+	}
+}
+
+func TestTranslationWindowHeightFollowsEnabledServiceCount(t *testing.T) {
+	heightFor := func(services []domain.ServiceInstance) (int, ui.Rect) {
+		t.Helper()
+		model := NewModel()
+		cfg := model.Config
+		cfg.Services = services
+		model.SetConfig(cfg)
+		tester := newTimedTester(model.TranslationView, TranslationWidth, tallTranslationTestHeight)
+		tester.Frame()
+		last, ok := tester.Find("translation-service-preview-" + services[len(services)-1].ID)
+		if !ok {
+			t.Fatalf("last service preview is missing for %d services", len(services))
+		}
+		return model.TranslationWindowHeight(tester.Now()), last
+	}
+
+	oneHeight, oneLast := heightFor([]domain.ServiceInstance{
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+	})
+	twoHeight, twoLast := heightFor([]domain.ServiceInstance{
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
+	})
+
+	if twoHeight <= oneHeight {
+		t.Fatalf("two-service window height = %d, one-service = %d", twoHeight, oneHeight)
+	}
+	for _, item := range []struct {
+		height int
+		last   ui.Rect
+	}{
+		{oneHeight, oneLast},
+		{twoHeight, twoLast},
+	} {
+		if inset := float32(item.height) - (item.last.Y + item.last.H); inset < 0 || inset > 12.5 {
+			t.Fatalf("window height = %d, last service bottom = %.1f, inset = %.1f",
+				item.height, item.last.Y+item.last.H, inset)
+		}
 	}
 }
 

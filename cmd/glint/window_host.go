@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/png"
 	"log"
+	"math"
 	"sync"
 	"time"
 
@@ -68,15 +69,42 @@ type windowHost struct {
 	traySelection    *mygo.MenuItem
 	trayScreenshot   *mygo.MenuItem
 	trayOCR          *mygo.MenuItem
+
+	resizeMu          sync.Mutex
+	resizeAnimator    *preview.WindowHeightAnimator
+	resizeRunning     bool
+	resizeStop        chan struct{}
+	resizeWidth       int
+	resizeHeight      int
+	resizeFrameHeight int
+	resizeOrigin      windowResizeOrigin
+	manualHeight      bool
 }
 
 var _ translationUI = (*windowHost)(nil)
 
+type windowResizeOrigin struct {
+	x, y int
+	set  bool
+}
+
+func (o *windowResizeOrigin) Apply(bounds mygo.Rectangle, width, height int) mygo.Rectangle {
+	if !o.set {
+		o.x, o.y, o.set = bounds.X, bounds.Y, true
+	}
+	return mygo.Rectangle{X: o.x, Y: o.y, Width: width, Height: height}
+}
+
+func (o *windowResizeOrigin) Reset() {
+	*o = windowResizeOrigin{}
+}
+
 func newWindowHost(model *preview.Model) *windowHost {
 	return &windowHost{
-		model:     model,
-		shortcuts: globalhotkey.New(),
-		runOnMain: mygo.RunOnMain,
+		model:       model,
+		shortcuts:   globalhotkey.New(),
+		runOnMain:   mygo.RunOnMain,
+		resizeWidth: preview.TranslationWidth,
 	}
 }
 
@@ -103,6 +131,7 @@ func (h *windowHost) install(
 	h.hotkeys = hotkeys
 	h.installed = true
 	h.model.SetTranslationVisible(false)
+	h.model.OnLayoutResize = h.startTranslationResizeAnimation
 	h.model.SetSystemDark(mygo.Theme.IsDark())
 	h.themeUnsub = mygo.Theme.OnUpdated(func() {
 		if h.stopping {
@@ -208,6 +237,8 @@ func (h *windowHost) ensureTranslationWindow() *mygo.Window {
 		Title:             "Glint",
 		Width:             preview.TranslationWidth,
 		Height:            preview.TranslationHeight,
+		MinWidth:          preview.TranslationMinWidth,
+		MinHeight:         preview.TranslationMinHeight,
 		UseContentSize:    true,
 		Hidden:            true,
 		Frameless:         true,
@@ -221,6 +252,12 @@ func (h *windowHost) ensureTranslationWindow() *mygo.Window {
 		Content:           ui.View(h.renderTranslation),
 	})
 	w.SetWindowButtonsTheme(h.windowButtonsTheme())
+	w.OnResize(func() {
+		if h.translationWindow != w || w.IsDestroyed() {
+			return
+		}
+		h.recordTranslationResize(w.ContentBounds())
+	})
 	h.model.OnPinChange = func(pinned bool) {
 		if h.translationWindow == w && !w.IsDestroyed() {
 			w.SetAlwaysOnTop(pinned)
@@ -318,6 +355,14 @@ func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
 }
 
 func (h *windowHost) renderTranslation() {
+	c := ui.Current()
+
+	size := c.Size()
+	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+		h.resizeMu.Lock()
+		h.resizeFrameHeight = int(math.Round(float64(height)))
+		h.resizeMu.Unlock()
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		h.hideTranslation()
 		h.showSettings()
@@ -704,7 +749,27 @@ func (h *windowHost) showTranslation() {
 	}
 	h.hideSettings()
 	h.model.SetTranslationVisible(true)
+	if !w.IsVisible() {
+		h.resizeMu.Lock()
+		width := h.translationWidthLocked()
+		manualHeight := h.manualHeight
+		height := h.resizeHeight
+		if !manualHeight || height <= 0 {
+			height = h.translationResetHeight(time.Now())
+			h.resizeHeight = height
+		}
+		h.resizeAnimator = nil
+		h.resizeOrigin.Reset()
+		h.resizeMu.Unlock()
+		if !manualHeight {
+			anchorTranslationSurface(w)
+			w.SetContentSize(width, height)
+		}
+	}
 	presentTranslation(w, h.model.Pinned)
+	if h.model.StreamingActive(time.Now()) {
+		h.startTranslationResizeAnimation()
+	}
 }
 
 func (h *windowHost) hideSettings() {
@@ -715,6 +780,7 @@ func (h *windowHost) hideSettings() {
 }
 
 func (h *windowHost) hideTranslation() {
+	h.stopTranslationResize()
 	h.model.SetTranslationVisible(false)
 	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
 		h.translationWindow.Hide()
@@ -788,6 +854,141 @@ func (h *windowHost) hideUnpinned() {
 	}
 }
 
+func (h *windowHost) translationWidthLocked() int {
+	if h.resizeWidth > 0 {
+		return h.resizeWidth
+	}
+	return preview.TranslationWidth
+}
+
+func (h *windowHost) recordTranslationResize(bounds mygo.Rectangle) {
+	if bounds.Width <= 0 || bounds.Height <= 0 {
+		return
+	}
+	h.resizeMu.Lock()
+	width := h.translationWidthLocked()
+	if bounds.Width == width && bounds.Height == h.resizeHeight {
+		h.resizeMu.Unlock()
+		return
+	}
+	heightChanged := h.resizeHeight > 0 && bounds.Height != h.resizeHeight
+	h.resizeWidth = bounds.Width
+	h.resizeHeight = bounds.Height
+	h.resizeOrigin.Reset()
+	if heightChanged {
+		h.manualHeight = true
+	}
+	h.resizeMu.Unlock()
+	if heightChanged {
+		h.stopTranslationResize()
+	}
+}
+
+func (h *windowHost) resetTranslationSize() {
+	h.stopTranslationResize()
+	h.resizeMu.Lock()
+	if h.manualHeight {
+		h.resizeAnimator = nil
+		h.resizeOrigin.Reset()
+		h.resizeMu.Unlock()
+		return
+	}
+	width := h.translationWidthLocked()
+	height := h.translationResetHeight(time.Now())
+	h.resizeAnimator = nil
+	h.resizeHeight = height
+	h.resizeOrigin.Reset()
+	h.resizeMu.Unlock()
+	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
+		anchorTranslationSurface(h.translationWindow)
+		h.translationWindow.SetContentSize(width, height)
+	}
+}
+
+func (h *windowHost) stopTranslationResize() {
+	h.resizeMu.Lock()
+	if h.resizeStop != nil {
+		close(h.resizeStop)
+		h.resizeStop = nil
+	}
+	h.resizeRunning = false
+	h.resizeMu.Unlock()
+}
+
+func (h *windowHost) translationResetHeight(now time.Time) int {
+	if h.model == nil {
+		return preview.TranslationHeight
+	}
+	return h.model.TranslationWindowHeight(now)
+}
+
+func (h *windowHost) startTranslationResizeAnimation() {
+	h.resizeMu.Lock()
+	if h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible() ||
+		h.resizeRunning || h.manualHeight {
+		h.resizeMu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	h.resizeStop = stop
+	h.resizeRunning = true
+	h.resizeMu.Unlock()
+	go h.animateTranslationSize(stop)
+}
+
+func (h *windowHost) animateTranslationSize(stop <-chan struct{}) {
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-ticker.C:
+			done := false
+			h.dispatchMain(func() {
+				h.resizeMu.Lock()
+				if h.resizeStop != stop || h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible() {
+					h.resizeMu.Unlock()
+					done = true
+					return
+				}
+				bounds := h.translationWindow.ContentBounds()
+				if h.resizeFrameHeight > 0 && h.resizeFrameHeight != bounds.Height &&
+					h.translationWindow.IsVisible() {
+					h.resizeMu.Unlock()
+					return
+				}
+				if h.resizeAnimator == nil {
+					h.resizeAnimator = preview.NewWindowHeightAnimator(h.resizeHeight, now)
+				}
+				width := h.translationWidthLocked()
+				target := h.model.TranslationWindowHeight(now)
+				h.resizeAnimator.SetTarget(target, now)
+				height := min(preview.TranslationMaxHeight, int(math.Round(h.resizeAnimator.Current())))
+				resizing := height != h.resizeHeight
+				if resizing {
+					h.resizeHeight = height
+					bounds = h.resizeOrigin.Apply(bounds, width, height)
+				}
+				done = !h.model.StreamingActive(now) && h.resizeAnimator.Settled()
+				if done {
+					h.resizeStop = nil
+					h.resizeRunning = false
+					h.resizeOrigin.Reset()
+				}
+				h.resizeMu.Unlock()
+				if resizing {
+					anchorTranslationSurface(h.translationWindow)
+					h.translationWindow.SetContentBounds(bounds)
+				}
+			})
+			if done {
+				return
+			}
+		}
+	}
+}
+
 func (h *windowHost) closeTray() {
 	if h.tray != nil {
 		h.tray.Destroy()
@@ -806,6 +1007,7 @@ func (h *windowHost) stopInteractions() {
 	}
 	h.unregisterShortcuts()
 	h.stopShortcutCommit()
+	h.stopTranslationResize()
 }
 
 type translationPresenter interface {

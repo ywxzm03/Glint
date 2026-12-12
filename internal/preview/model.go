@@ -2,7 +2,10 @@ package preview
 
 import (
 	"image"
+	"math"
+	"strings"
 	"time"
+	"unicode"
 
 	"glint/internal/domain"
 	"glint/internal/i18n"
@@ -16,6 +19,9 @@ const (
 	SettingsHeight            = 548
 	TranslationWidth          = 416
 	TranslationHeight         = 312
+	TranslationMinWidth       = 340
+	TranslationMinHeight      = 240
+	TranslationMaxHeight      = 580
 	OCRResultWidth            = 880
 	OCRResultHeight           = 500
 	settingsRailWidth         = 188
@@ -24,10 +30,12 @@ const (
 	translationBottomPadding  = 8
 	translationHeaderHeight   = 24
 	translationLanguageHeight = 34
+	composerBaseHeight        = 102
 	composerMarginY           = 4
 	resultHeaderHeight        = 26
 	resultCardPaddingY        = 6
 	resultCardBorder          = 1
+	resultHeaderOnlyHeight    = resultHeaderHeight + 2*(resultCardPaddingY+resultCardBorder)
 	resultBodyGap             = 5
 	resultListPaddingY        = 4
 	resultListGap             = 7
@@ -92,9 +100,12 @@ type Model struct {
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
 
+	OnLayoutResize func()
+
 	streams            map[string]*StreamingText
 	streamQuery        string
 	translationVisible bool
+	composerHeight     float32
 	languages          domain.LanguageChoice
 	swapCount          int
 	copiedAt           map[string]time.Time
@@ -103,7 +114,7 @@ type Model struct {
 	resultsScroll          *ui.ScrollState
 	resultsScrollActivity  scrollActivity
 	composerScrollActivity scrollActivity
-	collapsedResults       map[string]bool
+	resultLayouts          map[string]resultLayout
 	ocrResultImage         *ui.Bitmap
 	ocrResultImageWidth    int
 	ocrResultImageHeight   int
@@ -148,6 +159,11 @@ type Model struct {
 	shortcutCandidate      string
 	shortcutReadyAt        time.Time
 	shortcutError          string
+}
+
+type resultLayout struct {
+	expandedHeight float32
+	collapsed      bool
 }
 
 func NewModel() *Model {
@@ -267,6 +283,7 @@ func (m *Model) prepareFreshTranslation() {
 	m.SetDraft("")
 	m.ShowDemo = false
 	m.ResetTask()
+	m.composerHeight = 0
 	m.composerScrollActivity = scrollActivity{}
 }
 
@@ -281,7 +298,7 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 		m.streamQuery = task.Ref.QueryID
 
 		m.resultsScroll.ScrollTo(0, 0)
-		m.collapsedResults = nil
+		m.resultLayouts = nil
 		m.copiedAt = nil
 	} else if m.streams == nil {
 		m.streams = make(map[string]*StreamingText)
@@ -369,7 +386,7 @@ func (m *Model) ResetTask() {
 	m.resetTranslationSpeech()
 
 	m.resultsScroll.ScrollTo(0, 0)
-	m.collapsedResults = nil
+	m.resultLayouts = nil
 	m.copiedAt = nil
 	m.resultsView.Update(nextRevision)
 }
@@ -403,6 +420,81 @@ func (m *Model) StreamingActive(now time.Time) bool {
 		}
 	}
 	return false
+}
+
+func (m *Model) TranslationWindowHeight(now time.Time) int {
+	return min(m.translationNaturalHeight(now), TranslationMaxHeight)
+}
+
+func (m *Model) translationChromeHeight() int {
+	composerHeight := max(composerBaseHeight, int(math.Ceil(float64(m.composerHeight))))
+	return translationTopPadding + translationHeaderHeight + composerHeight + 2*composerMarginY + translationLanguageHeight + translationBottomPadding
+}
+
+func (m *Model) translationNaturalHeight(now time.Time) int {
+	chrome := m.translationChromeHeight()
+	if m.Task != nil && len(m.Task.Results) > 0 {
+		resultHeight := 2 * resultListPaddingY
+		for index, result := range m.Task.Results {
+			if index > 0 {
+				resultHeight += resultListGap
+			}
+			text := resultTextAt(result, m.streams, now)
+			copyable := result.State == "succeeded" && result.Output != nil && text != ""
+			resultHeight += m.resultCardHeight(result.ServiceID, text, copyable)
+		}
+		return chrome + resultHeight
+	}
+	if m.Task != nil && m.Task.Error != nil {
+		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", m.Task.Error.Message, false)
+	}
+	if services := m.enabledTranslationServices(); len(services) > 0 {
+		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
+	}
+	return TranslationHeight + max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
+}
+
+func (m *Model) resultCardHeight(id, text string, copyable bool) int {
+	layout := m.resultLayouts[id]
+	if layout.collapsed {
+		return resultHeaderOnlyHeight
+	}
+	if layout.expandedHeight > 0 {
+		return int(math.Ceil(float64(layout.expandedHeight)))
+	}
+	estimated := estimatedResultCardHeight(text)
+	if copyable {
+		estimated += resultCopyFooterHeight
+	}
+	return estimated
+}
+
+func (m *Model) observeComposerHeight(height float32) {
+	if height <= 0 {
+		return
+	}
+	if absFloat64(float64(m.composerHeight-height)) < 0.5 {
+		return
+	}
+	hadHeight := m.composerHeight > 0
+	m.composerHeight = height
+	if hadHeight && m.OnLayoutResize != nil {
+		m.OnLayoutResize()
+	}
+}
+
+func (m *Model) setResultLayout(id string, layout resultLayout) {
+	previous := m.resultLayouts[id]
+	if layout == previous {
+		return
+	}
+	if m.resultLayouts == nil {
+		m.resultLayouts = make(map[string]resultLayout)
+	}
+	m.resultLayouts[id] = layout
+	if m.OnLayoutResize != nil && (previous.collapsed != layout.collapsed || previous.expandedHeight != layout.expandedHeight) {
+		m.OnLayoutResize()
+	}
 }
 
 func (m *Model) RenderScaled(mode Mode, scale float32) *image.RGBA {
@@ -443,4 +535,25 @@ func resultTextAt(result domain.ServiceResult, streams map[string]*StreamingText
 		return text
 	}
 	return ""
+}
+
+func estimatedResultCardHeight(text string) int {
+	if text == "" {
+		return resultHeaderOnlyHeight
+	}
+	const unitsPerLine = 56
+	lines := 0
+	for _, paragraph := range strings.Split(text, "\n") {
+		units := 0
+		for _, value := range paragraph {
+			if unicode.Is(unicode.Han, value) || unicode.Is(unicode.Hiragana, value) ||
+				unicode.Is(unicode.Katakana, value) || unicode.Is(unicode.Hangul, value) {
+				units += 2
+				continue
+			}
+			units++
+		}
+		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
+	}
+	return resultHeaderOnlyHeight + resultBodyGap + lines*19
 }

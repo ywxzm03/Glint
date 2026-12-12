@@ -52,8 +52,14 @@ func drawSpeakingIcon(p *ui.Painter, r ui.Rect, d design) {
 		outer = 0.74 + 0.26*float32(math.Cos(phase-1.6))
 		p.AnimationFrameRate(30)
 	}
-	ink := d.accent.Mix(d.text, 0.37)
-	p.Icon(iconSpeakerBody, r, ink)
-	p.Icon(iconSpeakerWaveInner, r, ink.Alpha(inner))
-	p.Icon(iconSpeakerWaveOuter, r, ink.Alpha(outer))
+	ink := d.actionIcon
+	body, waveInner, waveOuter := iconSpeakerBody, iconSpeakerWaveInner, iconSpeakerWaveOuter
+	if !d.dark {
+		body, waveInner, waveOuter = iconSpeakerBodyStrong, iconSpeakerWaveInnerStrong, iconSpeakerWaveOuterStrong
+	} else {
+		ink = d.accent.Mix(d.text, 0.37)
+	}
+	p.Icon(body, r, ink)
+	p.Icon(waveInner, r, ink.Alpha(inner))
+	p.Icon(waveOuter, r, ink.Alpha(outer))
 }

@@ -116,7 +116,7 @@ func (m *Model) translationComposer(d design) {
 		// Reserve one line for the actions so revealing them never moves the text.
 		input := ui.TextAreaBase(m.draftView).Lines(3, 7)
 		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
-			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
+			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focus.Set(on) })
 		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
 		lines := input.TrackLines()
@@ -144,6 +144,10 @@ func (m *Model) translationComposer(d design) {
 			return true
 		})
 		m.composerTextActions(d)
+	})
+	size := composer.Size()
+	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+		m.observeComposerHeight(height)
 	})
 }
 
@@ -306,7 +310,8 @@ func (m *Model) resultPresentation(
 }
 
 func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], result func() domain.ServiceResult) {
-	open := ui.NewSignal(!m.collapsedResults[id])
+	layout := m.resultLayouts[id]
+	open := ui.NewSignal(!layout.collapsed)
 	text := func() string { return resultTextAt(result(), m.streams, now.Get()) }
 	spans := func() []ui.Span {
 		value, reveal, _ := m.resultPresentation(result(), now.Get(), d)
@@ -337,10 +342,8 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 			Style(s.Width(s.Fill), s.Height(resultHeaderHeight), s.Gap(8), s.Align(s.Center), s.Radius(6),
 				s.Cursor(s.CursorPointer), s.TextColor(d.muted), s.Hover(s.TextColor(d.text)), buttonMotion)
 		header.OnChange(func() {
-			if m.collapsedResults == nil {
-				m.collapsedResults = make(map[string]bool)
-			}
-			m.collapsedResults[id] = !open.Peek()
+			layout.collapsed = !open.Peek()
+			m.setResultLayout(id, layout)
 		})
 		header.Children(func() {
 			ui.DynamicOn(func() string { return result().ServiceName }, func(provider string) { providerMark(d, provider, 22) })
@@ -401,6 +404,13 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 						})
 						ui.Spacer()
 					})
+				})
+				size := panel.Size()
+				ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+					if height > 0 {
+						layout.expandedHeight = resultHeaderOnlyHeight + resultBodyGap + height
+						m.setResultLayout(id, layout)
+					}
 				})
 			})
 		})

@@ -121,37 +121,27 @@ func settingsContentTopInset(bar ui.TitleBar) float32 {
 }
 
 func settingsRailTopInset(bar ui.TitleBar) float32 {
-	if bar.Left > 0 {
-		return max(float32(settingsTopPadding), bar.Bottom+8)
-	}
-	return 22
+	return max(float32(settingsTopPadding), bar.Bottom+8)
 }
 
 func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
 	bar := ui.Current().TitleBar()
 
 	ui.Column().Style(s.Width(settingsRailWidth), s.NoShrink(true), s.Height(s.Fill), s.Padding(func() s.Edges { return s.Pad(settingsRailTopInset(bar.Get()), 12, 14, 12) }), s.Background(d.rail)).Children(func() {
-		ui.Row().Style(s.Height(30), s.Gap(9), s.Align(s.Center), s.Padding(0, 6, 0, 6)).Children(func() {
-
-			brandBadge := ui.Box().Style(s.Width(26), s.Height(24), s.Radius(7), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center))
-			applyCardElevation(brandBadge, d).Children(func() {
-
-				ui.Icon(logoMark).Style(s.Width(17), s.Height(12), s.TextColor(d.text))
-			})
-
-			ui.Text("Glint").Style(s.FontSize(14), s.FontWeight(650), s.LetterSpacing(-0.15), s.TextColor(d.text))
-		})
-		ui.Box().Style(s.Height(20), s.NoShrink(true))
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Gap(settingsNavItemGap)).Children(func() {
+		navigation := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Gap(settingsNavItemGap))
+		navigationSize := navigation.Size()
+		navigation.Children(func() {
+			borderWidth := float32(1)
+			borderColor := d.border
+			if !d.dark {
+				borderWidth = 0
+				borderColor = s.Transparent
+			}
 			selector := ui.Box().Key("settings-nav-selector").Label("settings-nav-selector").
 				Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(settingsNavItemHeight), s.Radius(8),
-					s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.ZIndex(-1),
-					s.Dynamic(func() s.Attr {
-						if section.Get() == SectionAbout {
-							return s.Bottom(0)
-						}
-						return s.Top(settingsNavSelectorTop(section.Get()))
-					}), settingsNavSelectorTransition).IgnoreInput(true)
+					s.Background(d.surface), s.BorderWidth(borderWidth), s.BorderColor(borderColor), s.ZIndex(-1),
+					s.Top(func() float32 { return settingsNavSelectorTop(section.Get(), navigationSize.Get().Height) }),
+					settingsNavSelectorTransition).IgnoreInput(true)
 			applyCardElevation(selector, d)
 			t := m.messages()
 			m.navItem(d, section, SectionGeneral, t.NavGeneral, iconGeneral)
@@ -165,11 +155,18 @@ func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
 
 func (m *Model) navItem(d design, active *ui.Signal[Section], section Section, label string, icon *ui.SVG) {
 	selected := func() bool { return active.Get() == section }
-	button := ui.ButtonBase().Key(fmt.Sprintf("nav-%d", section)).Label(label).
-		Style(s.Width(s.Fill), s.Height(settingsNavItemHeight), s.Padding(0, 10), s.Radius(8), s.Cursor(s.CursorPointer),
-			s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-			s.Pressed(s.Scale(0.985)), s.When(selected, s.TextColor(d.text), s.FontWeight(600)),
-			buttonPressMotion)
+	attrs := []s.Attr{
+		s.Width(s.Fill), s.Height(settingsNavItemHeight), s.Padding(0, 10), s.Radius(8), s.Cursor(s.CursorPointer),
+		s.TextColor(d.secondary),
+		s.Pressed(s.Scale(0.985)), s.When(selected, s.TextColor(d.text), s.FontWeight(600)),
+		buttonPressMotion,
+	}
+	if d.dark {
+		attrs = append(attrs, s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)))
+	} else {
+		attrs = append(attrs, s.Hover(s.TextColor(d.text)))
+	}
+	button := ui.ButtonBase().Key(fmt.Sprintf("nav-%d", section)).Label(label).Style(attrs...)
 	button.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Icon(icon).Style(s.Width(15.5), s.Height(15.5), s.TextColor(d.muted),
@@ -189,12 +186,14 @@ func (m *Model) navItem(d design, active *ui.Signal[Section], section Section, l
 	})
 }
 
-func settingsNavSelectorTop(section Section) float32 {
+func settingsNavSelectorTop(section Section, navigationHeight float32) float32 {
 	switch section {
 	case SectionServices:
 		return settingsNavItemHeight + settingsNavItemGap
 	case SectionOCR:
 		return 2 * (settingsNavItemHeight + settingsNavItemGap)
+	case SectionAbout:
+		return max(0, navigationHeight-settingsNavItemHeight)
 	default:
 		return 0
 	}
@@ -276,13 +275,10 @@ func (m *Model) aboutPage(d design) {
 
 	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 	applyCardElevation(hero, d).Children(func() {
-		emblem := ui.Box().Style(s.Width(46), s.Height(46), s.Radius(12), ui.GradientFill(ui.LinearGradient{
-			From:  d.elevated,
-			To:    d.rail,
-			Angle: 180,
-		}), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.Align(s.Center), s.Justify(s.Center))
+		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
+			Style(s.Width(46), s.Height(46), s.Radius(12), s.Overflow(s.Clip))
 		applyCardElevation(emblem, d).Children(func() {
-			ui.Icon(logoMark).Style(s.Width(28), s.Height(19), s.TextColor(d.text))
+			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(46), s.Height(46))
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
@@ -377,6 +373,7 @@ func (m *Model) displayVersion() string {
 
 func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string, chord func() string) {
 	c := ui.Current()
+	activeBlue := s.Hex(interactionBlueHex)
 	recording := func() bool {
 		m.shortcutView.Get()
 		return m.shortcutCapture == target
@@ -391,7 +388,7 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string
 			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 6), s.Radius(6),
 			s.Cursor(s.CursorPointer), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.secondary),
 			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.96)),
-			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(d.accent), s.TextColor(d.accentSoft)),
+			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(activeBlue), s.TextColor(activeBlue)),
 			buttonPressMotion)
 		applyCardElevation(button, d)
 		button.OnKey(func(event ui.KeyEvent) bool { return m.CaptureShortcut(event, c.Now()) })
@@ -403,7 +400,12 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string
 		})
 		button.Children(func() {
 			ui.Text(func() string { m.configView.Get(); return m.shortcutDisplay(chord()) }).
-				Style(s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.4))
+				Style(s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(func() s.Color {
+					if recording() {
+						return activeBlue
+					}
+					return d.secondary
+				}))
 		})
 	})
 	ui.Dynamic(func() {
@@ -479,9 +481,19 @@ func (m *Model) selectRow(
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(label).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
 
-		selector := ui.Select(current, options).Key(key).
-			Style(s.Width(settingsSelectWidth), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
-			Label(label)
+		theme := ui.Untrack(func() ui.Theme { return *ui.Current().Theme() })
+		menuAccent := s.Hex(interactionBlueHex)
+		theme.Accent = menuAccent
+		theme.AccentHover = s.Hex("#347EF2")
+		theme.AccentPressed = s.Hex("#195ED0")
+		theme.AccentText = s.Hex("#FFFFFF")
+		theme.InactiveAccent = menuAccent
+		var selector ui.Element
+		ui.Themed(&theme).Style(s.Background(s.Transparent), s.NoShrink(true)).Children(func() {
+			selector = ui.Select(current, options).Key(key).
+				Style(s.Width(settingsSelectWidth), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
+				Label(label)
+		})
 		selector.OnChange(func() {
 			selected := current.Peek()
 			for i, option := range options {
