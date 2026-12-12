@@ -145,10 +145,6 @@ func (m *Model) translationComposer(d design) {
 		})
 		m.composerTextActions(d)
 	})
-	size := composer.Size()
-	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
-		m.observeComposerHeight(height)
-	})
 }
 
 func (m *Model) composerTextActions(d design) {
@@ -310,8 +306,7 @@ func (m *Model) resultPresentation(
 }
 
 func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], result func() domain.ServiceResult) {
-	layout := m.resultLayouts[id]
-	open := ui.NewSignal(!layout.collapsed)
+	open := ui.NewSignal(!m.collapsedResults[id])
 	text := func() string { return resultTextAt(result(), m.streams, now.Get()) }
 	spans := func() []ui.Span {
 		value, reveal, _ := m.resultPresentation(result(), now.Get(), d)
@@ -342,8 +337,10 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 			Style(s.Width(s.Fill), s.Height(resultHeaderHeight), s.Gap(8), s.Align(s.Center), s.Radius(6),
 				s.Cursor(s.CursorPointer), s.TextColor(d.muted), s.Hover(s.TextColor(d.text)), buttonMotion)
 		header.OnChange(func() {
-			layout.collapsed = !open.Peek()
-			m.setResultLayout(id, layout)
+			if m.collapsedResults == nil {
+				m.collapsedResults = make(map[string]bool)
+			}
+			m.collapsedResults[id] = !open.Peek()
 		})
 		header.Children(func() {
 			ui.DynamicOn(func() string { return result().ServiceName }, func(provider string) { providerMark(d, provider, 22) })
@@ -404,13 +401,6 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 						})
 						ui.Spacer()
 					})
-				})
-				size := panel.Size()
-				ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
-					if height > 0 {
-						layout.expandedHeight = resultHeaderOnlyHeight + resultBodyGap + height
-						m.setResultLayout(id, layout)
-					}
 				})
 			})
 		})

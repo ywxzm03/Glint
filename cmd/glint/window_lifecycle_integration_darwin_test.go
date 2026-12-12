@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,11 @@ func TestMain(m *testing.M) {
 		case "ocr-first-frame":
 			testFirstOCRWindowFrame(app)
 			return
+		case "fixed-translation":
+			if err := testFixedTranslationWindow(app); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 		mygo.App.Quit()
 	})
@@ -76,6 +82,10 @@ func TestClosingSettingsRestoresGlobalShortcuts(t *testing.T) {
 
 func TestOCRWindowShowsResultInItsFirstVisibleFrame(t *testing.T) {
 	runWindowLifecycleTest(t, "ocr-first-frame")
+}
+
+func TestTranslationWindowKeepsItsDefaultSizeAndCanBeDragged(t *testing.T) {
+	runWindowLifecycleTest(t, "fixed-translation")
 }
 
 func runWindowLifecycleTest(t *testing.T, scenario string) {
@@ -111,6 +121,50 @@ func testCloseWhileRecording(app *appWindow) error {
 	tester.Frame()
 	if host.shortcutCapture || tester.HasText("请按快捷键") || !slices.Equal(registrar.registered, registered) {
 		return errors.New("closing settings left global shortcuts suspended")
+	}
+	return nil
+}
+
+func testFixedTranslationWindow(app *appWindow) error {
+	model := preview.NewModel()
+	model.Pinned = true
+	host := newWindowHost(model)
+	app.host = host
+	host.showTranslation()
+	window := host.translationWindow
+	if window.IsResizable() {
+		return errors.New("the user can resize the translation window")
+	}
+	checkSize := func() error {
+		bounds := window.ContentBounds()
+		if bounds.Width != preview.TranslationWidth || bounds.Height != preview.TranslationHeight {
+			return fmt.Errorf("translation window size = %d×%d, want %d×%d",
+				bounds.Width, bounds.Height, preview.TranslationWidth, preview.TranslationHeight)
+		}
+		return nil
+	}
+	if err := checkSize(); err != nil {
+		return err
+	}
+	host.hideTranslation()
+	model.SetDraft(strings.Repeat("A line of source text.\n", 20))
+	model.Task = &domain.TaskSnapshot{
+		Action: domain.InputTranslate,
+		State:  "done",
+		Results: []domain.ServiceResult{{
+			ServiceID: "deepl", ServiceName: "DeepL", State: "succeeded",
+			Output: &domain.Translation{Text: strings.Repeat("A long translation result.\n", 20)},
+		}},
+	}
+	host.showTranslation()
+	if err := checkSize(); err != nil {
+		return err
+	}
+	tester := ui.NewTester(model.TranslationView, preview.TranslationWidth, preview.TranslationHeight)
+	defer tester.Close()
+	tester.Drag(ui.Point{X: 100, Y: 20}, ui.Point{X: 130, Y: 25})
+	if tester.WindowDrags() == 0 {
+		return errors.New("dragging the translation header did not move the window")
 	}
 	return nil
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const tallTranslationTestHeight = 580
+
 func installPreferenceCommand(model *Model) {
 	model.SettingsCommands.SavePreferences = func(cfg settings.Config) (settings.Config, error) {
 		return cfg, nil
@@ -397,7 +399,7 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 		spokenText, spokenLanguage = text, language
 		started()
 	}
-	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationMaxHeight)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, tallTranslationTestHeight)
 	defer tester.Close()
 	composer, ok := tester.Find("translation-input-shell")
 	if !ok {
@@ -448,7 +450,7 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 
 func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	emptyModel := NewModel()
-	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationHeight)
 	emptyTester.Frame()
 	emptyTester.Frame()
 	empty, ok := emptyTester.Find("translation-input-shell")
@@ -459,7 +461,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	grownModel := NewModel()
 	// Keep this draft between the minimum and maximum line counts on every platform.
 	grownModel.Draft = "Line one\nLine two\nLine three\nLine four\nLine five"
-	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationHeight)
 	grownTester.Frame()
 	grownTester.Frame()
 	grown, ok := grownTester.Find("translation-input-shell")
@@ -472,7 +474,7 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 
 	cappedModel := NewModel()
 	cappedModel.Draft = strings.Repeat("Another line\n", 99) + "Last line"
-	cappedTester := ui.NewTester(cappedModel.TranslationView, TranslationWidth, TranslationMaxHeight)
+	cappedTester := ui.NewTester(cappedModel.TranslationView, TranslationWidth, TranslationHeight)
 	cappedTester.Frame()
 	cappedTester.Frame()
 	capped, ok := cappedTester.Find("translation-input-shell")
@@ -487,48 +489,14 @@ func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
 	}
 }
 
-func TestTranslationWindowHeightFollowsComposerGrowth(t *testing.T) {
-	emptyModel := NewModel()
-	emptyTester := newTimedTester(emptyModel.TranslationView, TranslationWidth, TranslationHeight)
-	emptyTester.Frame()
-	emptyTester.Frame()
-	empty := emptyModel.TranslationWindowHeight(emptyTester.Now())
-	if empty != TranslationHeight {
-		t.Fatalf("empty translation window height = %d, want %d", empty, TranslationHeight)
-	}
-
-	grownModel := NewModel()
-	grownModel.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
-	grownTester := newTimedTester(grownModel.TranslationView, TranslationWidth, TranslationHeight)
-	grownTester.Frame()
-	grownTester.Frame()
-	grown := grownModel.TranslationWindowHeight(grownTester.Now())
-	if grown <= empty {
-		t.Fatalf("grown translation window height = %d, empty = %d", grown, empty)
-	}
-	if grown > TranslationMaxHeight {
-		t.Fatalf("translation window height = %d, exceeds %d", grown, TranslationMaxHeight)
-	}
-}
-
-func TestPrepareInputTranslationResetsStaleLayoutAndPreservesLanguages(t *testing.T) {
+func TestPrepareInputTranslationClearsStaleDraftAndPreservesLanguages(t *testing.T) {
 	model := NewModel()
 	model.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)
 	model.languages = domain.LanguageChoice{Source: "ja", Target: "de"}
-	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
-	tester.Frame()
-	tester.Frame()
-	if model.TranslationWindowHeight(tester.Now()) <= TranslationHeight {
-		t.Fatal("test setup did not grow the translation window")
-	}
-
 	model.PrepareInputTranslation()
 
-	if model.Draft != "" || model.composerHeight != 0 {
-		t.Fatalf("draft = %q, composer height = %.1f; want a fresh input layout", model.Draft, model.composerHeight)
-	}
-	if height := model.TranslationWindowHeight(tester.Now()); height != TranslationHeight {
-		t.Fatalf("window height after input reset = %d, want %d", height, TranslationHeight)
+	if model.Draft != "" {
+		t.Fatalf("draft = %q, want empty", model.Draft)
 	}
 	if languages := model.TranslationLanguages(); languages.Source != "ja" || languages.Target != "de" {
 		t.Fatalf("languages after input reset = %+v, want the previous choices", languages)
@@ -1140,7 +1108,7 @@ func TestTranslationResultCardsGrowWithStreamingText(t *testing.T) {
 	tester := ui.NewTesterWith(
 		model.TranslationView,
 		TranslationWidth,
-		TranslationMaxHeight,
+		tallTranslationTestHeight,
 		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}},
 	)
 
@@ -1154,40 +1122,6 @@ func TestTranslationResultCardsGrowWithStreamingText(t *testing.T) {
 	}
 	if long.H <= short.H+20 {
 		t.Fatalf("long result card height = %.1f, short = %.1f; want a taller card", long.H, short.H)
-	}
-}
-
-func TestTranslationWindowHeightTracksStreamingText(t *testing.T) {
-	short := &domain.TaskSnapshot{
-		Action: domain.InputTranslate,
-		Results: []domain.ServiceResult{
-			{ServiceID: "deepl", ServiceName: "DeepL", State: "running", PartialText: "Short"},
-		},
-	}
-	long := &domain.TaskSnapshot{
-		Action: domain.InputTranslate,
-		Results: []domain.ServiceResult{
-			{
-				ServiceID: "zhipu", ServiceName: "智谱翻译", State: "running",
-				PartialText: strings.Repeat("流式输出会逐步撑开翻译窗口。", 30),
-			},
-		},
-	}
-
-	model := NewModel()
-	now := time.Unix(1, 0)
-	model.Task = short
-	shortHeight := model.TranslationWindowHeight(now)
-	model.Task = long
-	longHeight := model.TranslationWindowHeight(now)
-	if shortHeight >= TranslationHeight {
-		t.Fatalf("short translation window height = %d, want a compact result layout below %d", shortHeight, TranslationHeight)
-	}
-	if longHeight <= shortHeight {
-		t.Fatalf("long translation window height = %d, want more than %d", longHeight, shortHeight)
-	}
-	if longHeight > TranslationMaxHeight {
-		t.Fatalf("translation window height = %d, exceeds cap %d", longHeight, TranslationMaxHeight)
 	}
 }
 

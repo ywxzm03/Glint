@@ -124,29 +124,6 @@ func TestWindowHostIgnoresSettingsActivationWhileStopping(t *testing.T) {
 	}
 }
 
-func TestWindowHostTracksManualTranslationResize(t *testing.T) {
-	host := newWindowHost(preview.NewModel())
-	host.resizeHeight = preview.TranslationHeight
-
-	// Programmatic resize matching tracked size is ignored.
-	host.recordTranslationResize(mygo.Rectangle{Width: preview.TranslationWidth, Height: preview.TranslationHeight})
-	if host.manualHeight {
-		t.Fatal("programmatic resize should not lock manual height")
-	}
-
-	// Width-only user resize updates width while keeping auto-height active.
-	host.recordTranslationResize(mygo.Rectangle{Width: 560, Height: preview.TranslationHeight})
-	if host.resizeWidth != 560 || host.manualHeight {
-		t.Fatalf("after width resize: width=%d manualHeight=%v", host.resizeWidth, host.manualHeight)
-	}
-
-	// Height resize locks manual height so auto-resize does not fight the user.
-	host.recordTranslationResize(mygo.Rectangle{Width: 560, Height: 480})
-	if host.resizeWidth != 560 || host.resizeHeight != 480 || !host.manualHeight {
-		t.Fatalf("after height resize: width=%d height=%d manualHeight=%v", host.resizeWidth, host.resizeHeight, host.manualHeight)
-	}
-}
-
 func TestWindowHostUpdatesMenuLabelsAndActiveLocale(t *testing.T) {
 	t.Cleanup(func() { i18n.SetActive(i18n.LangZH) })
 
@@ -209,31 +186,15 @@ func TestWindowHostUpdatesModelSafelyWhenWindowsAreNil(t *testing.T) {
 	}
 }
 
-func TestWindowHostHideTranslationStopsResizeAndPausesAnimation(t *testing.T) {
+func TestWindowHostHideTranslationMarksTheViewHidden(t *testing.T) {
 	model := preview.NewModel()
 	host := newWindowHost(model)
-	stop := make(chan struct{})
-	host.resizeRunning = true
-	host.resizeStop = stop
+	model.SetTranslationVisible(true)
 
 	host.hideTranslation()
 
-	if host.resizeRunning {
-		t.Fatal("hideTranslation did not stop resize animation")
-	}
-	select {
-	case <-stop:
-	default:
-		t.Fatal("hideTranslation did not close resizeStop channel")
-	}
 	if model.TranslationVisible() {
 		t.Fatal("hideTranslation did not mark translation view hidden")
-	}
-
-	// Starting resize while translationWindow is nil/hidden must be a no-op.
-	host.startTranslationResizeAnimation()
-	if host.resizeRunning {
-		t.Fatal("startTranslationResizeAnimation started while translation window was hidden")
 	}
 }
 

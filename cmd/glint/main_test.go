@@ -65,14 +65,12 @@ func (r recordingTranslator) Translate(_ context.Context, req domain.TranslateRe
 
 type recordingTranslationUI struct{}
 
-func (recordingTranslationUI) updateTranslation(func())         {}
-func (recordingTranslationUI) hideSettings()                    {}
-func (recordingTranslationUI) hideTranslation()                 {}
-func (recordingTranslationUI) hideOCRResult()                   {}
-func (recordingTranslationUI) showTranslation()                 {}
-func (recordingTranslationUI) showOCRResult(domain.OCRPreview)  {}
-func (recordingTranslationUI) resetTranslationSize()            {}
-func (recordingTranslationUI) startTranslationResizeAnimation() {}
+func (recordingTranslationUI) updateTranslation(func())        {}
+func (recordingTranslationUI) hideSettings()                   {}
+func (recordingTranslationUI) hideTranslation()                {}
+func (recordingTranslationUI) hideOCRResult()                  {}
+func (recordingTranslationUI) showTranslation()                {}
+func (recordingTranslationUI) showOCRResult(domain.OCRPreview) {}
 
 type orderedTranslationUI struct {
 	recordingTranslationUI
@@ -325,22 +323,6 @@ func TestShutdownCancelsAndWaitsForSettingsOperations(t *testing.T) {
 	}
 }
 
-func TestTranslationResizeKeepsTheCapturedTopLeft(t *testing.T) {
-	var origin windowResizeOrigin
-	first := origin.Apply(mygo.Rectangle{X: 40, Y: 120, Width: 400, Height: 293}, 400, 360)
-	second := origin.Apply(mygo.Rectangle{X: 40, Y: 53, Width: 400, Height: 360}, 400, 500)
-
-	if first.X != 40 || first.Y != 120 {
-		t.Fatalf("first resize anchored at %d,%d", first.X, first.Y)
-	}
-	if second.X != 40 || second.Y != 120 {
-		t.Fatalf("later resize anchored at %d,%d, want the original top-left", second.X, second.Y)
-	}
-	if second.Width != 400 || second.Height != 500 {
-		t.Fatalf("resized bounds = %dx%d", second.Width, second.Height)
-	}
-}
-
 func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
 	window := &fakeTranslationWindow{visible: true}
 	presentTranslation(window, false)
@@ -358,25 +340,6 @@ func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
 	presentTranslation(window, true)
 	if window.centers != 0 || window.shows != 1 {
 		t.Fatalf("pinned translation presentation centered %d times and showed %d times", window.centers, window.shows)
-	}
-}
-
-func TestTranslationResetUsesTheSettledServiceLayoutHeight(t *testing.T) {
-	model := preview.NewModel()
-	model.PrepareInputTranslation()
-	model.Config.Services = []domain.ServiceInstance{
-		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
-		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
-	}
-	now := time.Unix(20, 0)
-	host := &windowHost{model: model}
-
-	height := host.translationResetHeight(now)
-	if height != model.TranslationWindowHeight(now) {
-		t.Fatalf("translation reset height = %d, settled height = %d", height, model.TranslationWindowHeight(now))
-	}
-	if height >= preview.TranslationHeight {
-		t.Fatalf("translation reset height = %d, want the compact service layout below %d", height, preview.TranslationHeight)
 	}
 }
 

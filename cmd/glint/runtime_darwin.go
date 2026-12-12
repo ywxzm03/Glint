@@ -12,8 +12,6 @@ import (
 	"glint/internal/platform/darwin"
 	"glint/internal/settings"
 	"glint/internal/workflow"
-
-	"github.com/egoist/mygo"
 )
 
 var (
@@ -21,12 +19,6 @@ var (
 	_ selectionSource           = pidSelectionReader{}
 	_ workflow.LanguageDetector = languageDetector{}
 )
-
-func anchorTranslationSurface(window *mygo.Window) {
-	mygo.RunOnMain(func() {
-		darwin.AnchorMetalSurface(window.NativeHandle())
-	})
-}
 
 func newPlatformServices(profileDir string) (platformServices, error) {
 	system, err := darwin.NewSystemWithProfile(profileDir)

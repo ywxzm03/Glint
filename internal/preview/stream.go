@@ -245,63 +245,6 @@ func revealCurve(progress float64) float64 {
 		0.3*progress*inverse*inverse
 }
 
-type WindowHeightAnimator struct {
-	current  float64
-	velocity float64
-	target   float64
-	last     time.Time
-}
-
-func NewWindowHeightAnimator(height int, now time.Time) *WindowHeightAnimator {
-	value := float64(height)
-	return &WindowHeightAnimator{
-		current: value,
-		target:  value,
-		last:    now,
-	}
-}
-
-func (a *WindowHeightAnimator) Current() float64 {
-	return a.current
-}
-
-func (a *WindowHeightAnimator) SetTarget(height int, now time.Time) {
-	value := float64(height)
-	a.Advance(now)
-	if value == a.target {
-		return
-	}
-	a.target = value
-}
-
-func (a *WindowHeightAnimator) Advance(now time.Time) {
-	elapsed := min(now.Sub(a.last).Seconds(), 0.1)
-	a.last = now
-	if elapsed <= 0 || a.current == a.target && absFloat64(a.velocity) < 0.01 {
-		return
-	}
-	const (
-		stiffness = 520.0
-		damping   = 31.0
-		step      = 1.0 / 240.0
-	)
-	for elapsed > 0 {
-		delta := min(elapsed, step)
-		acceleration := (a.target-a.current)*stiffness - a.velocity*damping
-		a.velocity += acceleration * delta
-		a.current += a.velocity * delta
-		elapsed -= delta
-	}
-	if absFloat64(a.target-a.current) < 0.05 && absFloat64(a.velocity) < 0.1 {
-		a.current = a.target
-		a.velocity = 0
-	}
-}
-
-func (a *WindowHeightAnimator) Settled() bool {
-	return a.current == a.target
-}
-
 func activityDotMotion(now time.Time, index int) (alpha, scale float32) {
 	offset := now.UnixNano() % int64(activityDotPeriod)
 	if offset < 0 {
