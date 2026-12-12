@@ -97,7 +97,7 @@ func (m *Model) ocrResultContent(d design) {
 				text := ui.NewSignal(m.ocrResultText)
 				ui.TextAreaBase(text).OnChange(func() { m.ocrResultText = text.Peek() }).
 					Key("ocr-result-text").Label(t.OCRTextLabel).
-					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.accent), s.TextColor(d.text))
+					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.accent), s.SelectionColor(d.textSelection), s.TextColor(d.text))
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
 				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Align(s.Center)).Children(func() {

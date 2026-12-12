@@ -56,6 +56,7 @@ type design struct {
 	divider       s.Color
 	windowBorder  s.Color
 	highlight     s.Color
+	textSelection s.Color
 	shadow        s.Color
 	text          s.Color
 	secondary     s.Color
@@ -91,6 +92,7 @@ func darkDesign() design {
 		divider:       s.Hex("#1F222A"),
 		windowBorder:  s.RGBA(255, 255, 255, 0.09),
 		highlight:     s.RGBA(255, 255, 255, 0.055),
+		textSelection: s.RGBA(88, 156, 255, 0.32),
 		shadow:        s.RGBA(0, 0, 0, 0.36),
 		text:          s.Hex("#F3F4F6"),
 		secondary:     s.Hex("#A8AEBA"),
@@ -127,6 +129,7 @@ func lightDesign() design {
 		divider:       s.Hex("#E7EAF0"),
 		windowBorder:  s.RGBA(15, 23, 42, 0.10),
 		highlight:     s.RGBA(255, 255, 255, 0.92),
+		textSelection: s.RGBA(26, 102, 224, 0.22),
 		shadow:        s.RGBA(15, 23, 42, 0.08),
 		text:          s.Hex("#14171F"),
 		secondary:     s.Hex("#4B5262"),

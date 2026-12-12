@@ -110,7 +110,7 @@ func (m *Model) translationComposer(d design) {
 	applyCardElevation(composer, d).Children(func() {
 		input := ui.TextAreaBase(m.draftView).Lines(4, 8)
 		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
-			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.TextColor(d.text)).
+			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.accent), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focus.Set(on) })
 		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
 		lines := input.TrackLines()
