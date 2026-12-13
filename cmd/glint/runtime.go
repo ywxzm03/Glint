@@ -16,6 +16,7 @@ type runtimeServices struct {
 	Ports           workflow.Ports
 	Credentials     settings.CredentialStore
 	Validator       settings.ServiceValidator
+	HTTPClient      *http.Client
 	Speech          speech.Speaker
 	selectionTarget func() string
 	Lifecycle       runtimeLifecycle

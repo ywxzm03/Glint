@@ -38,6 +38,8 @@ var (
 	glintAppIconPNG []byte
 	//go:embed assets/providers/zhipu.png
 	zhipuIconPNG []byte
+	//go:embed assets/providers/openai.png
+	openAIIconPNG []byte
 	//go:embed assets/providers/volcengine_ocr.png
 	volcengineOCRIconPNG []byte
 	//go:embed assets/providers/deepl.png
@@ -48,6 +50,7 @@ var glintAppIcon = mustPreviewBitmap(glintAppIconPNG)
 
 var providerBitmaps = map[string]*ui.Bitmap{
 	"智谱翻译":   mustPreviewBitmap(zhipuIconPNG),
+	"OpenAI": mustPreviewBitmap(openAIIconPNG),
 	"火山 OCR": mustPreviewBitmap(volcengineOCRIconPNG),
 	"DeepL":  mustPreviewBitmap(deeplIconPNG),
 }

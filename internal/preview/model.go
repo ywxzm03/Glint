@@ -75,6 +75,7 @@ type SettingsCommands struct {
 	DeleteService         func(string) (settings.Config, error)
 	LoadSecrets           func(domain.ServiceInstance, int)
 	ValidateService       func(domain.ServiceInstance, domain.CredentialValues, int)
+	FetchModels           func(domain.ServiceInstance, domain.CredentialValues, int)
 	SetShortcutEvent      func(bool)
 	CommitShortcut        func(time.Time)
 	SetAutomaticChecks    func(bool)
@@ -147,11 +148,17 @@ type Model struct {
 	ServiceValidating        bool
 	ServiceValidationMessage string
 	ServiceValidationOK      bool
+	ServiceModels            []string
+	ServiceModelsLoading     bool
+	ServiceModelsLoaded      bool
+	ServiceModelError        string
 	SettingsCommands         SettingsCommands
 
 	addingService          *ui.Signal[bool]
 	serviceSecretsToken    int
 	serviceValidationToken int
+	serviceModelsToken     int
+	pendingModelSave       bool
 	serviceBaseline        domain.ServiceInstance
 	secretBaseline         domain.CredentialValues
 	servicePersisted       bool

@@ -30,6 +30,10 @@ func TestTranslationAdapterSupportsInitialProviders(t *testing.T) {
 			_, ok := adapter.(*translate.ChatAdapter)
 			return ok
 		}},
+		{domain.ProviderOpenAI, func(adapter translate.Adapter) bool {
+			_, ok := adapter.(*translate.ChatAdapter)
+			return ok
+		}},
 	}
 	for _, test := range tests {
 		adapter, err := translationAdapter(test.provider, client)
@@ -40,7 +44,7 @@ func TestTranslationAdapterSupportsInitialProviders(t *testing.T) {
 			t.Errorf("%s adapter = %T", test.provider, adapter)
 		}
 	}
-	for _, providerID := range []domain.ProviderID{"apple-translate", "openai", "claude", "gemini"} {
+	for _, providerID := range []domain.ProviderID{"apple-translate", "claude", "gemini"} {
 		if _, err := translationAdapter(providerID, client); err == nil {
 			t.Errorf("%s should be outside the initial scope", providerID)
 		}

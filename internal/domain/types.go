@@ -6,6 +6,7 @@ type ProviderID string
 
 const (
 	ProviderDeepL         ProviderID = "deepl"
+	ProviderOpenAI        ProviderID = "openai"
 	ProviderZhipu         ProviderID = "zhipu"
 	ProviderVolcengineOCR ProviderID = "volcengine-ocr"
 )
@@ -29,10 +30,17 @@ type ProviderFieldKey string
 
 const (
 	FieldAPIKey    ProviderFieldKey = "api_key"
+	FieldBaseURL   ProviderFieldKey = "base_url"
+	FieldProtocol  ProviderFieldKey = "protocol"
 	FieldModel     ProviderFieldKey = "model"
 	FieldAccessKey ProviderFieldKey = "access_key"
 	FieldSecretKey ProviderFieldKey = "secret_key"
 	FieldMode      ProviderFieldKey = "mode"
+)
+
+const (
+	ProtocolCompletions = "completions"
+	ProtocolResponses   = "responses"
 )
 
 type ServiceOptions map[ProviderFieldKey]string

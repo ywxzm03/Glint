@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
@@ -86,6 +88,7 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
 	m.invalidateServiceSecrets()
 	m.invalidateServiceValidation()
+	m.invalidateServiceModels()
 	for _, field := range definition.Fields {
 		if field.Secret {
 			continue
@@ -176,12 +179,36 @@ func (m *Model) beginNewService(def domain.ProviderDefinition) {
 
 func (m *Model) saveService() {
 	defer m.serviceStatus.Update(nextRevision)
+	if !m.validateServiceModelForSave() {
+		return
+	}
+	m.persistServiceAndNotice()
+}
+
+func (m *Model) persistServiceAndNotice() {
 	if err := m.persistService(); err != nil {
 		m.SettingsNotice = err.Error()
 		return
 	}
 	m.SettingsNotice = ""
 	m.invalidateServiceValidation()
+}
+
+func (m *Model) validateServiceModelForSave() bool {
+	if m.ServiceDraft == nil || m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+		return true
+	}
+	if !m.ServiceModelsLoaded {
+		m.beginServiceModelsFetch(true)
+		return false
+	}
+	model := strings.TrimSpace(m.ServiceOptions[domain.FieldModel])
+	if !slices.Contains(m.ServiceModels, model) {
+		m.ServiceModelError = m.messages().ModelNotFound
+		return false
+	}
+	m.ServiceModelError = ""
+	return true
 }
 
 func (m *Model) persistService() error {
@@ -274,6 +301,7 @@ func (m *Model) closeServiceEditor() {
 	m.SecretChanged = nil
 	m.secretBaseline = nil
 	m.invalidateServiceSecrets()
+	m.invalidateServiceModels()
 	m.SettingsNotice = ""
 	m.invalidateServiceValidation()
 }
@@ -332,6 +360,7 @@ func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID stri
 	m.servicePersisted = true
 	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
 	m.SettingsNotice = ""
+	m.ServiceModelError = ""
 }
 
 func (m *Model) serviceDirty() bool {
@@ -436,6 +465,83 @@ func (m *Model) invalidateServiceValidation() {
 	m.ServiceValidating = false
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false
+}
+
+func (m *Model) beginServiceModelsFetch(saveAfter bool) bool {
+	defer m.serviceStatus.Update(nextRevision)
+	if m.ServiceDraft == nil || m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+		return false
+	}
+	if m.ServiceModelsLoading {
+		m.pendingModelSave = m.pendingModelSave || saveAfter
+		return true
+	}
+	service, err := m.serviceFromEditor()
+	if err != nil {
+		m.SettingsNotice = err.Error()
+		return false
+	}
+	if strings.TrimSpace(m.SecretValues[domain.FieldAPIKey]) == "" {
+		m.SettingsNotice = m.messages().APIKeyRequired
+		return false
+	}
+	if m.SettingsCommands.FetchModels == nil {
+		m.SettingsNotice = m.messages().FetchModelsUnavail
+		return false
+	}
+	token := m.nextServiceModelsToken()
+	m.ServiceModels = nil
+	m.ServiceModelsLoaded = false
+	m.ServiceModelsLoading = true
+	m.ServiceModelError = ""
+	m.SettingsNotice = ""
+	m.pendingModelSave = saveAfter
+	secrets := cloneCredentialValues(m.SecretValues)
+	m.SettingsCommands.FetchModels(service, secrets, token)
+	return true
+}
+
+func (m *Model) FinishServiceModels(token int, models []string, err error) {
+	defer m.serviceStatus.Update(nextRevision)
+	if token != m.serviceModelsToken || m.ServiceDraft == nil ||
+		m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+		return
+	}
+	m.ServiceModelsLoading = false
+	saveAfter := m.pendingModelSave
+	m.pendingModelSave = false
+	if err != nil {
+		m.ServiceModels = nil
+		m.ServiceModelsLoaded = false
+		m.SettingsNotice = m.serviceValidationError(err)
+		return
+	}
+	m.ServiceModels = slices.Clone(models)
+	m.ServiceModelsLoaded = true
+	m.SettingsNotice = ""
+	m.ServiceModelError = ""
+	if !saveAfter {
+		return
+	}
+	if !slices.Contains(m.ServiceModels, strings.TrimSpace(m.ServiceOptions[domain.FieldModel])) {
+		m.ServiceModelError = m.messages().ModelNotFound
+		return
+	}
+	m.persistServiceAndNotice()
+}
+
+func (m *Model) nextServiceModelsToken() int {
+	m.serviceModelsToken++
+	return m.serviceModelsToken
+}
+
+func (m *Model) invalidateServiceModels() {
+	m.nextServiceModelsToken()
+	m.ServiceModels = nil
+	m.ServiceModelsLoading = false
+	m.ServiceModelsLoaded = false
+	m.ServiceModelError = ""
+	m.pendingModelSave = false
 }
 
 func (m *Model) serviceValidationError(err error) string {

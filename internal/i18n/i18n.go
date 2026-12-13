@@ -168,6 +168,11 @@ type Messages struct {
 	ServiceSaveUnavail     string
 	ServiceDeleteUnavail   string
 	ServiceValidateUnavail string
+	FetchModels            string
+	FetchingModels         string
+	FetchModelsUnavail     string
+	ModelNotFound          string
+	APIKeyRequired         string
 	PrefsSaveUnavail       string
 	ModeGeneral            string
 	ModeTextBlock          string
@@ -304,6 +309,11 @@ var zhMessages = Messages{
 	ServiceSaveUnavail:     "服务保存不可用",
 	ServiceDeleteUnavail:   "服务删除不可用",
 	ServiceValidateUnavail: "服务验证不可用",
+	FetchModels:            "获取模型",
+	FetchingModels:         "获取中…",
+	FetchModelsUnavail:     "模型列表不可用",
+	ModelNotFound:          "该模型不存在",
+	APIKeyRequired:         "API Key 不能为空",
 	PrefsSaveUnavail:       "设置保存不可用",
 	ModeGeneral:            "通用",
 	ModeTextBlock:          "文本块",
@@ -436,6 +446,11 @@ var enMessages = Messages{
 	ServiceSaveUnavail:     "Saving services is unavailable",
 	ServiceDeleteUnavail:   "Deleting services is unavailable",
 	ServiceValidateUnavail: "Service verification is unavailable",
+	FetchModels:            "Fetch Models",
+	FetchingModels:         "Fetching…",
+	FetchModelsUnavail:     "Model list is unavailable",
+	ModelNotFound:          "This model does not exist",
+	APIKeyRequired:         "API Key is required",
 	PrefsSaveUnavail:       "Saving preferences is unavailable",
 	ModeGeneral:            "General",
 	ModeTextBlock:          "Text Block",
@@ -622,6 +637,8 @@ func (m Messages) ProviderFieldLabel(fieldKey, fallback string) string {
 	switch fieldKey {
 	case "model":
 		return "Model"
+	case "protocol":
+		return "Protocol"
 	case "mode":
 		return "Recognition Mode"
 	default:

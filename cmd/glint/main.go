@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/png"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"glint/internal/i18n"
 	"glint/internal/preview"
 	"glint/internal/profilelock"
+	"glint/internal/providers/translate"
 	"glint/internal/settings"
 
 	"github.com/egoist/mygo"
@@ -272,6 +274,7 @@ func (a *appWindow) ready() {
 		DeleteService:         a.settingsManager.DeleteService,
 		LoadSecrets:           a.startServiceSecrets,
 		ValidateService:       a.startServiceValidation,
+		FetchModels:           a.startServiceModels,
 		SetShortcutEvent:      a.host.setShortcutCapture,
 		CommitShortcut:        a.host.scheduleShortcutCommit,
 		SetAutomaticChecks:    updater.SetAutomaticChecks,
@@ -408,6 +411,39 @@ func (a *appWindow) startServiceValidation(
 	}
 	go func() {
 		finish(a.settingsManager.ValidateService(ctx, service, secrets))
+	}()
+}
+
+func (a *appWindow) startServiceModels(
+	service domain.ServiceInstance,
+	secrets domain.CredentialValues,
+	token int,
+) {
+	ctx, release, ok := a.beginOperation(20 * time.Second)
+	if !ok {
+		return
+	}
+	finish := func(models []string, err error) {
+		a.finishOperation(func() {
+			a.model.FinishServiceModels(token, models, err)
+		}, release)
+	}
+	if service.ProviderID != domain.ProviderOpenAI {
+		finish(nil, errors.New("模型列表仅支持 OpenAI"))
+		return
+	}
+	var client *http.Client
+	if a.runtime != nil {
+		client = a.runtime.HTTPClient
+	}
+	go func() {
+		models, err := translate.ListOpenAIModels(
+			ctx,
+			client,
+			service.Options[domain.FieldBaseURL],
+			secrets[domain.FieldAPIKey],
+		)
+		finish(models, err)
 	}()
 }
 

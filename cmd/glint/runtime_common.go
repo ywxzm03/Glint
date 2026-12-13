@@ -76,6 +76,7 @@ func newRuntimeWithPlatform(platform platformServices, client *http.Client) *run
 		},
 		Credentials:     platform.Credentials,
 		Speech:          platform.Speech,
+		HTTPClient:      client,
 		selectionTarget: platform.Selection.Target,
 		Validator: func(
 			ctx context.Context,
@@ -186,6 +187,8 @@ func translationAdapter(
 	switch providerID {
 	case domain.ProviderDeepL:
 		return translate.NewDeepLAdapter(client), nil
+	case domain.ProviderOpenAI:
+		return translate.NewOpenAIAdapter(client), nil
 	case domain.ProviderZhipu:
 		return translate.NewStreamingChatAdapter(client), nil
 	default:

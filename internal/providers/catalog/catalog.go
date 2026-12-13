@@ -13,6 +13,22 @@ var definitions = map[domain.ProviderID]domain.ProviderDefinition{
 			{Key: domain.FieldAPIKey, Label: "API Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
 		},
 	},
+	domain.ProviderOpenAI: {
+		ID: domain.ProviderOpenAI, Name: "OpenAI", Category: domain.ProviderTranslation,
+		Fields: []domain.ProviderField{
+			{
+				Key: domain.FieldBaseURL, Label: "Base URL", Kind: domain.ProviderFieldText, Required: true,
+				Default: "https://api.openai.com/v1",
+			},
+			{Key: domain.FieldAPIKey, Label: "API Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
+			{
+				Key: domain.FieldProtocol, Label: "协议", Kind: domain.ProviderFieldSelect, Required: true,
+				Default: domain.ProtocolCompletions,
+				Choices: []string{domain.ProtocolCompletions, domain.ProtocolResponses},
+			},
+			{Key: domain.FieldModel, Label: "模型", Kind: domain.ProviderFieldText, Required: true},
+		},
+	},
 	domain.ProviderZhipu: {
 		ID: domain.ProviderZhipu, Name: "智谱翻译", Category: domain.ProviderTranslation,
 		Fields: []domain.ProviderField{

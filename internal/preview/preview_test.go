@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1000,12 +1001,12 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "添加服务"); ok {
 		t.Fatal("add service dialog should not show a visible title")
 	}
-	for _, text := range []string{"翻译", "OCR", "DeepL", "智谱翻译", "火山 OCR"} {
+	for _, text := range []string{"翻译", "OCR", "DeepL", "OpenAI", "智谱翻译", "火山 OCR"} {
 		if !tester.HasText(text) {
 			t.Errorf("add service dialog is missing %q", text)
 		}
 	}
-	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
+	for _, name := range []string{"DeepL", "OpenAI", "智谱翻译", "火山 OCR"} {
 		button, ok := tester.AccessByRole(ui.RoleButton, name)
 		if !ok {
 			t.Fatalf("provider button %q is missing", name)
@@ -1028,6 +1029,268 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	}
 	if !tester.HasText("Access Key") || !tester.HasText("Secret Key") {
 		t.Fatal("the selected OCR provider should open its existing configuration form")
+	}
+}
+
+func TestOpenAIProviderFormUsesProtocolAndModelControls(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, ok := catalog.Definition(domain.ProviderOpenAI)
+	if !ok {
+		t.Fatal("missing OpenAI definition")
+	}
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	baseURL, ok := tester.AccessByRole(ui.RoleTextField, "Base URL")
+	if !ok {
+		t.Fatal("Base URL field is missing")
+	}
+	apiKey, ok := tester.AccessByRole(ui.RoleTextField, "API Key")
+	if !ok {
+		t.Fatal("API key field is missing")
+	}
+	protocol, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议")
+	if !ok {
+		t.Fatal("protocol segmented control is missing")
+	}
+	modelField, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model field is missing")
+	}
+	if !(baseURL.Bounds.Y < apiKey.Bounds.Y && apiKey.Bounds.Y < protocol.Bounds.Y &&
+		protocol.Bounds.Y < modelField.Bounds.Y) {
+		t.Fatalf("field order y positions = %.1f, %.1f, %.1f, %.1f",
+			baseURL.Bounds.Y, apiKey.Bounds.Y, protocol.Bounds.Y, modelField.Bounds.Y)
+	}
+	if got := model.ServiceOptions[domain.FieldBaseURL]; got != "https://api.openai.com/v1" {
+		t.Fatalf("default Base URL = %q", got)
+	}
+	if got := model.ServiceOptions[domain.FieldProtocol]; got != domain.ProtocolCompletions {
+		t.Fatalf("default protocol = %q", got)
+	}
+	if _, ok := tester.AccessByRole(ui.RoleRadio, "Completions"); !ok {
+		t.Fatal("Completions protocol choice is missing")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleRadio, "Responses"); !ok {
+		t.Fatal("Responses protocol choice is missing")
+	}
+	if previewProviderIcon("OpenAI") == nil {
+		t.Fatal("OpenAI provider icon is missing")
+	}
+}
+
+func TestOpenAIProtocolSwitchUpdatesTheDraft(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("Responses"); err != nil {
+		t.Fatal(err)
+	}
+	if got := model.ServiceOptions[domain.FieldProtocol]; got != domain.ProtocolResponses {
+		t.Fatalf("protocol = %q, want responses", got)
+	}
+	choice, ok := tester.AccessByRole(ui.RoleRadio, "Responses")
+	if !ok || !choice.Checked {
+		t.Fatalf("Responses choice = %+v (ok=%v), want checked", choice, ok)
+	}
+}
+
+func TestOpenAIFetchModelsPopulatesTheModelChoices(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	var token int
+	var gotService domain.ServiceInstance
+	var gotSecrets domain.CredentialValues
+	model.SettingsCommands.FetchModels = func(
+		service domain.ServiceInstance,
+		secrets domain.CredentialValues,
+		startedToken int,
+	) {
+		gotService = service
+		gotSecrets = secrets
+		token = startedToken
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("获取模型"); err != nil {
+		t.Fatal(err)
+	}
+	if gotService.ProviderID != domain.ProviderOpenAI || gotSecrets[domain.FieldAPIKey] != "secret" {
+		t.Fatalf("fetch request = %+v, secrets = %#v", gotService, gotSecrets)
+	}
+	if !model.ServiceModelsLoading {
+		t.Fatal("model fetch should be pending")
+	}
+	button, ok := tester.AccessByRole(ui.RoleButton, "获取中…")
+	if !ok || !button.Disabled {
+		t.Fatalf("fetch button = %+v (ok=%v), want a disabled loading state", button, ok)
+	}
+
+	model.FinishServiceModels(token, []string{"gpt-a", "gpt-b"}, nil)
+	tester.Frame()
+	if model.ServiceModelsLoading || !model.ServiceModelsLoaded {
+		t.Fatalf("model fetch state loading=%t loaded=%t", model.ServiceModelsLoading, model.ServiceModelsLoaded)
+	}
+	field, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model combobox is missing after fetching models")
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+	tester.Frame()
+	if !tester.HasText("gpt-b") {
+		t.Fatalf("fetched model choices are missing, texts=%q", tester.Texts())
+	}
+	if err := tester.Click("gpt-b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := model.ServiceOptions[domain.FieldModel]; got != "gpt-b" {
+		t.Fatalf("selected model = %q, want gpt-b", got)
+	}
+}
+
+func TestOpenAIModelFetchIsOnlyShownForOpenAI(t *testing.T) {
+	for _, providerID := range []domain.ProviderID{domain.ProviderDeepL, domain.ProviderZhipu} {
+		t.Run(string(providerID), func(t *testing.T) {
+			model := NewModel()
+			model.Section = SectionServices
+			definition, ok := catalog.Definition(providerID)
+			if !ok {
+				t.Fatalf("missing provider %q", providerID)
+			}
+			model.beginNewService(definition)
+			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+			if _, ok := tester.AccessByRole(ui.RoleButton, "获取模型"); ok {
+				t.Fatalf("%s should not expose OpenAI model fetching", providerID)
+			}
+			if _, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议"); ok {
+				t.Fatalf("%s should not expose OpenAI protocol selection", providerID)
+			}
+		})
+	}
+}
+
+func TestOpenAISaveRejectsUnknownModelAfterFetchingTheList(t *testing.T) {
+	model := NewModel()
+	installServiceCommands(model)
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.ServiceOptions[domain.FieldModel] = "missing-model"
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	saveCount := 0
+	model.SettingsCommands.SaveService = func(service domain.ServiceInstance, secrets domain.CredentialValues) (settings.Config, error) {
+		saveCount++
+		cfg := model.Config
+		cfg.Services = append(cfg.Services, service)
+		return cfg, nil
+	}
+	var token int
+	fetchCount := 0
+	model.SettingsCommands.FetchModels = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		startedToken int,
+	) {
+		fetchCount++
+		token = startedToken
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	if fetchCount != 1 || !model.ServiceModelsLoading {
+		t.Fatalf("fetch count = %d, loading = %t", fetchCount, model.ServiceModelsLoading)
+	}
+	if saveCount != 0 {
+		t.Fatal("saving should wait for the model list")
+	}
+
+	model.FinishServiceModels(token, []string{"known-model"}, nil)
+	tester.Frame()
+	if saveCount != 0 {
+		t.Fatal("an unknown model must not be saved")
+	}
+	if model.ServiceModelError != "该模型不存在" || !tester.HasText("该模型不存在") {
+		t.Fatalf("model error = %q, text present = %t", model.ServiceModelError, tester.HasText("该模型不存在"))
+	}
+	if _, ok := tester.AccessByRole(ui.RoleStatus, "该模型不存在"); !ok {
+		t.Fatal("unknown model notice should float above the service actions")
+	}
+}
+
+func TestOpenAISaveUsesKnownFetchedModel(t *testing.T) {
+	model := NewModel()
+	installServiceCommands(model)
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.ServiceOptions[domain.FieldModel] = "known-model"
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	model.ServiceModels = []string{"known-model", "other-model"}
+	model.ServiceModelsLoaded = true
+	saveCount := 0
+	model.SettingsCommands.SaveService = func(service domain.ServiceInstance, secrets domain.CredentialValues) (settings.Config, error) {
+		saveCount++
+		cfg := model.Config
+		cfg.Services = append(cfg.Services, service)
+		return cfg, nil
+	}
+
+	model.saveService()
+	if saveCount != 1 {
+		t.Fatalf("save count = %d, want 1", saveCount)
+	}
+	if model.ServiceModelError != "" {
+		t.Fatalf("model error = %q", model.ServiceModelError)
+	}
+}
+
+func TestOpenAIStaleModelFetchDoesNotReplaceCurrentList(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	var firstToken int
+	model.SettingsCommands.FetchModels = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		token int,
+	) {
+		firstToken = token
+	}
+	model.beginServiceModelsFetch(false)
+	model.invalidateServiceModels()
+	var secondToken int
+	model.SettingsCommands.FetchModels = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		token int,
+	) {
+		secondToken = token
+	}
+	model.beginServiceModelsFetch(false)
+
+	model.FinishServiceModels(firstToken, []string{"stale"}, nil)
+	if model.ServiceModelsLoaded || len(model.ServiceModels) != 0 {
+		t.Fatalf("stale models = %#v", model.ServiceModels)
+	}
+	model.FinishServiceModels(secondToken, []string{"current"}, nil)
+	if !model.ServiceModelsLoaded || !slices.Equal(model.ServiceModels, []string{"current"}) {
+		t.Fatalf("current models = %#v, loaded = %t", model.ServiceModels, model.ServiceModelsLoaded)
 	}
 }
 
@@ -1688,7 +1951,12 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 			var fieldX float32
 			for _, field := range definition.Fields {
 				role := ui.RoleTextField
-				if field.Kind == "select" {
+				switch {
+				case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldProtocol:
+					role = ui.RoleRadioGroup
+				case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldModel:
+					role = ui.RoleComboBox
+				case field.Kind == "select":
 					role = ui.RolePopUpButton
 				}
 				label, hasLabel := tester.AccessByRole(ui.RoleText, field.Label)

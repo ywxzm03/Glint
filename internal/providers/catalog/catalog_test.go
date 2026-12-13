@@ -14,6 +14,7 @@ func TestCatalogContainsInitialServiceSet(t *testing.T) {
 	}
 	want := []domain.ProviderID{
 		domain.ProviderDeepL,
+		domain.ProviderOpenAI,
 		domain.ProviderVolcengineOCR,
 		domain.ProviderZhipu,
 	}
@@ -33,6 +34,7 @@ func TestCatalogDescriptorsAreUsable(t *testing.T) {
 func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	tests := map[domain.ProviderID][]domain.ProviderFieldKey{
 		domain.ProviderDeepL:         {domain.FieldAPIKey},
+		domain.ProviderOpenAI:        {domain.FieldBaseURL, domain.FieldAPIKey, domain.FieldProtocol, domain.FieldModel},
 		domain.ProviderZhipu:         {domain.FieldModel, domain.FieldAPIKey},
 		domain.ProviderVolcengineOCR: {domain.FieldAccessKey, domain.FieldSecretKey, domain.FieldMode},
 	}
@@ -69,6 +71,26 @@ func TestZhipuDefaultsToGLM4Flash(t *testing.T) {
 	}
 	if got := fieldDefault(definition, domain.FieldModel); got != "glm-4-flash" {
 		t.Fatalf("Zhipu model = %q, want %q", got, "glm-4-flash")
+	}
+}
+
+func TestOpenAIDefaultsToOfficialBaseURL(t *testing.T) {
+	definition, ok := Definition(domain.ProviderOpenAI)
+	if !ok {
+		t.Fatal("missing OpenAI definition")
+	}
+	if got := fieldDefault(definition, domain.FieldBaseURL); got != "https://api.openai.com/v1" {
+		t.Fatalf("OpenAI base URL = %q", got)
+	}
+}
+
+func TestOpenAIDefaultsToChatCompletions(t *testing.T) {
+	definition, ok := Definition(domain.ProviderOpenAI)
+	if !ok {
+		t.Fatal("missing OpenAI definition")
+	}
+	if got := fieldDefault(definition, domain.FieldProtocol); got != domain.ProtocolCompletions {
+		t.Fatalf("OpenAI protocol = %q, want %q", got, domain.ProtocolCompletions)
 	}
 }
 
