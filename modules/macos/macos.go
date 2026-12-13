@@ -3,9 +3,8 @@ package macos
 
 import (
 	"context"
+	"errors"
 	"iter"
-
-	"github.com/egoist/mygo/native"
 )
 
 type Permissions struct {
@@ -29,17 +28,11 @@ type Image struct {
 	CaptureScale float64
 }
 
-// MacOS exposes the native services used by Glint.
-//
-//mygo:native
+// MacOS exposes the macOS services used by Glint.
 type MacOS interface {
-	//mygo:mainthread
 	Permissions() Permissions
-	//mygo:mainthread
 	RequestAccessibility() bool
-	//mygo:mainthread
 	RequestScreenCapture() bool
-	//mygo:mainthread
 	FrontmostPID() int32
 	ReadSelection(ctx context.Context, pid int32) (string, error)
 	CopySelection(ctx context.Context, pid int32) (string, error)
@@ -53,11 +46,11 @@ type MacOS interface {
 }
 
 var (
-	ErrPermissionDenied = native.NewError("permission_denied")
-	ErrNoSelection      = native.NewError("no_selection")
-	ErrCaptureCancelled = native.NewError("capture_cancelled")
-	ErrCaptureFailed    = native.NewError("capture_failed")
-	ErrOCRNoText        = native.NewError("ocr_no_text")
-	ErrCredential       = native.NewError("credential")
-	ErrSpeechPlayback   = native.NewError("speech_playback")
+	ErrPermissionDenied = errors.New("permission_denied")
+	ErrNoSelection      = errors.New("no_selection")
+	ErrCaptureCancelled = errors.New("capture_cancelled")
+	ErrCaptureFailed    = errors.New("capture_failed")
+	ErrOCRNoText        = errors.New("ocr_no_text")
+	ErrCredential       = errors.New("credential")
+	ErrSpeechPlayback   = errors.New("speech_playback")
 )
