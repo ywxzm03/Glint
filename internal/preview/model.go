@@ -151,7 +151,14 @@ type Model struct {
 	ServiceModels            []string
 	ServiceModelsLoading     bool
 	ServiceModelsLoaded      bool
+	ServiceModelsFetchFailed bool
 	ServiceModelError        string
+	serviceInputScrolls      map[domain.ProviderFieldKey]*ui.ScrollState
+	serviceModelOpen         *ui.Signal[bool]
+	serviceModelHighlight    *ui.Signal[string]
+	serviceModelListScroll   *ui.ScrollState
+	serviceModelFiltering    bool
+	serviceModelSuppressOpen bool
 	SettingsCommands         SettingsCommands
 
 	addingService          *ui.Signal[bool]
@@ -176,27 +183,31 @@ type resultLayout struct {
 func NewModel() *Model {
 	cfg := settings.DefaultConfig()
 	return &Model{
-		Section:            SectionGeneral,
-		Dark:               true,
-		systemDark:         true,
-		Locale:             i18n.LangZH,
-		UpdateState:        UpdateState{AutomaticChecks: true},
-		Config:             cfg,
-		persistedConfig:    settings.CloneConfig(cfg),
-		darkView:           ui.NewSignal(true),
-		localeView:         ui.NewSignal(i18n.LangZH),
-		draftView:          ui.NewSignal(""),
-		resultsView:        ui.NewSignal(uint64(0)),
-		speechView:         ui.NewSignal(speechPlayback{}),
-		configView:         ui.NewSignal(uint64(0)),
-		serviceView:        ui.NewSignal(uint64(0)),
-		serviceStatus:      ui.NewSignal(uint64(0)),
-		shortcutView:       ui.NewSignal(uint64(0)),
-		ocrView:            ui.NewSignal(uint64(0)),
-		updateView:         ui.NewSignal(uint64(0)),
-		resultsScroll:      ui.NewScrollState(),
-		addingService:      ui.NewSignal(false),
-		translationVisible: true,
+		Section:                SectionGeneral,
+		Dark:                   true,
+		systemDark:             true,
+		Locale:                 i18n.LangZH,
+		UpdateState:            UpdateState{AutomaticChecks: true},
+		Config:                 cfg,
+		persistedConfig:        settings.CloneConfig(cfg),
+		darkView:               ui.NewSignal(true),
+		localeView:             ui.NewSignal(i18n.LangZH),
+		draftView:              ui.NewSignal(""),
+		resultsView:            ui.NewSignal(uint64(0)),
+		speechView:             ui.NewSignal(speechPlayback{}),
+		configView:             ui.NewSignal(uint64(0)),
+		serviceView:            ui.NewSignal(uint64(0)),
+		serviceStatus:          ui.NewSignal(uint64(0)),
+		shortcutView:           ui.NewSignal(uint64(0)),
+		ocrView:                ui.NewSignal(uint64(0)),
+		updateView:             ui.NewSignal(uint64(0)),
+		resultsScroll:          ui.NewScrollState(),
+		serviceInputScrolls:    make(map[domain.ProviderFieldKey]*ui.ScrollState),
+		serviceModelOpen:       ui.NewSignal(false),
+		serviceModelHighlight:  ui.NewSignal(""),
+		serviceModelListScroll: ui.NewScrollState(),
+		addingService:          ui.NewSignal(false),
+		translationVisible:     true,
 	}
 }
 
@@ -215,6 +226,18 @@ func (m *Model) TranslationVisible() bool {
 }
 
 func nextRevision(revision uint64) uint64 { return revision + 1 }
+
+func (m *Model) serviceInputScrollState(key domain.ProviderFieldKey) *ui.ScrollState {
+	if m.serviceInputScrolls == nil {
+		m.serviceInputScrolls = make(map[domain.ProviderFieldKey]*ui.ScrollState)
+	}
+	state := m.serviceInputScrolls[key]
+	if state == nil {
+		state = ui.NewScrollState()
+		m.serviceInputScrolls[key] = state
+	}
+	return state
+}
 
 func (m *Model) SetDraft(text string) {
 	m.Draft = text

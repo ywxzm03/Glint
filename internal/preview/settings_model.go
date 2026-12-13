@@ -11,6 +11,8 @@ import (
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
 	"glint/internal/settings"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func cloneService(source domain.ServiceInstance) domain.ServiceInstance {
@@ -86,6 +88,12 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	m.SecretValues = domain.CredentialValues{}
 	m.SecretVisible = map[domain.ProviderFieldKey]bool{}
 	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
+	m.serviceInputScrolls = make(map[domain.ProviderFieldKey]*ui.ScrollState)
+	m.serviceModelOpen.Set(false)
+	m.serviceModelHighlight.Set("")
+	m.serviceModelListScroll = ui.NewScrollState()
+	m.serviceModelFiltering = false
+	m.serviceModelSuppressOpen = false
 	m.invalidateServiceSecrets()
 	m.invalidateServiceValidation()
 	m.invalidateServiceModels()
@@ -479,19 +487,23 @@ func (m *Model) beginServiceModelsFetch(saveAfter bool) bool {
 	service, err := m.serviceFromEditor()
 	if err != nil {
 		m.SettingsNotice = err.Error()
+		m.ServiceModelsFetchFailed = true
 		return false
 	}
 	if strings.TrimSpace(m.SecretValues[domain.FieldAPIKey]) == "" {
 		m.SettingsNotice = m.messages().APIKeyRequired
+		m.ServiceModelsFetchFailed = true
 		return false
 	}
 	if m.SettingsCommands.FetchModels == nil {
 		m.SettingsNotice = m.messages().FetchModelsUnavail
+		m.ServiceModelsFetchFailed = true
 		return false
 	}
 	token := m.nextServiceModelsToken()
 	m.ServiceModels = nil
 	m.ServiceModelsLoaded = false
+	m.ServiceModelsFetchFailed = false
 	m.ServiceModelsLoading = true
 	m.ServiceModelError = ""
 	m.SettingsNotice = ""
@@ -513,11 +525,13 @@ func (m *Model) FinishServiceModels(token int, models []string, err error) {
 	if err != nil {
 		m.ServiceModels = nil
 		m.ServiceModelsLoaded = false
+		m.ServiceModelsFetchFailed = true
 		m.SettingsNotice = m.serviceValidationError(err)
 		return
 	}
 	m.ServiceModels = slices.Clone(models)
 	m.ServiceModelsLoaded = true
+	m.ServiceModelsFetchFailed = false
 	m.SettingsNotice = ""
 	m.ServiceModelError = ""
 	if !saveAfter {
@@ -540,6 +554,7 @@ func (m *Model) invalidateServiceModels() {
 	m.ServiceModels = nil
 	m.ServiceModelsLoading = false
 	m.ServiceModelsLoaded = false
+	m.ServiceModelsFetchFailed = false
 	m.ServiceModelError = ""
 	m.pendingModelSave = false
 }

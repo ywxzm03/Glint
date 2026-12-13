@@ -1112,6 +1112,178 @@ func TestSiliconFlowProviderFormUsesOnlyAPIKeyAndModelDiscovery(t *testing.T) {
 	}
 }
 
+func TestServiceTextInputsScrollHorizontally(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	longValue := strings.Repeat("long-provider-value-", 12)
+	model.ServiceOptions[domain.FieldBaseURL] = longValue
+	model.SecretValues[domain.FieldAPIKey] = longValue
+	model.SecretChanged[domain.FieldAPIKey] = true
+	model.ServiceOptions[domain.FieldModel] = longValue
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	tests := []struct {
+		name      string
+		key       domain.ProviderFieldKey
+		role      ui.AccessRole
+		label     string
+		modifiers ui.Modifiers
+	}{
+		{
+			name:  "Base URL trackpad",
+			key:   domain.FieldBaseURL,
+			role:  ui.RoleTextField,
+			label: "Base URL",
+		},
+		{
+			name:      "API Key Shift wheel",
+			key:       domain.FieldAPIKey,
+			role:      ui.RoleTextField,
+			label:     "API Key",
+			modifiers: ui.Shift,
+		},
+		{
+			name:  "model trackpad",
+			key:   domain.FieldModel,
+			role:  ui.RoleComboBox,
+			label: "模型",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			field, ok := tester.AccessByRole(test.role, test.label)
+			if !ok {
+				t.Fatalf("%s is missing", test.label)
+			}
+			if test.modifiers != 0 {
+				tester.HoldModifiers(test.modifiers)
+			}
+			if test.modifiers == ui.Shift {
+				tester.Scroll(field.Bounds.Center(), 0, 72)
+			} else {
+				tester.Scroll(field.Bounds.Center(), 72, 0)
+			}
+			if test.modifiers != 0 {
+				tester.HoldModifiers(0)
+			}
+			state := model.serviceInputScrollState(test.key)
+			if state.MaxX() <= 0 {
+				t.Fatalf("%s has no horizontal overflow", test.label)
+			}
+			if state.X() <= 0 {
+				t.Fatalf("%s did not scroll horizontally", test.label)
+			}
+		})
+	}
+}
+
+func TestServiceSecretInputScrollBoundaryUsesMaskedWidth(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	longSecret := strings.Repeat("secret-value-", 20)
+	model.SecretValues[domain.FieldAPIKey] = longSecret
+	model.SecretChanged[domain.FieldAPIKey] = true
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	field, ok := tester.AccessByRole(ui.RoleTextField, "API Key")
+	if !ok {
+		t.Fatal("API Key field is missing")
+	}
+	tester.Scroll(field.Bounds.Center(), 5000, 0)
+	tester.Frame()
+
+	masked := strings.Repeat("•", len([]rune(longSecret)))
+	expectedMaxX := ui.ShapeText(masked, s.Of(s.FontSize(serviceLabelSize)), 0).Width +
+		2*serviceInputPadding + 1 - field.Bounds.W
+	state := model.serviceInputScrollState(domain.FieldAPIKey)
+	if state.MaxX() > expectedMaxX+2 {
+		t.Fatalf("masked API Key scrolls %.1f DIPs past its visible text boundary, want at most %.1f",
+			state.MaxX(), expectedMaxX)
+	}
+}
+
+func TestServiceModelPopupStaysAnchoredAfterHorizontalScroll(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	longModel := "workbuddy-ai/" + strings.Repeat("long-model-name-", 12)
+	model.ServiceOptions[domain.FieldModel] = longModel
+	model.ServiceModels = []string{longModel, "gpt-5.2", "gpt-5.2-mini"}
+	model.ServiceModelsLoaded = true
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	field, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model field is missing")
+	}
+	tester.Scroll(field.Bounds.Center(), 72, 0)
+	tester.ClickAt(field.Bounds.Center())
+	tester.Frame()
+
+	option, ok := tester.Find("gpt-5.2")
+	if !ok {
+		t.Fatal("model option is missing")
+	}
+	if option.X < field.Bounds.X-1 || option.X+option.W > field.Bounds.X+field.Bounds.W+1 {
+		t.Fatalf("model option = %+v, field = %+v", option, field.Bounds)
+	}
+}
+
+func TestServiceModelPickerSupportsKeyboardSelection(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.ServiceModels = []string{"gpt-a", "gpt-b"}
+	model.ServiceModelsLoaded = true
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	field, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model field is missing")
+	}
+	tester.ClickAt(field.Bounds.Center())
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+
+	if got := model.ServiceOptions[domain.FieldModel]; got != "gpt-a" {
+		t.Fatalf("keyboard-selected model = %q, want gpt-a", got)
+	}
+}
+
+func TestServiceModelPickerStaysClosedWithoutModels(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	field, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model field is missing")
+	}
+	tester.ClickAt(field.Bounds.Center())
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+
+	if model.serviceModelOpen.Peek() {
+		t.Fatal("an empty model picker must stay closed")
+	}
+}
+
 func TestServiceEditorOmitsProviderHeader(t *testing.T) {
 	model := NewModel()
 	model.Section = SectionServices
@@ -1218,6 +1390,87 @@ func TestOpenAIFetchModelsPopulatesTheModelChoices(t *testing.T) {
 	}
 	if got := model.ServiceOptions[domain.FieldModel]; got != "gpt-b" {
 		t.Fatalf("selected model = %q, want gpt-b", got)
+	}
+}
+
+func TestOpenAIFetchModelsButtonSitsRightOfTheModelField(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	field, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("model combobox is missing")
+	}
+	button, ok := tester.AccessByRole(ui.RoleButton, "获取模型")
+	if !ok {
+		t.Fatal("fetch models button is missing")
+	}
+	if button.Bounds.X < field.Bounds.X+field.Bounds.W {
+		t.Fatalf("fetch button x = %.1f, model field ends at %.1f", button.Bounds.X, field.Bounds.X+field.Bounds.W)
+	}
+	fieldMiddle := field.Bounds.Y + field.Bounds.H/2
+	buttonMiddle := button.Bounds.Y + button.Bounds.H/2
+	if absFloat(fieldMiddle-buttonMiddle) > 1 {
+		t.Fatalf("fetch button and model field are not vertically aligned: %.1f vs %.1f", fieldMiddle, buttonMiddle)
+	}
+}
+
+func TestOpenAIFetchModelsReportsTheAvailableModelCount(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	var token int
+	model.SettingsCommands.FetchModels = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		startedToken int,
+	) {
+		token = startedToken
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("获取模型"); err != nil {
+		t.Fatal(err)
+	}
+	model.FinishServiceModels(token, []string{"gpt-a", "gpt-b", "gpt-c"}, nil)
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleStatus, "获取到 3 个可用模型"); !ok {
+		t.Fatalf("successful fetch feedback is missing, texts=%q", tester.Texts())
+	}
+}
+
+func TestOpenAIFetchModelsReportsFailure(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	var token int
+	model.SettingsCommands.FetchModels = func(
+		_ domain.ServiceInstance,
+		_ domain.CredentialValues,
+		startedToken int,
+	) {
+		token = startedToken
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("获取模型"); err != nil {
+		t.Fatal(err)
+	}
+	model.FinishServiceModels(token, nil, errors.New("request failed"))
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleStatus, "获取失败"); !ok {
+		t.Fatalf("failed fetch feedback is missing, texts=%q", tester.Texts())
 	}
 }
 

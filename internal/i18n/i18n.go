@@ -170,6 +170,8 @@ type Messages struct {
 	ServiceValidateUnavail string
 	FetchModels            string
 	FetchingModels         string
+	ModelsFetchedFmt       string
+	FetchFailed            string
 	FetchModelsUnavail     string
 	ModelNotFound          string
 	APIKeyRequired         string
@@ -311,6 +313,8 @@ var zhMessages = Messages{
 	ServiceValidateUnavail: "服务验证不可用",
 	FetchModels:            "获取模型",
 	FetchingModels:         "获取中…",
+	ModelsFetchedFmt:       "获取到 %d 个可用模型",
+	FetchFailed:            "获取失败",
 	FetchModelsUnavail:     "模型列表不可用",
 	ModelNotFound:          "该模型不存在",
 	APIKeyRequired:         "API Key 不能为空",
@@ -448,6 +452,8 @@ var enMessages = Messages{
 	ServiceValidateUnavail: "Service verification is unavailable",
 	FetchModels:            "Fetch Models",
 	FetchingModels:         "Fetching…",
+	ModelsFetchedFmt:       "Found %d available models",
+	FetchFailed:            "Fetch failed",
 	FetchModelsUnavail:     "Model list is unavailable",
 	ModelNotFound:          "This model does not exist",
 	APIKeyRequired:         "API Key is required",

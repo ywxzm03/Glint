@@ -1,8 +1,11 @@
 package preview
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"glint/internal/domain"
 	"glint/internal/i18n"
@@ -102,11 +105,17 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 	}
 	var input *ui.TextInputElement
 	shell.Children(func() {
-		input = ui.TextInputBase(value)
-		input.Element.Key("service-value-"+string(key)).Label(label).
-			Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, serviceInputPadding), s.Background(s.Transparent),
-				s.CaretColor(d.caret), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
-			OnFocus(func(on bool) { focused.Set(on) })
+		viewport := m.serviceInputViewport(key)
+		viewport.Children(func() {
+			input = ui.TextInputBase(value)
+			input.Element.Key("service-value-"+string(key)).Label(label).
+				Style(s.Width(s.Fill), s.MinWidth(func() float32 {
+					return serviceInputContentWidth(value.Peek(), secret && !visible.Get())
+				}), s.Height(s.Fill),
+					s.Padding(0, serviceInputPadding), s.Background(s.Transparent),
+					s.CaretColor(d.caret), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
+				OnFocus(func(on bool) { focused.Set(on) })
+		})
 		if secret {
 			input.Password(func() bool { return !visible.Get() })
 			secretVisibilityButton(d, m.messages(), key, label, visible).OnClick(func() {
@@ -126,6 +135,21 @@ func serviceInputShell(d design, key domain.ProviderFieldKey) (ui.Element, *ui.S
 		s.BorderColor(d.border), s.Hover(s.BorderColor(d.borderStrong)),
 		s.When(focused, s.BorderColor(d.accent), s.Shadow(s.BoxShadow{Spread: 2, Color: d.accentQuiet})), buttonMotion)
 	return shell, focused
+}
+
+func (m *Model) serviceInputViewport(key domain.ProviderFieldKey) ui.Element {
+	return ui.ScrollView().
+		Key("service-input-scroll-"+string(key)).
+		TrackScroll(m.serviceInputScrollState(key)).
+		Scrollbars(false).
+		Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Overflow(s.ScrollX))
+}
+
+func serviceInputContentWidth(value string, masked bool) float32 {
+	if masked {
+		value = strings.Repeat("•", utf8.RuneCountInString(value))
+	}
+	return ui.ShapeText(value, s.Of(s.FontSize(serviceLabelSize)), 0).Width + 2*serviceInputPadding + 1
 }
 
 func secretVisibilityButton(d design, t i18n.Messages, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
@@ -181,58 +205,232 @@ func (m *Model) serviceProtocolControl(d design, field domain.ProviderField, lab
 
 func (m *Model) serviceModelField(d design, label string) {
 	value := ui.NewSignal(m.ServiceOptions[domain.FieldModel])
-	shell, focused := serviceInputShell(d, domain.FieldModel)
-	shell.Style(s.Grow(1), s.MinWidth(0))
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
-		shell.Children(func() {
-			combobox := ui.ComboboxBase(value)
-			combobox.Input.Element.Key("service-value-"+string(domain.FieldModel)).Label(label).
-				Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, serviceInputPadding),
-					s.Background(s.Transparent), s.CaretColor(d.caret), s.FontSize(serviceLabelSize),
-					s.TextColor(d.text)).
-				OnFocus(func(on bool) { focused.Set(on) }).
-				OnChange(func() {
-					m.ServiceOptions[domain.FieldModel] = value.Peek()
-					m.ServiceModelError = ""
-					if m.SettingsNotice == m.messages().ModelNotFound {
-						m.SettingsNotice = ""
-					}
-					m.invalidateServiceValidation()
-				})
-			combobox.Input.AutoComplete(ui.AutoCompleteList)
-			combobox.Popup(func(panel ui.Element) {
-				panel.Style(s.Padding(4), s.Radius(8), s.Background(d.elevated),
-					s.BorderWidth(1), s.BorderColor(d.borderStrong),
-					s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -5, Color: d.shadow}))
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(216)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-						ui.For(func() []string {
-							return filterModelIDs(m.ServiceModels, combobox.Filter())
-						}, func(model string) string {
-							return model
-						}, func(model string) {
-							combobox.Item(model).Label(model).
-								Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(7),
-									s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(d.secondary),
-									s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-									s.Checked(s.Background(d.accentQuiet), s.TextColor(d.text))).
-								Children(func() {
-									ui.Text(func() string {
-										if value.Get() == model {
-											return "✓"
-										}
-										return ""
-									}).Style(s.Width(12), s.NoShrink(true), s.FontSize(10.5), s.TextColor(d.accentSoft))
-									ui.Text(model).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-										s.FontSize(11.5), s.FontWeight(520))
-								})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			shell, focused := serviceInputShell(d, domain.FieldModel)
+			shell.Style(s.Width(0), s.Grow(1), s.MinWidth(0))
+			shell.Children(func() {
+				viewport := m.serviceInputViewport(domain.FieldModel)
+				viewport.Children(func() {
+					input := ui.TextInputBase(value)
+					input.Element.Key("service-value-"+string(domain.FieldModel)).Label(label).
+						Style(s.Width(s.Fill), s.MinWidth(serviceInputContentWidth(value.Peek(), false)), s.Height(s.Fill),
+							s.Padding(0, serviceInputPadding), s.Background(s.Transparent), s.CaretColor(d.caret),
+							s.FontSize(serviceLabelSize), s.TextColor(d.text)).
+						OnFocus(func(on bool) {
+							focused.Set(on)
+							if !on {
+								m.closeServiceModelMenu()
+							}
+						}).
+						OnClick(func() {
+							m.openServiceModelMenu(value)
+						}).
+						OnChange(func() {
+							m.serviceModelChanged(value)
 						})
+					input.Element.Role(ui.RoleComboBox).Expanded(m.serviceModelOpen)
+					input.OnTextKey(func(key ui.TextKey) bool {
+						return m.serviceModelKey(value, key.Key, key.Mods)
+					})
+					input.AutoComplete(ui.AutoCompleteList)
+					m.serviceModelPopup(d, value, viewport)
+				})
+			})
+			m.serviceModelFetchButton(d)
+		})
+		m.serviceModelFetchFeedback(d)
+	})
+}
+
+func (m *Model) serviceModelPopup(d design, value *ui.Signal[string], anchor ui.Element) {
+	ui.PopoverBase(anchor, m.serviceModelOpen, func(panel ui.Element) {
+		panel.Key("service-model-popup").
+			Role(ui.RoleListBox).
+			KeepFocus().
+			Style(s.MinWidth(0), s.Width(anchor.Bounds().W), s.Padding(4), s.Radius(8),
+				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+				s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -5, Color: d.shadow}))
+		ui.ScrollView().TrackScroll(m.serviceModelListScroll).Style(s.Width(s.Fill), s.MaxHeight(216)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+				ui.For(func() []string {
+					return m.serviceModelChoices(value.Peek())
+				}, func(model string) string {
+					return model
+				}, func(model string) {
+					option := ui.Row().Label(model).Role(ui.RoleOption).
+						Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(7),
+							s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(d.secondary),
+							s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+							s.Checked(s.Background(d.accentQuiet), s.TextColor(d.text))).
+						Checked(func() bool {
+							return m.serviceModelHighlight.Get() == model
+						}).
+						OnHover(func(inside bool) {
+							if inside {
+								m.serviceModelHighlight.Set(model)
+							}
+						}).
+						OnClick(func() {
+							m.chooseServiceModel(value, model)
+						})
+					option.Children(func() {
+						ui.Text(func() string {
+							if value.Get() == model {
+								return "✓"
+							}
+							return ""
+						}).Style(s.Width(12), s.NoShrink(true), s.FontSize(10.5), s.TextColor(d.accentSoft))
+						ui.Text(model).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+							s.FontSize(11.5), s.FontWeight(520))
 					})
 				})
 			})
 		})
-		m.serviceModelFetchButton(d)
+	}, ui.Placement{Offset: 4})
+}
+
+func (m *Model) serviceModelChanged(value *ui.Signal[string]) {
+	current := value.Peek()
+	m.ServiceOptions[domain.FieldModel] = current
+	m.ServiceModelError = ""
+	if m.SettingsNotice == m.messages().ModelNotFound {
+		m.SettingsNotice = ""
+	}
+	m.invalidateServiceValidation()
+	if m.serviceModelSuppressOpen {
+		m.serviceModelSuppressOpen = false
+		m.closeServiceModelMenu()
+		return
+	}
+	m.serviceModelFiltering = true
+	choices := m.serviceModelChoices(current)
+	if len(choices) == 0 {
+		m.closeServiceModelMenu()
+		return
+	}
+	if !slices.Contains(choices, m.serviceModelHighlight.Peek()) {
+		m.serviceModelHighlight.Set(choices[0])
+	}
+	m.serviceModelOpen.Set(true)
+}
+
+func (m *Model) serviceModelKey(value *ui.Signal[string], key ui.Key, mods ui.Modifiers) bool {
+	if mods != 0 {
+		return false
+	}
+	switch key {
+	case ui.KeyDown, ui.KeyUp:
+		m.moveServiceModelHighlight(value.Peek(), key == ui.KeyDown)
+		return true
+	case ui.KeyEnter:
+		if !m.serviceModelOpen.Peek() {
+			return false
+		}
+		model := m.serviceModelHighlight.Peek()
+		if slices.Contains(m.serviceModelChoices(value.Peek()), model) {
+			m.chooseServiceModel(value, model)
+			return true
+		}
+	case ui.KeyEscape:
+		if m.serviceModelOpen.Peek() {
+			m.closeServiceModelMenu()
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) moveServiceModelHighlight(current string, forward bool) {
+	wasOpen := m.serviceModelOpen.Peek()
+	if !wasOpen {
+		m.serviceModelFiltering = false
+	}
+	choices := m.serviceModelChoices(current)
+	if len(choices) == 0 {
+		m.closeServiceModelMenu()
+		return
+	}
+	if !wasOpen {
+		m.serviceModelOpen.Set(true)
+	}
+	index := slices.Index(choices, m.serviceModelHighlight.Peek())
+	switch {
+	case index < 0 && forward:
+		index = 0
+	case index < 0:
+		index = len(choices) - 1
+	case forward:
+		index = min(index+1, len(choices)-1)
+	default:
+		index = max(index-1, 0)
+	}
+	m.serviceModelHighlight.Set(choices[index])
+	m.serviceModelListScroll.ScrollTo(0, float32(index*31), ui.Smooth)
+}
+
+func (m *Model) openServiceModelMenu(value *ui.Signal[string]) {
+	if len(m.ServiceModels) == 0 {
+		m.closeServiceModelMenu()
+		return
+	}
+	m.serviceModelFiltering = false
+	choices := m.serviceModelChoices(value.Peek())
+	if len(choices) == 0 {
+		m.closeServiceModelMenu()
+		return
+	}
+	if !slices.Contains(choices, m.serviceModelHighlight.Peek()) {
+		m.serviceModelHighlight.Set("")
+	}
+	m.serviceModelOpen.Set(true)
+}
+
+func (m *Model) serviceModelChoices(current string) []string {
+	query := ""
+	if m.serviceModelFiltering {
+		query = current
+	}
+	return filterModelIDs(m.ServiceModels, query)
+}
+
+func (m *Model) closeServiceModelMenu() {
+	m.serviceModelOpen.Set(false)
+	m.serviceModelHighlight.Set("")
+	m.serviceModelFiltering = false
+}
+
+func (m *Model) chooseServiceModel(value *ui.Signal[string], model string) {
+	m.serviceModelSuppressOpen = true
+	m.ServiceOptions[domain.FieldModel] = model
+	value.Set(model)
+	m.closeServiceModelMenu()
+	m.invalidateServiceValidation()
+}
+
+func (m *Model) serviceModelFetchFeedback(d design) {
+	ui.Dynamic(func() {
+		m.serviceStatus.Get()
+		text := ""
+		color := d.success
+		switch {
+		case m.ServiceModelsFetchFailed:
+			text = m.messages().FetchFailed
+			color = d.errorText
+		case m.ServiceModelsLoaded:
+			text = fmt.Sprintf(m.messages().ModelsFetchedFmt, len(m.ServiceModels))
+			if d.dark {
+				color = d.accentSoft
+			}
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Height(14), s.Align(s.Center)).Children(func() {
+			if text == "" {
+				return
+			}
+			ui.Text(text).Role(ui.RoleStatus).
+				Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(10.5), s.FontWeight(520), s.TextColor(color))
+		})
 	})
 }
 
