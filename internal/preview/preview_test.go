@@ -1001,12 +1001,12 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "添加服务"); ok {
 		t.Fatal("add service dialog should not show a visible title")
 	}
-	for _, text := range []string{"翻译", "OCR", "DeepL", "OpenAI", "智谱翻译", "火山 OCR"} {
+	for _, text := range []string{"翻译", "OCR", "DeepL", "OpenAI", "硅基流动", "智谱翻译", "火山 OCR"} {
 		if !tester.HasText(text) {
 			t.Errorf("add service dialog is missing %q", text)
 		}
 	}
-	for _, name := range []string{"DeepL", "OpenAI", "智谱翻译", "火山 OCR"} {
+	for _, name := range []string{"DeepL", "OpenAI", "硅基流动", "智谱翻译", "火山 OCR"} {
 		button, ok := tester.AccessByRole(ui.RoleButton, name)
 		if !ok {
 			t.Fatalf("provider button %q is missing", name)
@@ -1078,6 +1078,70 @@ func TestOpenAIProviderFormUsesProtocolAndModelControls(t *testing.T) {
 	}
 	if previewProviderIcon("OpenAI") == nil {
 		t.Fatal("OpenAI provider icon is missing")
+	}
+}
+
+func TestSiliconFlowProviderFormUsesOnlyAPIKeyAndModelDiscovery(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, ok := catalog.Definition(domain.ProviderSiliconFlow)
+	if !ok {
+		t.Fatal("missing SiliconFlow definition")
+	}
+	model.beginNewService(definition)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleTextField, "API Key"); !ok {
+		t.Fatal("API key field is missing")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleComboBox, "模型"); !ok {
+		t.Fatal("model field is missing")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, "获取模型"); !ok {
+		t.Fatal("fetch models button is missing")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleTextField, "Base URL"); ok {
+		t.Fatal("SiliconFlow should not expose Base URL")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议"); ok {
+		t.Fatal("SiliconFlow should not expose a protocol switch")
+	}
+	if previewProviderIcon("硅基流动") == nil {
+		t.Fatal("SiliconFlow provider icon is missing")
+	}
+}
+
+func TestServiceEditorOmitsProviderHeader(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	cfg := model.Config
+	cfg.Services = []domain.ServiceInstance{{
+		ID:         "openai",
+		ProviderID: domain.ProviderOpenAI,
+		Name:       "OpenAI",
+		Enabled:    true,
+		Options: domain.ServiceOptions{
+			domain.FieldBaseURL: "https://api.openai.com/v1",
+		},
+	}}
+	model.SetConfig(cfg)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	if err := tester.Click("服务"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := tester.AccessByRole(ui.RoleButton, "OpenAI"); !ok {
+		t.Fatal("provider should remain visible in the service list")
+	}
+	editor, ok := tester.Find("service-editor-pane")
+	if !ok {
+		t.Fatal("service editor pane is missing")
+	}
+	for _, node := range tester.Access().Nodes {
+		if node.Role == ui.RoleText && node.Label == "OpenAI" && float32(node.Bounds.X) >= editor.X {
+			t.Fatal("service editor should not repeat the provider name above the form")
+		}
 	}
 }
 
@@ -1157,7 +1221,41 @@ func TestOpenAIFetchModelsPopulatesTheModelChoices(t *testing.T) {
 	}
 }
 
-func TestOpenAIModelFetchIsOnlyShownForOpenAI(t *testing.T) {
+func TestSiliconFlowFetchModelsUsesTheSharedModelPicker(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderSiliconFlow)
+	model.beginNewService(definition)
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	var gotProvider domain.ProviderID
+	var token int
+	model.SettingsCommands.FetchModels = func(
+		service domain.ServiceInstance,
+		secrets domain.CredentialValues,
+		startedToken int,
+	) {
+		gotProvider = service.ProviderID
+		if secrets[domain.FieldAPIKey] != "secret" {
+			t.Fatalf("API key = %q", secrets[domain.FieldAPIKey])
+		}
+		token = startedToken
+	}
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+
+	if err := tester.Click("获取模型"); err != nil {
+		t.Fatal(err)
+	}
+	if gotProvider != domain.ProviderSiliconFlow || !model.ServiceModelsLoading {
+		t.Fatalf("provider = %q, loading = %t", gotProvider, model.ServiceModelsLoading)
+	}
+	model.FinishServiceModels(token, []string{"Qwen/Qwen3-8B"}, nil)
+	if !model.ServiceModelsLoaded || !slices.Equal(model.ServiceModels, []string{"Qwen/Qwen3-8B"}) {
+		t.Fatalf("models = %#v, loaded = %t", model.ServiceModels, model.ServiceModelsLoaded)
+	}
+}
+
+func TestModelFetchIsOnlyShownForModelDiscoveryProviders(t *testing.T) {
 	for _, providerID := range []domain.ProviderID{domain.ProviderDeepL, domain.ProviderZhipu} {
 		t.Run(string(providerID), func(t *testing.T) {
 			model := NewModel()
@@ -1169,10 +1267,10 @@ func TestOpenAIModelFetchIsOnlyShownForOpenAI(t *testing.T) {
 			model.beginNewService(definition)
 			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 			if _, ok := tester.AccessByRole(ui.RoleButton, "获取模型"); ok {
-				t.Fatalf("%s should not expose OpenAI model fetching", providerID)
+				t.Fatalf("%s should not expose model fetching", providerID)
 			}
 			if _, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议"); ok {
-				t.Fatalf("%s should not expose OpenAI protocol selection", providerID)
+				t.Fatalf("%s should not expose protocol selection", providerID)
 			}
 		})
 	}
@@ -1253,6 +1351,32 @@ func TestOpenAISaveUsesKnownFetchedModel(t *testing.T) {
 		t.Fatalf("save count = %d, want 1", saveCount)
 	}
 	if model.ServiceModelError != "" {
+		t.Fatalf("model error = %q", model.ServiceModelError)
+	}
+}
+
+func TestSiliconFlowSaveRejectsUnknownModel(t *testing.T) {
+	model := NewModel()
+	installServiceCommands(model)
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderSiliconFlow)
+	model.beginNewService(definition)
+	model.ServiceOptions[domain.FieldModel] = "missing-model"
+	model.SecretValues[domain.FieldAPIKey] = "secret"
+	model.SecretChanged[domain.FieldAPIKey] = true
+	model.ServiceModels = []string{"Qwen/Qwen3-8B"}
+	model.ServiceModelsLoaded = true
+	saveCount := 0
+	model.SettingsCommands.SaveService = func(service domain.ServiceInstance, secrets domain.CredentialValues) (settings.Config, error) {
+		saveCount++
+		return model.Config, nil
+	}
+
+	model.saveService()
+	if saveCount != 0 {
+		t.Fatal("an unknown SiliconFlow model must not be saved")
+	}
+	if model.ServiceModelError != "该模型不存在" {
 		t.Fatalf("model error = %q", model.ServiceModelError)
 	}
 }
@@ -1954,7 +2078,7 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 				switch {
 				case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldProtocol:
 					role = ui.RoleRadioGroup
-				case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldModel:
+				case catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldModel:
 					role = ui.RoleComboBox
 				case field.Kind == "select":
 					role = ui.RolePopUpButton

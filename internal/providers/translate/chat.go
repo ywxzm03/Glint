@@ -138,6 +138,14 @@ func NewOpenAIAdapter(client *http.Client) *ChatAdapter {
 	}
 }
 
+func NewSiliconFlowAdapter(client *http.Client) *ChatAdapter {
+	return &ChatAdapter{
+		client:        httpclient.NoRedirect(client),
+		endpoint:      siliconFlowBaseURL + "/chat/completions",
+		defaultStream: true,
+	}
+}
+
 func (a *ChatAdapter) Translate(
 	ctx context.Context,
 	req domain.TranslateRequest,
@@ -287,6 +295,7 @@ func openAIResourceEndpoint(baseURL, resource string) (string, error) {
 		(parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "", domain.NewFailureError("invalid_config", "Base URL 格式不正确", false)
 	}
+	resourcePath, resourceQuery, _ := strings.Cut(resource, "?")
 	path := strings.TrimRight(parsed.Path, "/")
 	for _, suffix := range []string{"/chat/completions", "/responses", "/models"} {
 		if strings.HasSuffix(path, suffix) {
@@ -294,8 +303,9 @@ func openAIResourceEndpoint(baseURL, resource string) (string, error) {
 			break
 		}
 	}
-	path = strings.TrimRight(path, "/") + "/" + strings.TrimLeft(resource, "/")
+	path = strings.TrimRight(path, "/") + "/" + strings.TrimLeft(resourcePath, "/")
 	parsed.Path = path
+	parsed.RawQuery = resourceQuery
 	return parsed.String(), nil
 }
 

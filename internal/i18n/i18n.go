@@ -621,6 +621,8 @@ func (m Messages) ProviderName(providerID, fallback string) string {
 		return fallback
 	}
 	switch providerID {
+	case "siliconflow":
+		return "SiliconFlow"
 	case "zhipu":
 		return "Zhipu Translate"
 	case "volcengine_ocr":

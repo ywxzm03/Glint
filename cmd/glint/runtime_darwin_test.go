@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"glint/internal/domain"
@@ -31,6 +32,10 @@ func TestTranslationAdapterSupportsInitialProviders(t *testing.T) {
 			return ok
 		}},
 		{domain.ProviderOpenAI, func(adapter translate.Adapter) bool {
+			_, ok := adapter.(*translate.ChatAdapter)
+			return ok
+		}},
+		{domain.ProviderSiliconFlow, func(adapter translate.Adapter) bool {
 			_, ok := adapter.(*translate.ChatAdapter)
 			return ok
 		}},
@@ -98,6 +103,51 @@ func TestZhipuRuntimeUsesStreamingChatRequests(t *testing.T) {
 	}
 	if !stream {
 		t.Fatal("Zhipu request did not enable streaming")
+	}
+}
+
+func TestSiliconFlowRuntimeUsesOfficialChatCompletionsEndpoint(t *testing.T) {
+	var requestURL string
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requestURL = req.URL.String()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(
+				"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"}}]}\n\n" +
+					"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+					"data: [DONE]\n\n",
+			)),
+			Request: req,
+		}, nil
+	})}
+
+	adapter, err := translationAdapter(domain.ProviderSiliconFlow, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := domain.ServiceInstance{
+		ID:         "siliconflow",
+		ProviderID: domain.ProviderSiliconFlow,
+		Name:       "硅基流动",
+		Enabled:    true,
+		Options:    domain.ServiceOptions{domain.FieldModel: "Qwen/Qwen3-8B"},
+	}
+	result, err := adapter.Translate(
+		context.Background(),
+		domain.TranslateRequest{Text: "Hello", Source: "en", Target: "zh-Hans"},
+		service,
+		domain.CredentialValues{domain.FieldAPIKey: "secret"},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Text != "你好" {
+		t.Fatalf("translation = %q", result.Text)
+	}
+	if requestURL != "https://api.siliconflow.cn/v1/chat/completions" {
+		t.Fatalf("request URL = %q", requestURL)
 	}
 }
 

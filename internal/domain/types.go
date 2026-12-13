@@ -7,6 +7,7 @@ type ProviderID string
 const (
 	ProviderDeepL         ProviderID = "deepl"
 	ProviderOpenAI        ProviderID = "openai"
+	ProviderSiliconFlow   ProviderID = "siliconflow"
 	ProviderZhipu         ProviderID = "zhipu"
 	ProviderVolcengineOCR ProviderID = "volcengine-ocr"
 )

@@ -189,6 +189,8 @@ func translationAdapter(
 		return translate.NewDeepLAdapter(client), nil
 	case domain.ProviderOpenAI:
 		return translate.NewOpenAIAdapter(client), nil
+	case domain.ProviderSiliconFlow:
+		return translate.NewSiliconFlowAdapter(client), nil
 	case domain.ProviderZhipu:
 		return translate.NewStreamingChatAdapter(client), nil
 	default:

@@ -15,6 +15,7 @@ func TestCatalogContainsInitialServiceSet(t *testing.T) {
 	want := []domain.ProviderID{
 		domain.ProviderDeepL,
 		domain.ProviderOpenAI,
+		domain.ProviderSiliconFlow,
 		domain.ProviderVolcengineOCR,
 		domain.ProviderZhipu,
 	}
@@ -35,6 +36,7 @@ func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 	tests := map[domain.ProviderID][]domain.ProviderFieldKey{
 		domain.ProviderDeepL:         {domain.FieldAPIKey},
 		domain.ProviderOpenAI:        {domain.FieldBaseURL, domain.FieldAPIKey, domain.FieldProtocol, domain.FieldModel},
+		domain.ProviderSiliconFlow:   {domain.FieldAPIKey, domain.FieldModel},
 		domain.ProviderZhipu:         {domain.FieldModel, domain.FieldAPIKey},
 		domain.ProviderVolcengineOCR: {domain.FieldAccessKey, domain.FieldSecretKey, domain.FieldMode},
 	}
@@ -91,6 +93,27 @@ func TestOpenAIDefaultsToChatCompletions(t *testing.T) {
 	}
 	if got := fieldDefault(definition, domain.FieldProtocol); got != domain.ProtocolCompletions {
 		t.Fatalf("OpenAI protocol = %q, want %q", got, domain.ProtocolCompletions)
+	}
+}
+
+func TestSiliconFlowKeepsItsEndpointInternalAndSupportsModelDiscovery(t *testing.T) {
+	definition, ok := Definition(domain.ProviderSiliconFlow)
+	if !ok {
+		t.Fatal("missing SiliconFlow definition")
+	}
+	if definition.Name != "硅基流动" || definition.Category != domain.ProviderTranslation {
+		t.Fatalf("SiliconFlow definition = %+v", definition)
+	}
+	for _, field := range definition.Fields {
+		if field.Key == domain.FieldBaseURL || field.Key == domain.FieldProtocol {
+			t.Fatalf("SiliconFlow should keep %q internal", field.Key)
+		}
+	}
+	if !SupportsModelDiscovery(domain.ProviderSiliconFlow) {
+		t.Fatal("SiliconFlow should support model discovery")
+	}
+	if SupportsModelDiscovery(domain.ProviderDeepL) {
+		t.Fatal("DeepL should not support model discovery")
 	}
 }
 

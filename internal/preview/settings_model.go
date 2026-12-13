@@ -195,7 +195,7 @@ func (m *Model) persistServiceAndNotice() {
 }
 
 func (m *Model) validateServiceModelForSave() bool {
-	if m.ServiceDraft == nil || m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+	if m.ServiceDraft == nil || !catalog.SupportsModelDiscovery(m.ServiceDraft.ProviderID) {
 		return true
 	}
 	if !m.ServiceModelsLoaded {
@@ -469,7 +469,7 @@ func (m *Model) invalidateServiceValidation() {
 
 func (m *Model) beginServiceModelsFetch(saveAfter bool) bool {
 	defer m.serviceStatus.Update(nextRevision)
-	if m.ServiceDraft == nil || m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+	if m.ServiceDraft == nil || !catalog.SupportsModelDiscovery(m.ServiceDraft.ProviderID) {
 		return false
 	}
 	if m.ServiceModelsLoading {
@@ -504,7 +504,7 @@ func (m *Model) beginServiceModelsFetch(saveAfter bool) bool {
 func (m *Model) FinishServiceModels(token int, models []string, err error) {
 	defer m.serviceStatus.Update(nextRevision)
 	if token != m.serviceModelsToken || m.ServiceDraft == nil ||
-		m.ServiceDraft.ProviderID != domain.ProviderOpenAI {
+		!catalog.SupportsModelDiscovery(m.ServiceDraft.ProviderID) {
 		return
 	}
 	m.ServiceModelsLoading = false

@@ -29,6 +29,13 @@ var definitions = map[domain.ProviderID]domain.ProviderDefinition{
 			{Key: domain.FieldModel, Label: "模型", Kind: domain.ProviderFieldText, Required: true},
 		},
 	},
+	domain.ProviderSiliconFlow: {
+		ID: domain.ProviderSiliconFlow, Name: "硅基流动", Category: domain.ProviderTranslation,
+		Fields: []domain.ProviderField{
+			{Key: domain.FieldAPIKey, Label: "API Key", Kind: domain.ProviderFieldPassword, Required: true, Secret: true},
+			{Key: domain.FieldModel, Label: "模型", Kind: domain.ProviderFieldText, Required: true},
+		},
+	},
 	domain.ProviderZhipu: {
 		ID: domain.ProviderZhipu, Name: "智谱翻译", Category: domain.ProviderTranslation,
 		Fields: []domain.ProviderField{
@@ -68,4 +75,13 @@ func All() []domain.ProviderDefinition {
 		result = append(result, definitions[id])
 	}
 	return result
+}
+
+func SupportsModelDiscovery(id domain.ProviderID) bool {
+	switch id {
+	case domain.ProviderOpenAI, domain.ProviderSiliconFlow:
+		return true
+	default:
+		return false
+	}
 }

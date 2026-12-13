@@ -21,17 +21,40 @@ type openAIModelsResponse struct {
 	Error *chatError    `json:"error"`
 }
 
+const (
+	siliconFlowBaseURL        = "https://api.siliconflow.cn/v1"
+	openAIModelsResource      = "models"
+	siliconFlowModelsResource = "models?sub_type=chat"
+)
+
 // ListOpenAIModels returns the model IDs exposed by an OpenAI-compatible API.
 func ListOpenAIModels(
 	ctx context.Context,
 	client *http.Client,
 	baseURL, apiKey string,
 ) ([]string, error) {
+	return listModels(ctx, client, baseURL, openAIModelsResource, apiKey)
+}
+
+// ListSiliconFlowModels returns the chat model IDs exposed by SiliconFlow.
+func ListSiliconFlowModels(
+	ctx context.Context,
+	client *http.Client,
+	apiKey string,
+) ([]string, error) {
+	return listModels(ctx, client, siliconFlowBaseURL, siliconFlowModelsResource, apiKey)
+}
+
+func listModels(
+	ctx context.Context,
+	client *http.Client,
+	baseURL, resource, apiKey string,
+) ([]string, error) {
 	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" {
 		return nil, domain.NewFailureError("invalid_config", "API Key 不能为空", false)
 	}
-	endpoint, err := openAIResourceEndpoint(baseURL, "models")
+	endpoint, err := openAIResourceEndpoint(baseURL, resource)
 	if err != nil {
 		return nil, err
 	}

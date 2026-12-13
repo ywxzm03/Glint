@@ -3,6 +3,7 @@ package translate
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,12 @@ import (
 
 	"glint/internal/domain"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func TestListOpenAIModelsSortsAndDeduplicatesModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +50,39 @@ func TestListOpenAIModelsSortsAndDeduplicatesModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"a-model", "m-model", "z-model"}
+	if !slices.Equal(models, want) {
+		t.Fatalf("models = %#v, want %#v", models, want)
+	}
+}
+
+func TestListSiliconFlowModelsRequestsChatModelsFromOfficialEndpoint(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", req.Method)
+		}
+		if req.URL.Scheme != "https" || req.URL.Host != "api.siliconflow.cn" ||
+			req.URL.Path != "/v1/models" || req.URL.Query().Get("sub_type") != "chat" {
+			t.Errorf("request URL = %s", req.URL)
+		}
+		if got := req.Header.Get("Authorization"); got != "Bearer secret" {
+			t.Errorf("authorization = %q", got)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"data":[
+				{"id":"Qwen/Qwen3-8B"},
+				{"id":"deepseek-ai/DeepSeek-V3"}
+			]}`)),
+			Request: req,
+		}, nil
+	})}
+
+	models, err := ListSiliconFlowModels(context.Background(), client, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Qwen/Qwen3-8B", "deepseek-ai/DeepSeek-V3"}
 	if !slices.Equal(models, want) {
 		t.Fatalf("models = %#v, want %#v", models, want)
 	}

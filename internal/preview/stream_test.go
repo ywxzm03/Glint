@@ -821,7 +821,7 @@ func TestModelStopsTranslationAnimationWhenHidden(t *testing.T) {
 }
 
 func TestProviderIconsAre128pxAndFallbackSVGIsCached(t *testing.T) {
-	for _, name := range []string{"智谱翻译", "火山 OCR", "DeepL"} {
+	for _, name := range []string{"智谱翻译", "火山 OCR", "DeepL", "OpenAI", "硅基流动"} {
 		bm := previewProviderIcon(name)
 		if bm == nil {
 			t.Fatalf("missing bitmap for %q", name)

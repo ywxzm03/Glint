@@ -428,21 +428,31 @@ func (a *appWindow) startServiceModels(
 			a.model.FinishServiceModels(token, models, err)
 		}, release)
 	}
-	if service.ProviderID != domain.ProviderOpenAI {
-		finish(nil, errors.New("模型列表仅支持 OpenAI"))
-		return
-	}
 	var client *http.Client
 	if a.runtime != nil {
 		client = a.runtime.HTTPClient
 	}
+	var fetchModels func(context.Context) ([]string, error)
+	switch service.ProviderID {
+	case domain.ProviderOpenAI:
+		fetchModels = func(ctx context.Context) ([]string, error) {
+			return translate.ListOpenAIModels(
+				ctx,
+				client,
+				service.Options[domain.FieldBaseURL],
+				secrets[domain.FieldAPIKey],
+			)
+		}
+	case domain.ProviderSiliconFlow:
+		fetchModels = func(ctx context.Context) ([]string, error) {
+			return translate.ListSiliconFlowModels(ctx, client, secrets[domain.FieldAPIKey])
+		}
+	default:
+		finish(nil, errors.New("当前服务商不支持获取模型"))
+		return
+	}
 	go func() {
-		models, err := translate.ListOpenAIModels(
-			ctx,
-			client,
-			service.Options[domain.FieldBaseURL],
-			secrets[domain.FieldAPIKey],
-		)
+		models, err := fetchModels(ctx)
 		finish(models, err)
 	}()
 }

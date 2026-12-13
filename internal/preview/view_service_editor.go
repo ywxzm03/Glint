@@ -20,25 +20,11 @@ func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
-		m.serviceEditorHeader(d, definition)
 		ui.ScrollView().Key("service-form-"+draft.ID).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			m.serviceForm(d, definition)
 		})
 		m.serviceFooter(d)
 		m.serviceModelToast(d)
-	})
-}
-
-func (m *Model) serviceEditorHeader(
-
-	d design,
-	definition domain.ProviderDefinition,
-) {
-	t := m.messages()
-	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Align(s.Center), s.Gap(10)).Children(func() {
-		providerMark(d, definition.Name, 26)
-
-		ui.Text(t.ProviderName(string(definition.ID), definition.Name)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14), s.FontWeight(600), s.LetterSpacing(-0.1), s.TextColor(d.text))
 	})
 }
 
@@ -85,14 +71,14 @@ func (m *Model) serviceEditorField(
 			m.invalidateServiceSecrets()
 			m.SecretValues[field.Key] = value.Peek()
 			m.SecretChanged[field.Key] = true
-			if definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldAPIKey {
+			if catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldAPIKey {
 				m.invalidateServiceModels()
 			}
 			m.invalidateServiceValidation()
 		})
 	case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldProtocol:
 		m.serviceProtocolControl(d, field, label)
-	case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldModel:
+	case catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldModel:
 		m.serviceModelField(d, label)
 	case field.Kind == domain.ProviderFieldSelect:
 		m.serviceSelect(d, field, label)
