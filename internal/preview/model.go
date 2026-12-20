@@ -40,7 +40,6 @@ const (
 	resultListPaddingY        = 4
 	resultListGap             = 7
 	resultChevronSize         = 19
-	servicePreviewChevronSize = 19
 	resultCopyFooterHeight    = 24
 	servicePreviewHeight      = 42
 )
@@ -85,18 +84,19 @@ type SettingsCommands struct {
 }
 
 type Model struct {
-	Section      Section
-	Draft        string
-	ShowDemo     bool
-	Dark         bool
-	systemDark   bool
-	Locale       string
-	systemLocale string
-	Task         *domain.TaskSnapshot
-	OnSubmit     func(string)
-	OnSpeak      func(text, language string, started func(), finished func(error))
-	Pinned       bool
-	OnPinChange  func(bool)
+	Section        Section
+	Draft          string
+	ShowDemo       bool
+	Dark           bool
+	systemDark     bool
+	Locale         string
+	systemLocale   string
+	Task           *domain.TaskSnapshot
+	OnSubmit       func(string)
+	OnSpeak        func(text, language string, started func(), finished func(error))
+	OnOpenSettings func(Section)
+	Pinned         bool
+	OnPinChange    func(bool)
 
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
@@ -129,6 +129,7 @@ type Model struct {
 
 	darkView      *ui.Signal[bool]
 	localeView    *ui.Signal[string]
+	sectionView   *ui.Signal[Section]
 	draftView     *ui.Signal[string]
 	resultsView   *ui.Signal[uint64]
 	configView    *ui.Signal[uint64]
@@ -149,6 +150,7 @@ type Model struct {
 	SecretChanged            map[domain.ProviderFieldKey]bool
 	ServiceSecretsLoading    bool
 	SettingsNotice           string
+	ServiceSaved             bool
 	ServiceValidating        bool
 	ServiceValidationMessage string
 	ServiceValidationOK      bool
@@ -166,6 +168,9 @@ type Model struct {
 	SettingsCommands         SettingsCommands
 
 	addingService          *ui.Signal[bool]
+	confirmDelete          *ui.Signal[bool]
+	confirmDiscard         *ui.Signal[bool]
+	pendingDiscardAction   func()
 	serviceSecretsToken    int
 	serviceValidationToken int
 	serviceModelsToken     int
@@ -196,6 +201,7 @@ func NewModel() *Model {
 		persistedConfig:        settings.CloneConfig(cfg),
 		darkView:               ui.NewSignal(true),
 		localeView:             ui.NewSignal(i18n.LangZH),
+		sectionView:            ui.NewSignal(SectionGeneral),
 		draftView:              ui.NewSignal(""),
 		resultsView:            ui.NewSignal(uint64(0)),
 		speechView:             ui.NewSignal(speechPlayback{}),
@@ -212,6 +218,8 @@ func NewModel() *Model {
 		serviceModelHighlight:  ui.NewSignal(""),
 		serviceModelListScroll: ui.NewScrollState(),
 		addingService:          ui.NewSignal(false),
+		confirmDelete:          ui.NewSignal(false),
+		confirmDiscard:         ui.NewSignal(false),
 		translationVisible:     true,
 	}
 }
@@ -247,6 +255,64 @@ func (m *Model) serviceInputScrollState(key domain.ProviderFieldKey) *ui.ScrollS
 func (m *Model) SetDraft(text string) {
 	m.Draft = text
 	m.draftView.Set(text)
+}
+
+func (m *Model) SetSection(section Section) {
+	if m.Section != section {
+		m.CancelShortcutCapture()
+	}
+	if section == SectionServices {
+		m.ensureServiceSelection()
+	}
+	m.Section = section
+	if m.sectionView != nil {
+		m.sectionView.Set(section)
+	}
+}
+
+func (m *Model) openSettings(section Section) {
+	if m.OnOpenSettings != nil {
+		m.OnOpenSettings(section)
+	}
+}
+
+func (m *Model) providerIDForService(serviceID string) domain.ProviderID {
+	switch serviceID {
+	case "demo-zhipu":
+		return domain.ProviderZhipu
+	case "demo-deepl":
+		return domain.ProviderDeepL
+	}
+	for _, service := range m.Config.Services {
+		if service.ID == serviceID {
+			return service.ProviderID
+		}
+	}
+	return ""
+}
+
+func (m *Model) retryTranslation() {
+	text := strings.TrimSpace(m.Draft)
+	if text == "" && m.Task != nil {
+		text = strings.TrimSpace(m.Task.SourceText)
+	}
+	if text != "" {
+		m.submitDraft(text)
+	}
+}
+
+func (m *Model) localizedResultTarget(result domain.ServiceResult) string {
+	if result.Error != nil {
+		return m.messages().FailureMessage(result.Error.Code, result.Error.Message)
+	}
+	return resultStreamTarget(result)
+}
+
+func (m *Model) localizedResultTextAt(result domain.ServiceResult, now time.Time) string {
+	if result.Error != nil {
+		return m.messages().FailureMessage(result.Error.Code, result.Error.Message)
+	}
+	return resultTextAt(result, m.streams, now)
 }
 
 func (m *Model) SetConfig(cfg settings.Config) {
@@ -474,14 +540,15 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 			if index > 0 {
 				resultHeight += resultListGap
 			}
-			text := resultTextAt(result, m.streams, now)
-			copyable := result.State == "succeeded" && result.Output != nil && text != ""
-			resultHeight += m.resultCardHeight(result.ServiceID, text, copyable)
+			text := m.localizedResultTextAt(result, now)
+			hasFooter := (result.State == "succeeded" && result.Output != nil && text != "") || result.Error != nil
+			resultHeight += m.resultCardHeight(result.ServiceID, text, hasFooter)
 		}
 		return chrome + resultHeight
 	}
 	if m.Task != nil && m.Task.Error != nil {
-		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", m.Task.Error.Message, false)
+		errText := m.messages().FailureMessage(m.Task.Error.Code, m.Task.Error.Message)
+		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", errText, true)
 	}
 	if services := m.enabledTranslationServices(); len(services) > 0 {
 		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap

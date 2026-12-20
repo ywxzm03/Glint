@@ -113,7 +113,7 @@ func (m *Model) ocrTranslateButton(d design, text func() string) {
 		state.showing = !state.showing
 		m.ocrTranslation.Set(state)
 	}).Children(func() {
-		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(530), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(530), s.SingleLine(true))
 	})
 }
 
@@ -133,13 +133,35 @@ func (m *Model) ocrTranslationStatus(d design) {
 		return ""
 	}
 	ui.Show(func() bool { return message() != "" }, func() {
-		ui.Text(message).Role(ui.RoleStatus).Style(s.Grow(0), s.NoShrink(true), s.SingleLine(true),
-			s.Padding(0, 14, 5, 14), s.FontSize(10.5),
-			s.TextColor(func() s.Color {
-				if m.ocrTranslation.Get().loading {
-					return d.activity
+		ui.Row().Style(s.Width(s.Fill), s.Grow(0), s.NoShrink(true), s.Padding(0, 14, 6, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(message).Role(ui.RoleStatus).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+				s.FontSize(11),
+				s.TextColor(func() s.Color {
+					if m.ocrTranslation.Get().loading {
+						return d.activity
+					}
+					return d.errorText
+				}))
+			ui.Dynamic(func() {
+				state := m.ocrTranslation.Get()
+				if state.loading || state.message == "" {
+					return
 				}
-				return d.errorText
-			}))
+				if state.message == t.OCRTranslationServiceRequired && m.OnOpenSettings != nil {
+					btn := ui.ButtonBase().Key("ocr-error-open-settings").Label(t.OpenSettings).
+						Style(s.Height(20), s.Padding(0, 7), s.Radius(5), s.Cursor(s.CursorPointer),
+							s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
+							s.TextColor(d.text), s.Hover(s.Background(d.surfaceActive)), buttonPressMotion)
+					btn.Children(func() {
+						ui.Text(t.OpenSettings).Style(s.FontSize(11), s.FontWeight(540))
+					})
+					btn.OnClick(func() { m.openSettings(SectionOCR) })
+					return
+				}
+				if state.message == t.OCRTranslationFailed {
+					retryIconButton(d, "ocr-result-retry", t.Retry, 20, m.translateOCR)
+				}
+			})
+		})
 	})
 }

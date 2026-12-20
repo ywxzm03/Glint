@@ -35,7 +35,12 @@ const (
 
 func (m *Model) SettingsView() {
 	c := ui.Current()
-	section := ui.NewSignal(m.Section)
+	if m.sectionView == nil {
+		m.sectionView = ui.NewSignal(m.Section)
+	} else {
+		m.sectionView.Set(m.Section)
+	}
+	section := m.sectionView
 	bar := c.TitleBar()
 	m.themedView(func(d design) {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -171,18 +176,11 @@ func (m *Model) navItem(d design, active *ui.Signal[Section], section Section, l
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Icon(icon).Style(s.Width(15.5), s.Height(15.5), s.TextColor(d.muted),
 				s.When(selected, s.TextColor(d.accentSoft)), settingsNavContentTransition)
-			ui.Text(label).Style(s.FontSize(12.5), settingsNavContentTransition)
+			ui.Text(label).Style(s.FontSize(13), settingsNavContentTransition)
 		})
 	})
 	button.OnClick(func() {
-		if m.Section != section {
-			m.CancelShortcutCapture()
-		}
-		if section == SectionServices {
-			m.ensureServiceSelection()
-		}
-		m.Section = section
-		active.Set(section)
+		m.SetSection(section)
 	})
 }
 
@@ -224,9 +222,20 @@ func settingsRowDivider(d design) {
 	})
 }
 
+func (m *Model) settingsNoticeBanner(d design) {
+	ui.Dynamic(func() {
+		m.serviceStatus.Get()
+		if m.SettingsNotice == "" {
+			return
+		}
+		statusPill("settings-error-notice", m.SettingsNotice, d.errorText, d.errorQuiet, d.errorText)
+	})
+}
+
 func (m *Model) generalPage(d design) {
 	t := m.messages()
 	settingsHeading(d, t.NavGeneral)
+	m.settingsNoticeBanner(d)
 
 	settingsCard(d, func() {
 		m.appLanguageRow(d)
@@ -255,6 +264,7 @@ func (m *Model) generalPage(d design) {
 func (m *Model) ocrPage(d design) {
 	t := m.messages()
 	settingsHeading(d, t.NavOCR)
+	m.settingsNoticeBanner(d)
 
 	settingsGroup(d, t.ScreenshotOCRGroup, func() {
 		m.shortcutRow(d, shortcutOCR, t.ShortcutLabel, t.HotkeyOCRD, func() string { return m.Config.Hotkeys.OCR })
@@ -314,9 +324,9 @@ func (m *Model) aboutPage(d design) {
 	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 	applyCardElevation(hero, d).Children(func() {
 		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
-			Style(s.Width(46), s.Height(46), s.Radius(12), s.Overflow(s.Clip))
+			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
 		applyCardElevation(emblem, d).Children(func() {
-			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(46), s.Height(46))
+			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(48), s.Height(48))
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
@@ -357,7 +367,7 @@ func (m *Model) updatesGroup(d design) {
 				ui.Text(func() string {
 					m.updateView.Get()
 					return t.CurrentVersion + " " + m.displayVersion()
-				}).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+				}).Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
 				ui.Dynamic(func() {
 					m.updateView.Get()
 					detail := t.UpdateVersionDetail(m.UpdateState.AvailableVersion, m.UpdateState.Installed)
@@ -368,7 +378,7 @@ func (m *Model) updatesGroup(d design) {
 					if !m.UpdateState.Installed {
 						color = d.muted
 					}
-					ui.Text(detail).Style(s.FontSize(10.5), s.TextColor(color))
+					ui.Text(detail).Style(s.FontSize(11), s.TextColor(color))
 				})
 			})
 
@@ -393,7 +403,7 @@ func (m *Model) updatesGroup(d design) {
 						s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
 						buttonPressMotion)
 				applyCardElevation(button, d).Children(func() {
-					ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(560))
+					ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
 				})
 				button.OnClick(action)
 			})
@@ -411,22 +421,21 @@ func (m *Model) displayVersion() string {
 
 func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string, chord func() string) {
 	c := ui.Current()
-	activeBlue := s.Hex(interactionBlueHex)
 	recording := func() bool {
 		m.shortcutView.Get()
 		return m.shortcutCapture == target
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-			ui.Text(detail).Style(s.FontSize(10.5), s.TextColor(d.muted))
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(d.muted))
 		})
 		t := m.messages()
 		button := ui.ButtonBase().Key("shortcut-capture-"+shortcutTargetName(target)).
-			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 6), s.Radius(6),
+			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 8), s.Radius(6),
 			s.Cursor(s.CursorPointer), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.secondary),
 			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.96)),
-			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(activeBlue), s.TextColor(activeBlue)),
+			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(d.accent), s.TextColor(d.accent)),
 			buttonPressMotion)
 		applyCardElevation(button, d)
 		button.OnKey(func(event ui.KeyEvent) bool { return m.CaptureShortcut(event, c.Now()) })
@@ -438,9 +447,9 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string
 		})
 		button.Children(func() {
 			ui.Text(func() string { m.configView.Get(); return m.shortcutDisplay(chord()) }).
-				Style(s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(func() s.Color {
+				Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(func() s.Color {
 					if recording() {
-						return activeBlue
+						return d.accent
 					}
 					return d.secondary
 				}))
@@ -494,8 +503,8 @@ func (m *Model) toggleRow(
 ) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
-			ui.Text(detail).Style(s.FontSize(10.5), s.TextColor(d.muted))
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(d.muted))
 		})
 		value := ui.NewSignal(get())
 		ui.Watch(revision.Get, func(uint64, uint64) { value.Set(get()) })
@@ -517,15 +526,14 @@ func (m *Model) selectRow(
 		current.Set(get())
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14, 0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(520), s.TextColor(d.text))
+		ui.Text(label).Style(s.Grow(1), s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
 
 		theme := ui.Untrack(func() ui.Theme { return *ui.Current().Theme() })
-		menuAccent := s.Hex(interactionBlueHex)
-		theme.Accent = menuAccent
-		theme.AccentHover = s.Hex("#347EF2")
-		theme.AccentPressed = s.Hex("#195ED0")
-		theme.AccentText = s.Hex("#FFFFFF")
-		theme.InactiveAccent = menuAccent
+		theme.Accent = d.accent
+		theme.AccentHover = d.accentHover
+		theme.AccentPressed = d.accentPressed
+		theme.AccentText = d.accentText
+		theme.InactiveAccent = d.accent
 		var selector ui.Element
 		ui.Themed(&theme).Style(s.Background(s.Transparent), s.NoShrink(true)).Children(func() {
 			selector = ui.Select(current, options).Key(key).

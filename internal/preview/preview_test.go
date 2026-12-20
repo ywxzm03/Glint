@@ -280,7 +280,7 @@ func TestSettingsNavigationSelectionSlidesToAbout(t *testing.T) {
 	}
 }
 
-func TestLightThemeUsesNeutralChromeAndBlueSwitches(t *testing.T) {
+func TestLightThemeUsesAppleMonochromeChromeAndBlueAccents(t *testing.T) {
 	d := lightDesign()
 	for name, color := range map[string]s.Color{
 		"background": d.background,
@@ -290,16 +290,28 @@ func TestLightThemeUsesNeutralChromeAndBlueSwitches(t *testing.T) {
 		"input":      d.inputBg,
 		"border":     d.border,
 		"text":       d.text,
-		"accent":     d.accent,
-		"selection":  d.textSelection,
+		"primary":    d.primary,
 	} {
-		if color.R != color.G || color.G != color.B {
-			t.Fatalf("light %s color = rgb(%d,%d,%d), want a neutral gray", name, color.R, color.G, color.B)
+		if absInt(int(color.R)-int(color.G)) > 6 || absInt(int(color.G)-int(color.B)) > 8 {
+			t.Fatalf("light %s color = rgb(%d,%d,%d), want monochrome chrome", name, color.R, color.G, color.B)
 		}
 	}
-	if !(d.switchAccent.B > d.switchAccent.G && d.switchAccent.G > d.switchAccent.R) {
-		t.Fatalf("light switch accent = rgb(%d,%d,%d), want blue", d.switchAccent.R, d.switchAccent.G, d.switchAccent.B)
+	for name, color := range map[string]s.Color{
+		"accent":       d.accent,
+		"switchAccent": d.switchAccent,
+		"caret":        d.caret,
+	} {
+		if !(color.B > color.G && color.G > color.R) {
+			t.Fatalf("light %s = rgb(%d,%d,%d), want Apple blue", name, color.R, color.G, color.B)
+		}
 	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func TestLightSettingsNavigationHoverDoesNotDarkenBackground(t *testing.T) {
@@ -431,19 +443,19 @@ func TestAboutEmblemUsesOriginalAppIcon(t *testing.T) {
 				t.Fatal("about Glint emblem is missing")
 			}
 			frame := tester.Image()
-			corner := frame.RGBAAt(int(emblem.X+8), int(emblem.Y+8))
-			if corner.R > 30 || corner.G > 30 || corner.B > 30 {
-				t.Fatalf("about emblem corner = %v, want the original black app icon", corner)
+			corner := frame.RGBAAt(int(emblem.X+6), int(emblem.Y+6))
+			if corner.R < 235 || corner.G < 235 || corner.B < 235 {
+				t.Fatalf("about emblem corner = %v, want white app icon background", corner)
 			}
 			for y := int(emblem.Y + 10); y < int(emblem.Y+emblem.H-10); y++ {
 				for x := int(emblem.X + 10); x < int(emblem.X+emblem.W-10); x++ {
 					pixel := frame.RGBAAt(x, y)
-					if pixel.R > 230 && pixel.G > 230 && pixel.B > 230 {
+					if pixel.R < 40 && pixel.G < 40 && pixel.B < 40 {
 						return
 					}
 				}
 			}
-			t.Fatal("about emblem should contain the original white Glint mark")
+			t.Fatal("about emblem should contain the black Glint artwork")
 		})
 	}
 }
@@ -650,11 +662,8 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 			}
 		}
 	}
-	assertActions(false)
-	tester.MoveTo(ui.Point{X: composer.X + composer.W - 20, Y: composer.Y + composer.H - 14})
-	assertActions(false)
-	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + composer.H - 14})
 	assertActions(true)
+	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + composer.H - 14})
 	if box, _ := tester.Find("translation-input-shell"); box != composer {
 		t.Fatalf("hover moved the composer from %+v to %+v", composer, box)
 	}
@@ -673,10 +682,8 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 	if _, ok := tester.Find("正在朗读原文"); !ok {
 		t.Fatal("the source action did not show its playback state")
 	}
-	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + 12})
-	if _, ok := tester.Find("正在朗读原文"); ok {
-		t.Fatal("the source speaker stayed visible after the pointer left")
-	}
+	model.SetDraft("")
+	tester.Frame()
 	assertActions(false)
 }
 
@@ -1076,7 +1083,7 @@ func TestOpenAIProviderFormUsesProtocolAndModelControls(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleRadio, "Responses"); !ok {
 		t.Fatal("Responses protocol choice is missing")
 	}
-	if previewProviderIcon("OpenAI") == nil {
+	if previewProviderIcon(domain.ProviderOpenAI, "OpenAI") == nil {
 		t.Fatal("OpenAI provider icon is missing")
 	}
 }
@@ -1107,7 +1114,7 @@ func TestSiliconFlowProviderFormUsesOnlyAPIKeyAndModelDiscovery(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议"); ok {
 		t.Fatal("SiliconFlow should not expose a protocol switch")
 	}
-	if previewProviderIcon("硅基流动") == nil {
+	if previewProviderIcon(domain.ProviderSiliconFlow, "硅基流动") == nil {
 		t.Fatal("SiliconFlow provider icon is missing")
 	}
 }
@@ -1705,6 +1712,12 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 		t.Fatal("disabled services should remain in the list")
 	}
 	if err := tester.Click("删除服务"); err != nil {
+		t.Fatal(err)
+	}
+	if len(model.Config.Services) != 2 {
+		t.Fatalf("delete should wait for confirmation, got services = %+v", model.Config.Services)
+	}
+	if err := tester.Click("删除"); err != nil {
 		t.Fatal(err)
 	}
 	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "zhipu" {

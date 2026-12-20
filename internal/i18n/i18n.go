@@ -152,37 +152,44 @@ type Messages struct {
 	DaysAgoFmt         string
 
 	// Services page & editor
-	ServiceGroupTranslate  string
-	ServiceGroupOCR        string
-	UnsavedBadge           string
-	AddService             string
-	DeleteService          string
-	SelectServicePrompt    string
-	Cancel                 string
-	Save                   string
-	Validate               string
-	Validating             string
-	ValidationPassed       string
-	ValidationTimedOut     string
-	ServiceFormLabel       string
-	ServiceActionsLabel    string
-	LoadingSecrets         string
-	SecretsReadFailed      string
-	SecretsIncomplete      string
-	UnknownService         string
-	ServiceSaveUnavail     string
-	ServiceDeleteUnavail   string
-	ServiceValidateUnavail string
-	FetchModels            string
-	FetchingModels         string
-	ModelsFetchedFmt       string
-	FetchFailed            string
-	FetchModelsUnavail     string
-	ModelNotFound          string
-	APIKeyRequired         string
-	PrefsSaveUnavail       string
-	ModeGeneral            string
-	ModeTextBlock          string
+	ServiceGroupTranslate   string
+	ServiceGroupOCR         string
+	UnsavedBadge            string
+	AddService              string
+	DeleteService           string
+	SelectServicePrompt     string
+	Cancel                  string
+	Save                    string
+	Saved                   string
+	Delete                  string
+	Discard                 string
+	Retry                   string
+	OpenSettings            string
+	ConfirmDeleteServiceFmt string
+	ConfirmDiscardService   string
+	Validate                string
+	Validating              string
+	ValidationPassed        string
+	ValidationTimedOut      string
+	ServiceFormLabel        string
+	ServiceActionsLabel     string
+	LoadingSecrets          string
+	SecretsReadFailed       string
+	SecretsIncomplete       string
+	UnknownService          string
+	ServiceSaveUnavail      string
+	ServiceDeleteUnavail    string
+	ServiceValidateUnavail  string
+	FetchModels             string
+	FetchingModels          string
+	ModelsFetchedFmt        string
+	FetchFailed             string
+	FetchModelsUnavail      string
+	ModelNotFound           string
+	APIKeyRequired          string
+	PrefsSaveUnavail        string
+	ModeGeneral             string
+	ModeTextBlock           string
 
 	// Shortcuts
 	ShortcutUnset      string
@@ -309,37 +316,44 @@ var zhMessages = Messages{
 	HoursAgoFmt:        "%d 小时前",
 	DaysAgoFmt:         "%d 天前",
 
-	ServiceGroupTranslate:  "翻译",
-	ServiceGroupOCR:        "OCR",
-	UnsavedBadge:           "未保存",
-	AddService:             "添加服务",
-	DeleteService:          "删除服务",
-	SelectServicePrompt:    "选择一个服务",
-	Cancel:                 "取消",
-	Save:                   "保存",
-	Validate:               "验证",
-	Validating:             "验证中…",
-	ValidationPassed:       "验证通过",
-	ValidationTimedOut:     "验证超时",
-	ServiceFormLabel:       "服务配置表单",
-	ServiceActionsLabel:    "服务操作",
-	LoadingSecrets:         "正在读取服务密钥…",
-	SecretsReadFailed:      "无法读取服务密钥，请重新输入",
-	SecretsIncomplete:      "无法读取完整服务密钥，请重新输入",
-	UnknownService:         "未知服务",
-	ServiceSaveUnavail:     "服务保存不可用",
-	ServiceDeleteUnavail:   "服务删除不可用",
-	ServiceValidateUnavail: "服务验证不可用",
-	FetchModels:            "获取模型",
-	FetchingModels:         "获取中…",
-	ModelsFetchedFmt:       "获取到 %d 个可用模型",
-	FetchFailed:            "获取失败",
-	FetchModelsUnavail:     "模型列表不可用",
-	ModelNotFound:          "该模型不存在",
-	APIKeyRequired:         "API Key 不能为空",
-	PrefsSaveUnavail:       "设置保存不可用",
-	ModeGeneral:            "通用",
-	ModeTextBlock:          "文本块",
+	ServiceGroupTranslate:   "翻译",
+	ServiceGroupOCR:         "OCR",
+	UnsavedBadge:            "未保存",
+	AddService:              "添加服务",
+	DeleteService:           "删除服务",
+	SelectServicePrompt:     "选择一个服务",
+	Cancel:                  "取消",
+	Save:                    "保存",
+	Saved:                   "已保存",
+	Delete:                  "删除",
+	Discard:                 "放弃",
+	Retry:                   "重试",
+	OpenSettings:            "设置",
+	ConfirmDeleteServiceFmt: "删除「%s」？",
+	ConfirmDiscardService:   "当前修改尚未保存",
+	Validate:                "验证",
+	Validating:              "验证中…",
+	ValidationPassed:        "验证通过",
+	ValidationTimedOut:      "验证超时",
+	ServiceFormLabel:        "服务配置表单",
+	ServiceActionsLabel:     "服务操作",
+	LoadingSecrets:          "正在读取服务密钥…",
+	SecretsReadFailed:       "无法读取服务密钥，请重新输入",
+	SecretsIncomplete:       "无法读取完整服务密钥，请重新输入",
+	UnknownService:          "未知服务",
+	ServiceSaveUnavail:      "服务保存不可用",
+	ServiceDeleteUnavail:    "服务删除不可用",
+	ServiceValidateUnavail:  "服务验证不可用",
+	FetchModels:             "获取模型",
+	FetchingModels:          "获取中…",
+	ModelsFetchedFmt:        "获取到 %d 个可用模型",
+	FetchFailed:             "获取失败",
+	FetchModelsUnavail:      "模型列表不可用",
+	ModelNotFound:           "该模型不存在",
+	APIKeyRequired:          "API Key 不能为空",
+	PrefsSaveUnavail:        "设置保存不可用",
+	ModeGeneral:             "通用",
+	ModeTextBlock:           "文本块",
 
 	ShortcutUnset:      "未设置",
 	ShortcutConflict:   "快捷键已被占用",
@@ -462,37 +476,44 @@ var enMessages = Messages{
 	HoursAgoFmt:        "%d hr ago",
 	DaysAgoFmt:         "%d days ago",
 
-	ServiceGroupTranslate:  "Translation",
-	ServiceGroupOCR:        "OCR",
-	UnsavedBadge:           "Unsaved",
-	AddService:             "Add Service",
-	DeleteService:          "Delete Service",
-	SelectServicePrompt:    "Select a service",
-	Cancel:                 "Cancel",
-	Save:                   "Save",
-	Validate:               "Verify",
-	Validating:             "Verifying…",
-	ValidationPassed:       "Verified",
-	ValidationTimedOut:     "Verification timed out",
-	ServiceFormLabel:       "Service configuration form",
-	ServiceActionsLabel:    "Service actions",
-	LoadingSecrets:         "Loading credentials…",
-	SecretsReadFailed:      "Could not read credentials. Please enter them again.",
-	SecretsIncomplete:      "Stored credentials are incomplete. Please enter them again.",
-	UnknownService:         "Unknown service",
-	ServiceSaveUnavail:     "Saving services is unavailable",
-	ServiceDeleteUnavail:   "Deleting services is unavailable",
-	ServiceValidateUnavail: "Service verification is unavailable",
-	FetchModels:            "Fetch Models",
-	FetchingModels:         "Fetching…",
-	ModelsFetchedFmt:       "Found %d available models",
-	FetchFailed:            "Fetch failed",
-	FetchModelsUnavail:     "Model list is unavailable",
-	ModelNotFound:          "This model does not exist",
-	APIKeyRequired:         "API Key is required",
-	PrefsSaveUnavail:       "Saving preferences is unavailable",
-	ModeGeneral:            "General",
-	ModeTextBlock:          "Text Block",
+	ServiceGroupTranslate:   "Translation",
+	ServiceGroupOCR:         "OCR",
+	UnsavedBadge:            "Unsaved",
+	AddService:              "Add Service",
+	DeleteService:           "Delete Service",
+	SelectServicePrompt:     "Select a service",
+	Cancel:                  "Cancel",
+	Save:                    "Save",
+	Saved:                   "Saved",
+	Delete:                  "Delete",
+	Discard:                 "Discard",
+	Retry:                   "Retry",
+	OpenSettings:            "Settings",
+	ConfirmDeleteServiceFmt: "Delete \"%s\"?",
+	ConfirmDiscardService:   "Unsaved changes",
+	Validate:                "Verify",
+	Validating:              "Verifying…",
+	ValidationPassed:        "Verified",
+	ValidationTimedOut:      "Verification timed out",
+	ServiceFormLabel:        "Service configuration form",
+	ServiceActionsLabel:     "Service actions",
+	LoadingSecrets:          "Loading credentials…",
+	SecretsReadFailed:       "Could not read credentials. Please enter them again.",
+	SecretsIncomplete:       "Stored credentials are incomplete. Please enter them again.",
+	UnknownService:          "Unknown service",
+	ServiceSaveUnavail:      "Saving services is unavailable",
+	ServiceDeleteUnavail:    "Deleting services is unavailable",
+	ServiceValidateUnavail:  "Service verification is unavailable",
+	FetchModels:             "Fetch Models",
+	FetchingModels:          "Fetching…",
+	ModelsFetchedFmt:        "Found %d available models",
+	FetchFailed:             "Fetch failed",
+	FetchModelsUnavail:      "Model list is unavailable",
+	ModelNotFound:           "This model does not exist",
+	APIKeyRequired:          "API Key is required",
+	PrefsSaveUnavail:        "Saving preferences is unavailable",
+	ModeGeneral:             "General",
+	ModeTextBlock:           "Text Block",
 
 	ShortcutUnset:      "Not Set",
 	ShortcutConflict:   "Shortcut is already in use",
@@ -664,6 +685,62 @@ func (m Messages) ThemeOptionLabel(theme string) string {
 	}
 }
 
+func (m Messages) ConfirmDeleteService(name string) string {
+	return fmt.Sprintf(m.ConfirmDeleteServiceFmt, name)
+}
+
+func (m Messages) FailureMessage(code, fallback string) string {
+	if !m.IsEnglish() {
+		if fallback != "" {
+			return fallback
+		}
+		return "操作失败"
+	}
+	switch code {
+	case "no_translation_service":
+		return "Enable a translation service first"
+	case "ocr_unavailable":
+		return "Enable an OCR service first"
+	case "ocr_no_text":
+		return "No text found in screenshot"
+	case "empty_input":
+		return "Enter text to translate"
+	case "selection_unavailable":
+		return "Could not read current selection"
+	case "no_selection":
+		return "No readable text selected"
+	case "selection_cancelled":
+		return "Selection cancelled"
+	case "capture_failed":
+		return "Could not capture screenshot"
+	case "permission_denied":
+		return "Grant permission in system settings"
+	case "language_unknown":
+		return "Could not detect source language"
+	case "translator_unavailable":
+		return "Translation service unavailable"
+	case "provider_unavailable":
+		return "Translation service configuration incomplete"
+	case "empty_response":
+		return "Translation service returned empty text"
+	case "credential_unavailable":
+		return "Re-enter service credentials"
+	case "timeout":
+		return "Operation timed out"
+	case "canceled":
+		return "Operation cancelled"
+	case "invalid_action":
+		return "Unsupported action"
+	case "operation_failed":
+		return "Operation failed"
+	default:
+		if fallback != "" {
+			return fallback
+		}
+		return "Operation failed"
+	}
+}
+
 func (m Messages) ProviderName(providerID, fallback string) string {
 	if !m.IsEnglish() {
 		return fallback
@@ -673,7 +750,7 @@ func (m Messages) ProviderName(providerID, fallback string) string {
 		return "SiliconFlow"
 	case "zhipu":
 		return "Zhipu Translate"
-	case "volcengine_ocr":
+	case "volcengine-ocr":
 		return "Volcengine OCR"
 	default:
 		return fallback

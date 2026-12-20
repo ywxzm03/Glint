@@ -65,4 +65,10 @@ func TestLocalizedFormatting(t *testing.T) {
 	if got := en.SpeakTranslationLabel("DeepL"); got != "Read DeepL translation aloud" {
 		t.Fatalf("en speak label = %q", got)
 	}
+	if got := en.ProviderName("volcengine-ocr", "火山 OCR"); got != "Volcengine OCR" {
+		t.Fatalf("en volcengine-ocr provider name = %q", got)
+	}
+	if got := en.FailureMessage("no_translation_service", "请先启用一个翻译服务"); got != "Enable a translation service first" {
+		t.Fatalf("en failure message = %q", got)
+	}
 }

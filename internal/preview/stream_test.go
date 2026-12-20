@@ -264,9 +264,8 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 }
 
 func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
-	if resultChevronSize != 19 || servicePreviewChevronSize != 19 {
-		t.Fatalf("result chevron = %d, service preview chevron = %d, want both at 19",
-			resultChevronSize, servicePreviewChevronSize)
+	if resultChevronSize != 19 {
+		t.Fatalf("result chevron = %d, want 19", resultChevronSize)
 	}
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
@@ -821,20 +820,30 @@ func TestModelStopsTranslationAnimationWhenHidden(t *testing.T) {
 }
 
 func TestProviderIconsAre128pxAndFallbackSVGIsCached(t *testing.T) {
-	for _, name := range []string{"智谱翻译", "火山 OCR", "DeepL", "OpenAI", "硅基流动"} {
-		bm := previewProviderIcon(name)
+	for _, tc := range []struct {
+		id   domain.ProviderID
+		name string
+	}{
+		{domain.ProviderZhipu, "智谱翻译"},
+		{domain.ProviderZhipu, "Zhipu Translate"},
+		{domain.ProviderVolcengineOCR, "火山 OCR"},
+		{domain.ProviderVolcengineOCR, "Volcengine OCR"},
+		{domain.ProviderDeepL, "DeepL"},
+		{domain.ProviderOpenAI, "OpenAI"},
+		{domain.ProviderSiliconFlow, "硅基流动"},
+		{domain.ProviderSiliconFlow, "SiliconFlow"},
+	} {
+		bm := previewProviderIcon(tc.id, tc.name)
 		if bm == nil {
-			t.Fatalf("missing bitmap for %q", name)
+			t.Fatalf("missing bitmap for %q (%q)", tc.id, tc.name)
 		}
 		w, h := bm.Size()
 		if w != 128 || h != 128 {
-			t.Fatalf("%q icon size = %dx%d, want 128x128", name, w, h)
+			t.Fatalf("%q icon size = %dx%d, want 128x128", tc.name, w, h)
 		}
 	}
-	first := providerVisualFor("unknown-a")
-	second := providerVisualFor("unknown-b")
-	if first == nil || first != second {
-		t.Fatal("providerVisualFor should reuse a cached fallback SVG")
+	if defaultProviderIcon == nil {
+		t.Fatal("defaultProviderIcon should be initialized")
 	}
 }
 

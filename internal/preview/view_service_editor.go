@@ -56,7 +56,7 @@ func (m *Model) serviceForm(
 func serviceFieldBlock(d design, label string, control func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 
-		ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(11.5), s.FontWeight(540), s.TextColor(d.secondary))
+		ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(12), s.FontWeight(540), s.TextColor(d.secondary))
 		control()
 	})
 }
@@ -188,7 +188,7 @@ func (m *Model) serviceProtocolControl(d design, field domain.ProviderField, lab
 	control.Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Padding(2), s.Gap(2),
 		s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceControlRadius))
 	for index := range field.Choices {
-		control.Choice(index).Style(s.Radius(5), s.FontSize(11.5), s.FontWeight(540),
+		control.Choice(index).Style(s.Radius(5), s.FontSize(12), s.FontWeight(540),
 			s.TextColor(d.muted), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 			s.Checked(s.Background(d.surface), s.TextColor(d.text),
 				s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: d.shadow})))
@@ -424,12 +424,12 @@ func (m *Model) serviceModelFetchFeedback(d design) {
 				color = d.accentSoft
 			}
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Height(14), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(16), s.Align(s.Center)).Children(func() {
 			if text == "" {
 				return
 			}
 			ui.Text(text).Role(ui.RoleStatus).
-				Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(10.5), s.FontWeight(520), s.TextColor(color))
+				Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(11), s.FontWeight(520), s.TextColor(color))
 		})
 	})
 }
@@ -503,11 +503,11 @@ func (m *Model) serviceModelFetchButton(d design) {
 			if loading() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					ui.Spinner().Label(t.FetchingModels).Style(s.Width(12), s.Height(12))
-					ui.Text(t.FetchingModels).Style(s.FontSize(10.5), s.FontWeight(540))
+					ui.Text(t.FetchingModels).Style(s.FontSize(11), s.FontWeight(540))
 				})
 				return
 			}
-			ui.Text(t.FetchModels).Style(s.FontSize(10.5), s.FontWeight(540))
+			ui.Text(t.FetchModels).Style(s.FontSize(11), s.FontWeight(540))
 		})
 	})
 	button.OnClick(func() {
@@ -565,6 +565,9 @@ func (m *Model) serviceFooter(d design) {
 			if m.ServiceSecretsLoading {
 				statusPill("service-secrets-loading", t.LoadingSecrets, d.accentSoft, d.accentQuiet, d.secondary)
 			}
+			if m.ServiceSaved {
+				statusPill("service-saved-notice", t.Saved, d.success, d.successQuiet, d.success)
+			}
 			if m.ServiceValidationMessage != "" {
 				if m.ServiceValidationOK {
 					statusPill("service-validation-result", m.ServiceValidationMessage, d.success, d.successQuiet, d.success)
@@ -598,16 +601,16 @@ func serviceActionButton(d design, key string, label func() string, primary bool
 	bg, border, ink := d.elevated, d.borderStrong, d.text
 	hover, pressed, hoverBorder := d.surfaceHover, d.surfaceActive, d.borderStrong.Mix(d.text, 0.14)
 	if primary {
-		bg, border, ink = d.accent, d.accentHover, d.accentText
-		hover, pressed, hoverBorder = d.accentHover, d.accentPressed, d.accentHover
+		bg, border, ink = d.primary, d.primary, d.primaryText
+		hover, pressed, hoverBorder = d.primaryHover, d.primaryPress, d.primaryHover
 	}
 	button := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).
 		Style(s.Width(78), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
 			s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(ink),
 			s.Hover(s.Background(hover), s.BorderColor(hoverBorder)), s.Pressed(s.Background(pressed), s.Scale(0.975)),
-			s.Disabled(s.Background(d.surface), s.BorderColor(d.divider), s.TextColor(d.muted)), buttonPressMotion)
+			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.border), s.TextColor(d.disabledText)), buttonPressMotion)
 	applyCardElevation(button, d).Children(func() {
-		ui.Text(label).Style(s.FontSize(11), s.FontWeight(560))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
 	})
 	return button
 }

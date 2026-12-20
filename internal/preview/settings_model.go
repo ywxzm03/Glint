@@ -79,6 +79,9 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 	definition, _ := catalog.Definition(service.ProviderID)
 	service = serviceWithSupportedOptions(service, definition)
 	m.addingService.Set(false)
+	m.confirmDelete.Set(false)
+	m.confirmDiscard.Set(false)
+	m.pendingDiscardAction = nil
 	draft := cloneService(service)
 	m.ServiceDraft = &draft
 	m.serviceBaseline = cloneService(service)
@@ -104,6 +107,7 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.ServiceOptions[field.Key] = service.Options[field.Key]
 	}
 	m.SettingsNotice = ""
+	m.ServiceSaved = false
 	if service.SecretRef == "" || m.SettingsCommands.LoadSecrets == nil {
 		return
 	}
@@ -196,10 +200,15 @@ func (m *Model) saveService() {
 func (m *Model) persistServiceAndNotice() {
 	if err := m.persistService(); err != nil {
 		m.SettingsNotice = err.Error()
+		m.ServiceSaved = false
 		return
 	}
 	m.SettingsNotice = ""
-	m.invalidateServiceValidation()
+	m.ServiceSaved = true
+	if !m.ServiceValidationOK {
+		m.invalidateServiceValidation()
+		m.ServiceSaved = true
+	}
 }
 
 func (m *Model) validateServiceModelForSave() bool {
@@ -237,6 +246,74 @@ func (m *Model) persistService() error {
 	m.SetConfig(saved)
 	m.keepServiceEditorAfterSave(saved, service.ID)
 	return nil
+}
+
+func (m *Model) currentServiceDisplayName() string {
+	if m.ServiceDraft == nil {
+		return ""
+	}
+	definition, ok := catalog.Definition(m.ServiceDraft.ProviderID)
+	name := m.ServiceDraft.Name
+	if ok && (name == "" || name == definition.Name) {
+		return m.messages().ProviderName(string(definition.ID), definition.Name)
+	}
+	return name
+}
+
+func (m *Model) requestServiceSwitch(service domain.ServiceInstance) {
+	if m.ServiceDraft != nil && m.ServiceDraft.ID == service.ID {
+		return
+	}
+	if m.serviceDirty() {
+		m.pendingDiscardAction = func() { m.beginService(service) }
+		m.confirmDiscard.Set(true)
+		return
+	}
+	m.beginService(service)
+}
+
+func (m *Model) requestAddService() {
+	open := func() {
+		m.addingService.Set(true)
+		m.SettingsNotice = ""
+		m.serviceStatus.Update(nextRevision)
+	}
+	if m.serviceDirty() {
+		m.pendingDiscardAction = open
+		m.confirmDiscard.Set(true)
+		return
+	}
+	open()
+}
+
+func (m *Model) confirmDiscardService() {
+	action := m.pendingDiscardAction
+	m.pendingDiscardAction = nil
+	m.confirmDiscard.Set(false)
+	if action != nil {
+		action()
+	}
+}
+
+func (m *Model) cancelDiscardService() {
+	m.pendingDiscardAction = nil
+	m.confirmDiscard.Set(false)
+}
+
+func (m *Model) requestDeleteService() {
+	if m.ServiceDraft == nil {
+		return
+	}
+	if !m.servicePersisted {
+		m.deleteService()
+		return
+	}
+	m.confirmDelete.Set(true)
+}
+
+func (m *Model) confirmDeleteService() {
+	m.confirmDelete.Set(false)
+	m.deleteService()
 }
 
 func (m *Model) deleteService() {
@@ -302,6 +379,9 @@ func (m *Model) closeServiceEditor() {
 	defer m.serviceView.Update(nextRevision)
 	defer m.serviceStatus.Update(nextRevision)
 	m.addingService.Set(false)
+	m.confirmDelete.Set(false)
+	m.confirmDiscard.Set(false)
+	m.pendingDiscardAction = nil
 	m.ServiceDraft = nil
 	m.ServiceOptions = nil
 	m.SecretValues = nil
@@ -311,6 +391,7 @@ func (m *Model) closeServiceEditor() {
 	m.invalidateServiceSecrets()
 	m.invalidateServiceModels()
 	m.SettingsNotice = ""
+	m.ServiceSaved = false
 	m.invalidateServiceValidation()
 }
 
@@ -470,6 +551,7 @@ func (m *Model) nextServiceValidationToken() int {
 func (m *Model) invalidateServiceValidation() {
 	defer m.serviceStatus.Update(nextRevision)
 	m.nextServiceValidationToken()
+	m.ServiceSaved = false
 	m.ServiceValidating = false
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false

@@ -3,6 +3,8 @@ package preview
 import (
 	_ "embed"
 
+	"glint/internal/domain"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,12 +52,23 @@ var (
 
 var glintAppIcon = mustPreviewBitmap(glintAppIconPNG)
 
-var providerBitmaps = map[string]*ui.Bitmap{
-	"智谱翻译":   mustPreviewBitmap(zhipuIconPNG),
-	"OpenAI": mustPreviewBitmap(openAIIconPNG),
-	"硅基流动":   mustPreviewBitmap(siliconFlowIconPNG),
-	"火山 OCR": mustPreviewBitmap(volcengineOCRIconPNG),
-	"DeepL":  mustPreviewBitmap(deeplIconPNG),
+var providerBitmapsByID = map[domain.ProviderID]*ui.Bitmap{
+	domain.ProviderZhipu:         mustPreviewBitmap(zhipuIconPNG),
+	domain.ProviderOpenAI:        mustPreviewBitmap(openAIIconPNG),
+	domain.ProviderSiliconFlow:   mustPreviewBitmap(siliconFlowIconPNG),
+	domain.ProviderVolcengineOCR: mustPreviewBitmap(volcengineOCRIconPNG),
+	domain.ProviderDeepL:         mustPreviewBitmap(deeplIconPNG),
+}
+
+var providerBitmapsByName = map[string]*ui.Bitmap{
+	"智谱翻译":            providerBitmapsByID[domain.ProviderZhipu],
+	"Zhipu Translate": providerBitmapsByID[domain.ProviderZhipu],
+	"OpenAI":          providerBitmapsByID[domain.ProviderOpenAI],
+	"硅基流动":            providerBitmapsByID[domain.ProviderSiliconFlow],
+	"SiliconFlow":     providerBitmapsByID[domain.ProviderSiliconFlow],
+	"火山 OCR":          providerBitmapsByID[domain.ProviderVolcengineOCR],
+	"Volcengine OCR":  providerBitmapsByID[domain.ProviderVolcengineOCR],
+	"DeepL":           providerBitmapsByID[domain.ProviderDeepL],
 }
 
 func mustPreviewBitmap(data []byte) *ui.Bitmap {
@@ -66,47 +79,43 @@ func mustPreviewBitmap(data []byte) *ui.Bitmap {
 	return bitmap
 }
 
-func previewProviderIcon(name string) *ui.Bitmap {
-	return providerBitmaps[name]
+func previewProviderIcon(providerID domain.ProviderID, name string) *ui.Bitmap {
+	if bitmap := providerBitmapsByID[providerID]; bitmap != nil {
+		return bitmap
+	}
+	return providerBitmapsByName[name]
 }
 
 var defaultProviderIcon = shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
 
-func providerVisualFor(name string) *ui.SVG {
-	return defaultProviderIcon
-}
-
-func providerMark(d design, name string, size float32) {
+func providerMark(d design, providerID domain.ProviderID, name string, size float32) {
 	radius := size * 0.24
 
-	if bitmap := previewProviderIcon(name); bitmap != nil {
-
+	if bitmap := previewProviderIcon(providerID, name); bitmap != nil {
 		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.BorderWidth(1), s.BorderColor(d.divider), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Image(bitmap).Style(s.Width(size), s.Height(size))
 		})
 		return
 	}
 	if name == "Glint" {
-
-		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-
-			ui.Icon(logoMark).Style(s.Width(size*0.64), s.Height(size*0.44), s.TextColor(d.text))
+		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(size), s.Height(size))
 		})
 		return
 	}
 
 	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-
-		ui.Icon(providerVisualFor(name)).Style(s.Width(size*0.58), s.Height(size*0.58), s.TextColor(d.secondary))
+		ui.Icon(defaultProviderIcon).Style(s.Width(size*0.58), s.Height(size*0.58), s.TextColor(d.secondary))
 	})
 }
 
 var (
-	logoMark     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24"><path fill="currentColor" d="M1 22 11.3 3.4 21.4 20.2 18.8 22h-4.1L11.3 15.8 5.9 22H1Zm17 0 4.8-9.4L30.2 22h-4.3l-3-6.1-2.1 4.1-1-2.1L18 22Z"/></svg>`))
 	iconGeneral  = lineIcon(`<path d="M4 7h7M15 7h5M4 17h3M11 17h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`)
 	iconServices = lineIcon(`<path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"/><path d="m4 12 8 4.5 8-4.5M4 16.5l8 4.5 8-4.5"/>`)
 	iconOCR      = lineIcon(`<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3M7 12h10"/>`)
 	iconAbout    = lineIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>`)
+	iconSettings = lineIcon(`<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>`)
+	iconRetry    = lineIcon(`<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>`)
 	iconAdd      = lineIcon(`<path d="M12 5v14M5 12h14"/>`)
 	iconMinus    = lineIcon(`<path d="M5 12h14"/>`)
 	iconPin      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36" fill="none">

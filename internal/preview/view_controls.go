@@ -23,7 +23,7 @@ func applyCardElevation(el ui.Element, d design) ui.Element {
 	if d.dark {
 		return el.Style(s.Shadow(highlight))
 	}
-	return el.Style(s.Shadow(highlight, s.BoxShadow{Y: 1, Blur: 3, Color: d.shadow}))
+	return el.Style(s.Shadow(highlight, s.BoxShadow{Y: 1, Blur: 4, Color: d.shadow}))
 }
 
 func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Element {
@@ -63,6 +63,31 @@ func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 		toggle()
 		on.Set(!on.Peek())
 	})
+}
+
+func settingsIconButton(d design, label string, onClick func()) {
+	button := ui.ButtonBase().Key("open-settings").Label(label).
+		Style(s.Width(24), s.Height(24), s.Radius(6), s.Y(-3.5), s.Cursor(s.CursorPointer),
+			s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+			buttonPressMotion)
+	button.Children(func() {
+		ui.Icon(iconSettings).Style(s.Width(14.5), s.Height(14.5))
+	})
+	button.OnClick(onClick)
+}
+
+func retryIconButton(d design, key, label string, size float32, onClick func()) ui.Element {
+	button := ui.ButtonBase().Key(key).Label(label).
+		Style(s.Width(size), s.Height(size), s.Radius(6), s.Cursor(s.CursorPointer),
+			s.TextColor(d.actionIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+			buttonPressMotion)
+	button.Children(func() {
+		ui.Icon(iconRetry).Style(s.Width(14), s.Height(14))
+	})
+	button.OnClick(onClick)
+	return button
 }
 
 func (m *Model) copyButton(d design, key, label string, text func() string, size float32) ui.Element {
@@ -145,8 +170,8 @@ func (m *Model) speakButton(
 }
 
 func statusPill(key, message string, dotColor, bgColor, textColor s.Color) {
-	ui.Row().Key(key).Style(s.Width(s.Fill), s.Padding(5, 9), s.Gap(7), s.Align(s.Center),
-		s.Radius(7), s.Background(bgColor),
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(7), s.Align(s.Center),
+		s.Radius(8), s.Background(bgColor),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 		s.Enter(s.Y(3), s.Opacity(0)), s.Exit(s.Y(-2), s.Opacity(0))).Children(func() {
 		ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(dotColor))

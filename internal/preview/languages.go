@@ -86,8 +86,14 @@ func (m *Model) languageBar(d design) {
 		applyCardElevation(bar, d).Children(func() {
 			languageButton(d, "source-language", func() string { return choice.Get().Source }, t.SourceLabel, t.AutoDetect, english, func(code string) {
 				languages := choice.Peek()
+				if languages.Source == code {
+					return
+				}
 				languages.Source = code
 				update(languages)
+				if (m.Task != nil || m.ShowDemo) && strings.TrimSpace(m.Draft) != "" {
+					m.submitDraft(m.Draft)
+				}
 			})
 			swap := ui.ButtonBase().Key("swap-languages").Label(t.SwapLanguages).KeepFocus().
 				Disabled(func() bool { return choice.Get().Source == choice.Get().Target }).
@@ -111,8 +117,14 @@ func (m *Model) languageBar(d design) {
 			})
 			languageButton(d, "target-language", func() string { return choice.Get().Target }, t.TargetLabel, "", english, func(code string) {
 				languages := choice.Peek()
+				if languages.Target == code {
+					return
+				}
 				languages.Target = code
 				update(languages)
+				if (m.Task != nil || m.ShowDemo) && strings.TrimSpace(m.Draft) != "" {
+					m.submitDraft(m.Draft)
+				}
 			})
 		})
 	})
@@ -130,7 +142,7 @@ func languageButton(d design, key string, code func() string, accessibleLabel, a
 				return autoLabel
 			}
 			return translationLanguageLabel(current, english)
-		}).Style(s.FontSize(11.5), s.FontWeight(530))
+		}).Style(s.FontSize(12), s.FontWeight(530))
 		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted.Mix(d.secondary, 0.35)), s.Rotate(90))
 	})
 	button.Menu(func(menu *ui.Menu) {

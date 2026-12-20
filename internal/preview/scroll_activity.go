@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const scrollIndicatorLifetime = 10 * time.Millisecond
+const scrollIndicatorLifetime = 700 * time.Millisecond
 
 type scrollActivity struct {
 	last time.Time

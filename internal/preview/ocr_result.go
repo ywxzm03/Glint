@@ -75,10 +75,10 @@ func (m *Model) ocrResultContent(d design) {
 			ui.Spacer()
 			if m.ocrResultDownscaled {
 				ui.Text(t.OCRDownscaledNotice).Role(ui.RoleStatus).
-					Style(s.SingleLine(true), s.Padding(0, 8), s.FontSize(10.5), s.TextColor(d.activity))
+					Style(s.SingleLine(true), s.Padding(0, 8), s.FontSize(11), s.TextColor(d.activity))
 			}
 
-			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
+			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
 
@@ -98,8 +98,9 @@ func (m *Model) ocrResultContent(d design) {
 							}
 							bounds := ocrBlockBounds(r, m.ocrResultImageWidth, m.ocrResultImageHeight, *block.Bounds)
 							if bounds.W > 0 && bounds.H > 0 {
-								p.Fill(bounds, d.accent.Alpha(0.08), 3)
-								p.Border(bounds, d.accent, 1.5, 3)
+								p.Fill(bounds, s.RGBA(255, 255, 255, 0.08), 3)
+								p.Border(ui.Rect{X: bounds.X - 1, Y: bounds.Y - 1, W: bounds.W + 2, H: bounds.H + 2}, s.RGBA(0, 0, 0, 0.45), 1, 4)
+								p.Border(bounds, s.RGBA(255, 255, 255, 0.94), 1.25, 3)
 							}
 						}
 					})
@@ -159,7 +160,7 @@ func (m *Model) ocrResultContent(d design) {
 					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(displayedText())) }
 					ui.Show(func() bool { return count() > 0 }, func() {
 						ui.Text(func() string { return t.CharacterCount(count()) }).
-							Style(s.Padding(0, 5), s.FontSize(10.5), s.TextColor(d.muted))
+							Style(s.Padding(0, 5), s.FontSize(11), s.TextColor(d.muted))
 					})
 				})
 			})

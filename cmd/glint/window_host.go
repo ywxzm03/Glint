@@ -1,10 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/png"
+	_ "embed"
 	"log"
 	"math"
 	"sync"
@@ -21,6 +18,9 @@ import (
 )
 
 const settingsMenuShortcut = "CmdOrCtrl+,"
+
+//go:embed tray_icon.png
+var trayIconPNG []byte
 
 type translationActions interface {
 	OpenInput()
@@ -132,6 +132,7 @@ func (h *windowHost) install(
 	h.installed = true
 	h.model.SetTranslationVisible(false)
 	h.model.OnLayoutResize = h.startTranslationResizeAnimation
+	h.model.OnOpenSettings = h.openSettingsSection
 	h.model.SetSystemDark(mygo.Theme.IsDark())
 	h.themeUnsub = mygo.Theme.OnUpdated(func() {
 		if h.stopping {
@@ -710,6 +711,13 @@ func (h *windowHost) showSettings() {
 	h.requestSettings(h.presentSettings)
 }
 
+func (h *windowHost) openSettingsSection(section preview.Section) {
+	if h.model != nil {
+		h.model.SetSection(section)
+	}
+	h.showSettings()
+}
+
 func (h *windowHost) requestSettings(show func()) {
 	if h.stopping {
 		return
@@ -1037,48 +1045,5 @@ func presentTranslation(w translationPresenter, pinned bool, workArea func() myg
 }
 
 func trayIcon() []byte {
-	const size = 32
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{A: 255}
-	line := func(points ...[2]int) {
-		for i := 1; i < len(points); i++ {
-			drawLine(img, points[i-1], points[i], 2.4, ink)
-		}
-	}
-	line([2]int{3, 27}, [2]int{12, 5}, [2]int{20, 18}, [2]int{27, 8}, [2]int{30, 27})
-	line([2]int{20, 18}, [2]int{18, 23}, [2]int{16, 20})
-
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil
-	}
-	return out.Bytes()
-}
-
-func drawLine(img *image.NRGBA, from, to [2]int, width float32, ink color.NRGBA) {
-	dx, dy := to[0]-from[0], to[1]-from[1]
-	steps := max(abs(dx), abs(dy)) * 3
-	if steps == 0 {
-		steps = 1
-	}
-	radius := int(width)
-	for i := 0; i <= steps; i++ {
-		t := float32(i) / float32(steps)
-		x := int(float32(from[0]) + float32(dx)*t)
-		y := int(float32(from[1]) + float32(dy)*t)
-		for py := y - radius; py <= y+radius; py++ {
-			for px := x - radius; px <= x+radius; px++ {
-				if image.Pt(px, py).In(img.Bounds()) {
-					img.SetNRGBA(px, py, ink)
-				}
-			}
-		}
-	}
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
+	return trayIconPNG
 }

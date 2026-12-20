@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	serviceLabelSize     = 12.5
+	serviceLabelSize     = 13
 	serviceTitleSize     = 12
 	serviceControlHeight = 32
 	serviceControlRadius = 7
@@ -52,6 +52,8 @@ func (m *Model) servicesPage(d design) {
 		})
 	})
 	m.addServiceDialog(d)
+	m.deleteServiceDialog(d)
+	m.discardServiceDialog(d)
 }
 
 func (m *Model) serviceListPane(d design) {
@@ -118,7 +120,7 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 		selectButton := ui.ButtonBase().Key("select-service-"+service.ID).Label(name).
 			Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(2, 4), s.Gap(8), s.Radius(6), s.Cursor(s.CursorPointer))
 		selectButton.Children(func() {
-			providerMark(d, definition.Name, 24)
+			providerMark(d, definition.ID, definition.Name, 24)
 			ink := d.text
 			weight := 540
 			if !service.Enabled {
@@ -132,14 +134,14 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 				weight)), s.TextColor(ink))
 		})
 		selectButton.OnClick(func() {
-			m.beginService(service)
+			m.requestServiceSwitch(service)
 		})
 
 		if !m.hasService(service.ID) {
 
 			ui.Box().Style(s.Padding(2, 6), s.Radius(4), s.Background(d.accentQuiet), s.NoShrink(true)).Children(func() {
 
-				ui.Text(t.UnsavedBadge).Style(s.FontSize(9.5), s.FontWeight(600), s.TextColor(d.accentSoft))
+				ui.Text(t.UnsavedBadge).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(d.accentSoft))
 			})
 			return
 		}
@@ -160,27 +162,29 @@ func (m *Model) serviceListActions(d design) {
 	t := m.messages()
 	bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceControlRadius), s.Overflow(s.Clip))
 	applyCardElevation(bar, d).Children(func() {
-		add := serviceListActionButton(d, "add-service", t.AddService, iconAdd, func() bool { return false })
+		add := serviceListActionButton(d, "add-service", t.AddService, iconAdd, false, func() bool { return false })
 
 		add.OnClick(func() {
-			m.addingService.Set(true)
-			m.SettingsNotice = ""
-			m.serviceStatus.Update(nextRevision)
+			m.requestAddService()
 		})
 
 		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(d.divider))
-		remove := serviceListActionButton(d, "delete-service", t.DeleteService, iconMinus, func() bool { m.serviceView.Get(); return m.ServiceDraft == nil })
+		remove := serviceListActionButton(d, "delete-service", t.DeleteService, iconMinus, true, func() bool { m.serviceView.Get(); return m.ServiceDraft == nil })
 		remove.OnClick(func() {
-			m.deleteService()
+			m.requestDeleteService()
 		})
 	})
 }
 
-func serviceListActionButton(d design, key, label string, icon *ui.SVG, disabled func() bool) ui.Element {
+func serviceListActionButton(d design, key, label string, icon *ui.SVG, destructive bool, disabled func() bool) ui.Element {
+	hoverBg, hoverInk := d.surfaceHover, d.text
+	if destructive {
+		hoverBg, hoverInk = d.errorQuiet, d.errorText
+	}
 	button := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).
 		Style(s.Grow(1), s.Height(s.Fill), s.Cursor(s.CursorPointer), s.TextColor(d.secondary),
-			s.Disabled(s.TextColor(d.muted.Alpha(0.5))), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
+			s.Disabled(s.TextColor(d.muted.Alpha(0.5))), s.Hover(s.Background(hoverBg), s.TextColor(hoverInk)),
+			s.Pressed(s.Background(d.surfaceActive), s.TextColor(hoverInk)), buttonMotion)
 	button.Children(func() { ui.Icon(icon).Style(s.Width(14), s.Height(14)) })
 	return button
 }
@@ -271,6 +275,64 @@ func catalogForCategory(category domain.ProviderCategory) []domain.ProviderDefin
 	return definitions
 }
 
+func (m *Model) confirmDialog(
+	d design,
+	open *ui.Signal[bool],
+	accessibleLabel string,
+	title func() string,
+	actions func(),
+) {
+	scrim := s.RGBA(0, 0, 0, 0.52)
+	if !d.dark {
+		scrim = s.RGBA(0, 0, 0, 0.22)
+	}
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(scrim), dialogBackdropTransition)
+		panel.Role(ui.RoleDialog).Label(accessibleLabel).
+			Style(s.Width(300), s.Padding(18), s.Radius(12), s.Background(d.surface), s.BorderWidth(1),
+				s.BorderColor(d.borderStrong), dialogPanelTransition,
+				s.Shadow(s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
+					s.BoxShadow{Y: 16, Blur: 40, Spread: -6, Color: s.RGBA(0, 0, 0, 0.40)})).
+			Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+					ui.Text(title).Style(s.Width(s.Fill), s.FontSize(13), s.FontWeight(600), s.TextColor(d.text))
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(actions)
+				})
+			})
+	})
+}
+
+func (m *Model) deleteServiceDialog(d design) {
+	t := m.messages()
+	m.confirmDialog(d, m.confirmDelete, t.DeleteService, func() string {
+		m.serviceView.Get()
+		return t.ConfirmDeleteService(m.currentServiceDisplayName())
+	}, func() {
+		serviceActionButton(d, "cancel-delete-service", func() string { return t.Cancel }, false, func() bool { return false }).
+			OnClick(func() { m.confirmDelete.Set(false) })
+		danger := ui.ButtonBase().Key("confirm-delete-service").Label(t.Delete).
+			Style(s.Width(78), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
+				s.Background(d.errorText), s.BorderWidth(1), s.BorderColor(d.errorText), s.TextColor(s.Hex("#FFFFFF")),
+				s.Hover(s.Background(d.errorText.Alpha(0.88))), s.Pressed(s.Scale(0.975)), buttonPressMotion)
+		danger.Children(func() {
+			ui.Text(t.Delete).Style(s.FontSize(12), s.FontWeight(560))
+		})
+		danger.OnClick(func() { m.confirmDeleteService() })
+	})
+}
+
+func (m *Model) discardServiceDialog(d design) {
+	t := m.messages()
+	m.confirmDialog(d, m.confirmDiscard, t.ConfirmDiscardService, func() string {
+		return t.ConfirmDiscardService
+	}, func() {
+		serviceActionButton(d, "cancel-discard-service", func() string { return t.Cancel }, false, func() bool { return false }).
+			OnClick(func() { m.cancelDiscardService() })
+		serviceActionButton(d, "confirm-discard-service", func() string { return t.Discard }, true, func() bool { return false }).
+			OnClick(func() { m.confirmDiscardService() })
+	})
+}
+
 func addServiceProviderButton(
 
 	d design,
@@ -285,7 +347,7 @@ func addServiceProviderButton(
 			s.Pressed(s.Background(d.surfaceActive), s.BorderColor(d.accent.Alpha(0.55)), s.Scale(0.98)),
 			s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong)), buttonPressMotion)
 	applyCardElevation(button, d).Children(func() {
-		providerMark(d, definition.Name, 24)
+		providerMark(d, definition.ID, definition.Name, 24)
 
 		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(serviceLabelSize), s.FontWeight(540), s.TextColor(d.text))
 
@@ -299,5 +361,5 @@ func addServiceProviderButton(
 func serviceSectionTitle(d design, title string) ui.Element {
 
 	return ui.Text(title).Role(ui.RoleHeading).Level(2).
-		Style(s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(0.35), s.TextColor(d.muted), s.Padding(0, 4, 0, 4))
+		Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.35), s.TextColor(d.muted), s.Padding(0, 4, 0, 4))
 }
