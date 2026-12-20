@@ -119,14 +119,16 @@ func (m *Model) translationComposer(d design) {
 			s.Background(d.surface), s.Radius(12), s.BorderWidth(1), s.BorderColor(d.border),
 			s.Hover(s.BorderColor(d.borderStrong)), s.When(focus, s.BorderColor(d.borderStrong)), buttonMotion).
 		OnHover(hovered.Set)
+	size := composer.Size()
+	var lines ui.Reader[ui.TextLines]
 	applyCardElevation(composer, d).Children(func() {
 		// Reserve one line for the actions so revealing them never moves the text.
-		input := ui.TextAreaBase(m.draftView).Lines(3, 7)
+		input := ui.TextAreaBase(m.draftView).Lines(composerMinLines, composerMaxLines)
 		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
-			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(20), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
+			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(composerLineHeight), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
 			OnFocus(func(on bool) { focus.Set(on) })
 		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
-		lines := input.TrackLines()
+		lines = input.TrackLines()
 		ui.Watch(func() float32 { return lines.Get().ScrollY }, func(offset, previous float32) {
 			if offset != previous {
 				showScroll()
@@ -152,9 +154,14 @@ func (m *Model) translationComposer(d design) {
 		})
 		m.composerTextActions(d, hovered)
 	})
-	size := composer.Size()
-	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
-		m.observeComposerHeight(height)
+	type composerLayout struct {
+		height float32
+		lines  ui.TextLines
+	}
+	ui.Watch(func() composerLayout {
+		return composerLayout{height: size.Get().Height, lines: lines.Get()}
+	}, func(current, _ composerLayout) {
+		m.observeComposerHeight(current.height)
 	})
 }
 

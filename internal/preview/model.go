@@ -19,8 +19,6 @@ const (
 	SettingsHeight            = 548
 	TranslationWidth          = 416
 	TranslationHeight         = 312
-	TranslationMinWidth       = 340
-	TranslationMinHeight      = 240
 	TranslationMaxHeight      = 580
 	OCRResultWidth            = 880
 	OCRResultHeight           = 500
@@ -31,6 +29,9 @@ const (
 	translationHeaderHeight   = 24
 	translationLanguageHeight = 34
 	composerBaseHeight        = 102
+	composerMinLines          = 3
+	composerMaxLines          = 7
+	composerLineHeight        = 20
 	composerMarginY           = 4
 	resultHeaderHeight        = 24
 	resultCardPaddingY        = 8
@@ -254,6 +255,9 @@ func (m *Model) serviceInputScrollState(key domain.ProviderFieldKey) *ui.ScrollS
 }
 
 func (m *Model) SetDraft(text string) {
+	if m.Draft != text {
+		m.composerHeight = 0
+	}
 	m.Draft = text
 	m.draftView.Set(text)
 }
@@ -525,9 +529,15 @@ func (m *Model) TranslationWindowHeight(now time.Time) int {
 	return min(m.translationNaturalHeight(now), TranslationMaxHeight)
 }
 
+func (m *Model) effectiveComposerHeight() int {
+	if m.composerHeight > 0 {
+		return max(composerBaseHeight, int(math.Ceil(float64(m.composerHeight))))
+	}
+	return estimatedComposerHeight(m.Draft)
+}
+
 func (m *Model) translationChromeHeight() int {
-	composerHeight := max(composerBaseHeight, int(math.Ceil(float64(m.composerHeight))))
-	return translationTopPadding + translationHeaderHeight + composerHeight + 2*composerMarginY + translationLanguageHeight + translationBottomPadding
+	return translationTopPadding + translationHeaderHeight + m.effectiveComposerHeight() + 2*composerMarginY + translationLanguageHeight + translationBottomPadding
 }
 
 func (m *Model) translationNaturalHeight(now time.Time) int {
@@ -550,7 +560,7 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 	if services := m.enabledTranslationServices(); len(services) > 0 {
 		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
 	}
-	return TranslationHeight + max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
+	return TranslationHeight + (m.effectiveComposerHeight() - composerBaseHeight)
 }
 
 func (m *Model) resultCardHeight(id, text string) int {
@@ -568,12 +578,12 @@ func (m *Model) observeComposerHeight(height float32) {
 	if height <= 0 {
 		return
 	}
-	if absFloat64(float64(m.composerHeight-height)) < 0.5 {
+	if m.composerHeight > 0 && absFloat64(float64(m.composerHeight-height)) < 0.5 {
 		return
 	}
-	hadHeight := m.composerHeight > 0
+	previous := m.effectiveComposerHeight()
 	m.composerHeight = height
-	if hadHeight && m.OnLayoutResize != nil {
+	if m.effectiveComposerHeight() != previous && m.OnLayoutResize != nil {
 		m.OnLayoutResize()
 	}
 }
@@ -632,11 +642,24 @@ func resultTextAt(result domain.ServiceResult, streams map[string]*StreamingText
 	return ""
 }
 
+func estimatedComposerHeight(text string) int {
+	if text == "" {
+		return composerBaseHeight
+	}
+	const unitsPerLine = 56
+	lines := max(composerMinLines, min(composerMaxLines, estimatedLineCount(text, unitsPerLine)))
+	return composerBaseHeight + (lines-composerMinLines)*composerLineHeight
+}
+
 func estimatedResultCardHeight(text string) int {
 	if text == "" {
 		return resultHeaderOnlyHeight
 	}
 	const unitsPerLine = 56
+	return resultHeaderOnlyHeight + resultBodyGap + estimatedLineCount(text, unitsPerLine)*21
+}
+
+func estimatedLineCount(text string, unitsPerLine int) int {
 	lines := 0
 	for _, paragraph := range strings.Split(text, "\n") {
 		units := 0
@@ -650,5 +673,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return resultHeaderOnlyHeight + resultBodyGap + lines*21
+	return lines
 }

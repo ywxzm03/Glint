@@ -776,6 +776,70 @@ func TestTranslationWindowHeightFollowsEnabledServiceCount(t *testing.T) {
 	}
 }
 
+func TestExternalLongDraftFitsQueuedResultsBeforeFirstFrameAndResizesOnMismatch(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(10, 0)
+	longText := strings.Repeat("协议与标准：控制收发行为的规则，核心为 TCP/IP 协议族；终端系统位于互联网边缘，运行网络应用。\n", 6)
+	queuedTask := &domain.TaskSnapshot{
+		Ref:        domain.NewTaskRef("external-long"),
+		Action:     domain.SelectionTranslate,
+		State:      "running",
+		Phase:      "translate",
+		SourceText: longText,
+		Results: []domain.ServiceResult{
+			{ServiceID: "deepl", ServiceName: "DeepL", State: "queued"},
+			{ServiceID: "zhipu", ServiceName: "智谱翻译", State: "queued"},
+		},
+	}
+
+	model.PrepareExternalTranslation()
+	model.SetTask(queuedTask, now)
+	model.SetDraft(longText)
+
+	height := model.TranslationWindowHeight(now)
+	tester := newTimedTester(model.TranslationView, TranslationWidth, float32(height))
+	defer tester.Close()
+	tester.Frame()
+	tester.Frame()
+
+	last, ok := tester.Find("translation-result-zhipu")
+	if !ok {
+		t.Fatal("second queued result card is missing")
+	}
+	if inset := float32(height) - (last.Y + last.H); inset < 0 || inset > 16 {
+		t.Fatalf("initial window height = %d, last result bottom = %.1f, inset = %.1f",
+			height, last.Y+last.H, inset)
+	}
+
+	// Reusing the same translation view for a second consecutive long draft must re-record composer height.
+	secondLongText := strings.Repeat("客户端通常是个人或移动设备，服务器多集中在大型数据中心中。\n", 6)
+	model.PrepareExternalTranslation()
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:        domain.NewTaskRef("external-long-2"),
+		Action:     domain.ScreenshotTranslate,
+		State:      "running",
+		Phase:      "translate",
+		SourceText: secondLongText,
+		Results:    queuedTask.Results,
+	}, now.Add(time.Second))
+	model.SetDraft(secondLongText)
+	tester.Frame()
+	tester.Frame()
+	if model.composerHeight <= composerBaseHeight {
+		t.Fatalf("reused long-draft composerHeight = %.1f, want measured height > %d",
+			model.composerHeight, composerBaseHeight)
+	}
+
+	// First measured height differing from the estimate must still trigger OnLayoutResize.
+	resizes := 0
+	model.OnLayoutResize = func() { resizes++ }
+	model.SetDraft("short")
+	model.observeComposerHeight(composerBaseHeight + 2*composerLineHeight)
+	if resizes != 1 {
+		t.Fatalf("OnLayoutResize calls on first mismatched composer measurement = %d, want 1", resizes)
+	}
+}
+
 func TestPrepareInputTranslationClearsStaleDraftAndPreservesLanguages(t *testing.T) {
 	model := NewModel()
 	model.Draft = strings.Repeat("输入框也应该随着内容自然增长。", 16)

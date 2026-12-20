@@ -76,11 +76,9 @@ type windowHost struct {
 	resizeAnimator    *preview.WindowHeightAnimator
 	resizeRunning     bool
 	resizeStop        chan struct{}
-	resizeWidth       int
 	resizeHeight      int
 	resizeFrameHeight int
 	resizeOrigin      windowResizeOrigin
-	manualHeight      bool
 }
 
 var _ translationUI = (*windowHost)(nil)
@@ -103,10 +101,9 @@ func (o *windowResizeOrigin) Reset() {
 
 func newWindowHost(model *preview.Model) *windowHost {
 	return &windowHost{
-		model:       model,
-		shortcuts:   globalhotkey.New(),
-		runOnMain:   mygo.RunOnMain,
-		resizeWidth: preview.TranslationWidth,
+		model:     model,
+		shortcuts: globalhotkey.New(),
+		runOnMain: mygo.RunOnMain,
 	}
 }
 
@@ -240,8 +237,6 @@ func (h *windowHost) ensureTranslationWindow() *mygo.Window {
 		Title:             "Glint",
 		Width:             preview.TranslationWidth,
 		Height:            preview.TranslationHeight,
-		MinWidth:          preview.TranslationMinWidth,
-		MinHeight:         preview.TranslationMinHeight,
 		UseContentSize:    true,
 		Hidden:            true,
 		Frameless:         true,
@@ -255,12 +250,6 @@ func (h *windowHost) ensureTranslationWindow() *mygo.Window {
 		Content:           ui.View(h.renderTranslation),
 	})
 	w.SetWindowButtonsTheme(h.windowButtonsTheme())
-	w.OnResize(func() {
-		if h.translationWindow != w || w.IsDestroyed() {
-			return
-		}
-		h.recordTranslationResize(w.ContentBounds())
-	})
 	h.model.OnPinChange = func(pinned bool) {
 		if h.translationWindow == w && !w.IsDestroyed() {
 			w.SetAlwaysOnTop(pinned)
@@ -763,27 +752,24 @@ func (h *windowHost) showTranslation() {
 	}
 	h.hideSettings()
 	h.model.SetTranslationVisible(true)
+	now := time.Now()
 	if !w.IsVisible() {
 		h.resizeMu.Lock()
-		width := h.translationWidthLocked()
-		manualHeight := h.manualHeight
-		height := h.resizeHeight
-		if !manualHeight || height <= 0 {
-			height = h.translationResetHeight(time.Now())
-			h.resizeHeight = height
-		}
+		height := h.translationResetHeight(now)
+		h.resizeHeight = height
 		h.resizeAnimator = nil
 		h.resizeOrigin.Reset()
 		h.resizeMu.Unlock()
-		if !manualHeight {
-			anchorTranslationSurface(w)
-			w.SetContentSize(width, height)
-		}
+		anchorTranslationSurface(w)
+		w.SetContentSize(preview.TranslationWidth, height)
 	}
 	presentTranslation(w, h.model.Pinned, func() mygo.Rectangle {
 		return desktop.DisplayAtCursor().WorkArea
 	})
-	if h.model.StreamingActive(time.Now()) {
+	h.resizeMu.Lock()
+	currentHeight := h.resizeHeight
+	h.resizeMu.Unlock()
+	if h.model.StreamingActive(now) || h.model.TranslationWindowHeight(now) != currentHeight {
 		h.startTranslationResizeAnimation()
 	}
 }
@@ -894,46 +880,9 @@ func (h *windowHost) hideUnpinned() {
 	}
 }
 
-func (h *windowHost) translationWidthLocked() int {
-	if h.resizeWidth > 0 {
-		return h.resizeWidth
-	}
-	return preview.TranslationWidth
-}
-
-func (h *windowHost) recordTranslationResize(bounds mygo.Rectangle) {
-	if bounds.Width <= 0 || bounds.Height <= 0 {
-		return
-	}
-	h.resizeMu.Lock()
-	width := h.translationWidthLocked()
-	if bounds.Width == width && bounds.Height == h.resizeHeight {
-		h.resizeMu.Unlock()
-		return
-	}
-	heightChanged := h.resizeHeight > 0 && bounds.Height != h.resizeHeight
-	h.resizeWidth = bounds.Width
-	h.resizeHeight = bounds.Height
-	h.resizeOrigin.Reset()
-	if heightChanged {
-		h.manualHeight = true
-	}
-	h.resizeMu.Unlock()
-	if heightChanged {
-		h.stopTranslationResize()
-	}
-}
-
 func (h *windowHost) resetTranslationSize() {
 	h.stopTranslationResize()
 	h.resizeMu.Lock()
-	if h.manualHeight {
-		h.resizeAnimator = nil
-		h.resizeOrigin.Reset()
-		h.resizeMu.Unlock()
-		return
-	}
-	width := h.translationWidthLocked()
 	height := h.translationResetHeight(time.Now())
 	h.resizeAnimator = nil
 	h.resizeHeight = height
@@ -941,7 +890,7 @@ func (h *windowHost) resetTranslationSize() {
 	h.resizeMu.Unlock()
 	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
 		anchorTranslationSurface(h.translationWindow)
-		h.translationWindow.SetContentSize(width, height)
+		h.translationWindow.SetContentSize(preview.TranslationWidth, height)
 	}
 }
 
@@ -965,7 +914,7 @@ func (h *windowHost) translationResetHeight(now time.Time) int {
 func (h *windowHost) startTranslationResizeAnimation() {
 	h.resizeMu.Lock()
 	if h.translationWindow == nil || h.translationWindow.IsDestroyed() || !h.translationWindow.IsVisible() ||
-		h.resizeRunning || h.manualHeight {
+		h.resizeRunning {
 		h.resizeMu.Unlock()
 		return
 	}
@@ -1001,14 +950,13 @@ func (h *windowHost) animateTranslationSize(stop <-chan struct{}) {
 				if h.resizeAnimator == nil {
 					h.resizeAnimator = preview.NewWindowHeightAnimator(h.resizeHeight, now)
 				}
-				width := h.translationWidthLocked()
 				target := h.model.TranslationWindowHeight(now)
 				h.resizeAnimator.SetTarget(target, now)
 				height := min(preview.TranslationMaxHeight, int(math.Round(h.resizeAnimator.Current())))
 				resizing := height != h.resizeHeight
 				if resizing {
 					h.resizeHeight = height
-					bounds = h.resizeOrigin.Apply(bounds, width, height)
+					bounds = h.resizeOrigin.Apply(bounds, preview.TranslationWidth, height)
 				}
 				done = !h.model.StreamingActive(now) && h.resizeAnimator.Settled()
 				if done {
