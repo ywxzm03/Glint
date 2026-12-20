@@ -145,11 +145,12 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 	var input *ui.TextInputElement
 	shell.Children(func() {
 		viewport := m.serviceInputViewport(key)
+		viewportSize := viewport.Size()
 		viewport.Children(func() {
 			input = ui.TextInputBase(value)
 			input.Element.Key("service-value-"+string(key)).Label(label).
-				Style(s.Width(s.Fill), s.MinWidth(func() float32 {
-					return serviceInputContentWidth(value.Peek(), secret && !visible.Get())
+				Style(s.Width(func() float32 {
+					return max(viewportSize.Get().Width, serviceInputContentWidth(value.Get(), secret && !visible.Get()))
 				}), s.Height(s.Fill),
 					s.Padding(0, serviceInputPadding), s.Background(s.Transparent),
 					s.CaretColor(d.caret), s.FontSize(serviceLabelSize), s.TextColor(d.text)).
@@ -218,10 +219,13 @@ func (m *Model) serviceModelField(d design, label string) {
 		shell.Style(s.Width(0), s.Grow(1), s.MinWidth(0))
 		shell.Children(func() {
 			viewport := m.serviceInputViewport(domain.FieldModel)
+			viewportSize := viewport.Size()
 			viewport.Children(func() {
 				input := ui.TextInputBase(value)
 				input.Element.Key("service-value-"+string(domain.FieldModel)).Label(label).
-					Style(s.Width(s.Fill), s.MinWidth(serviceInputContentWidth(value.Peek(), false)), s.Height(s.Fill),
+					Style(s.Width(func() float32 {
+						return max(viewportSize.Get().Width, serviceInputContentWidth(value.Get(), false))
+					}), s.Height(s.Fill),
 						s.Padding(0, serviceInputPadding), s.Background(s.Transparent), s.CaretColor(d.caret),
 						s.FontSize(serviceLabelSize), s.TextColor(d.text)).
 					OnFocus(func(on bool) {
