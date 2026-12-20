@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	SettingsWidth             = 900
-	SettingsHeight            = 640
+	SettingsWidth             = 835
+	SettingsHeight            = 585
 	TranslationWidth          = 416
 	TranslationHeight         = 312
 	TranslationMaxHeight      = 580
@@ -161,7 +161,6 @@ type Model struct {
 	SecretChanged            map[domain.ProviderFieldKey]bool
 	ServiceSecretsLoading    bool
 	SettingsNotice           string
-	ServiceSaved             bool
 	ServiceValidating        bool
 	ServiceValidationMessage string
 	ServiceValidationOK      bool

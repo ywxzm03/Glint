@@ -97,7 +97,6 @@ func (m *Model) beginService(service domain.ServiceInstance) {
 		m.ServiceOptions[field.Key] = service.Options[field.Key]
 	}
 	m.SettingsNotice = ""
-	m.ServiceSaved = false
 	if service.SecretRef == "" || m.SettingsCommands.LoadSecrets == nil {
 		return
 	}
@@ -190,15 +189,9 @@ func (m *Model) saveService() {
 func (m *Model) persistServiceAndNotice() {
 	if err := m.persistService(); err != nil {
 		m.SettingsNotice = err.Error()
-		m.ServiceSaved = false
 		return
 	}
 	m.SettingsNotice = ""
-	m.ServiceSaved = true
-	if !m.ServiceValidationOK {
-		m.invalidateServiceValidation()
-		m.ServiceSaved = true
-	}
 }
 
 func (m *Model) validateServiceModelForSave() bool {
@@ -234,7 +227,7 @@ func (m *Model) persistService() error {
 		return err
 	}
 	m.SetConfig(saved)
-	m.keepServiceEditorAfterSave(saved, service.ID)
+	m.closeServiceEditor()
 	return nil
 }
 
@@ -388,7 +381,6 @@ func (m *Model) closeServiceEditor() {
 	m.invalidateServiceSecrets()
 	m.invalidateServiceModels()
 	m.SettingsNotice = ""
-	m.ServiceSaved = false
 	m.invalidateServiceValidation()
 }
 
@@ -425,28 +417,6 @@ func (m *Model) secretUpdates() domain.CredentialValues {
 		values[key] = value
 	}
 	return values
-}
-
-func (m *Model) keepServiceEditorAfterSave(saved settings.Config, serviceID string) {
-	defer m.serviceView.Update(nextRevision)
-	defer m.serviceStatus.Update(nextRevision)
-	m.SetConfig(saved)
-	for _, service := range saved.Services {
-		if service.ID != serviceID {
-			continue
-		}
-		definition, _ := catalog.Definition(service.ProviderID)
-		service = serviceWithSupportedOptions(service, definition)
-		draft := cloneService(service)
-		m.ServiceDraft = &draft
-		m.serviceBaseline = cloneService(service)
-		break
-	}
-	m.secretBaseline = cloneCredentialValues(m.SecretValues)
-	m.servicePersisted = true
-	m.SecretChanged = map[domain.ProviderFieldKey]bool{}
-	m.SettingsNotice = ""
-	m.ServiceModelError = ""
 }
 
 func (m *Model) serviceDirty() bool {
@@ -548,7 +518,6 @@ func (m *Model) nextServiceValidationToken() int {
 func (m *Model) invalidateServiceValidation() {
 	defer m.serviceStatus.Update(nextRevision)
 	m.nextServiceValidationToken()
-	m.ServiceSaved = false
 	m.ServiceValidating = false
 	m.ServiceValidationMessage = ""
 	m.ServiceValidationOK = false

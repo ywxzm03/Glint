@@ -168,10 +168,8 @@ func TestFavoritesSettingsPageSelectCopySpeakDelete(t *testing.T) {
 	if err := tester.Click("删除收藏"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("删除"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(0, ui.KeyEnter)
 	if !tester.HasText("0 项") || !tester.HasText("暂无收藏") {
-		t.Fatal("deleting last favorite did not show empty state")
+		t.Fatal("pressing Enter did not confirm deleting last favorite")
 	}
 }

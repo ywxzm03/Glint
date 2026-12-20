@@ -2177,7 +2177,7 @@ func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 	}
 }
 
-func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
+func TestServiceEditorClosesOnSaveAndReloadsSavedSecret(t *testing.T) {
 	model := NewModel()
 	definition, ok := catalog.Definition("deepl")
 	if !ok {
@@ -2198,21 +2198,17 @@ func TestServiceEditorKeepsAndReloadsSavedSecret(t *testing.T) {
 	model.SecretChanged[domain.FieldAPIKey] = true
 	model.saveService()
 
-	if model.ServiceDraft == nil {
-		t.Fatal("saving should keep the service editor open")
-	}
-	if got := model.SecretValues[domain.FieldAPIKey]; got != "saved-secret" {
-		t.Fatalf("saved secret = %q", got)
-	}
-	if model.serviceDirty() {
-		t.Fatal("saved service should have a clean baseline")
+	if model.ServiceDraft != nil {
+		t.Fatal("saving should close the service editor and return to the service list")
 	}
 
 	saved := model.Config.Services[0]
-	model.closeServiceEditor()
 	model.beginService(saved)
 	if got := model.SecretValues[domain.FieldAPIKey]; got != "saved-secret" {
 		t.Fatalf("reloaded secret = %q", got)
+	}
+	if model.serviceDirty() {
+		t.Fatal("reopened saved service should have a clean baseline")
 	}
 }
 
@@ -2478,7 +2474,12 @@ func TestServiceEditorSaveTracksEditsFromTheForm(t *testing.T) {
 	if _, ok := model.Config.Services[0].Options[domain.ProviderFieldKey("prompt")]; ok {
 		t.Fatal("saving should remove the legacy prompt option")
 	}
-	assertSaveDisabled(true)
+	if model.ServiceDraft != nil {
+		t.Fatal("saving should exit the service editor")
+	}
+	if _, ok := tester.Find("service-list-pane"); !ok {
+		t.Fatal("saving should return to the parent service list view")
+	}
 }
 
 func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
@@ -2983,5 +2984,35 @@ func TestAddServiceButtonClearsMacOSHiddenTitleBarDragRegion(t *testing.T) {
 	tester.ClickAt(ui.Point{X: addBtn.Center().X, Y: addBtn.Y + 2})
 	if !model.addingService.Peek() {
 		t.Fatal("clicking top edge of add service button did not open add dialog")
+	}
+}
+
+func TestDeleteServiceDialogConfirmsOnEnter(t *testing.T) {
+	model := NewModel()
+	installServiceCommands(model)
+	service := domain.ServiceInstance{
+		ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true,
+		Options: domain.ServiceOptions{},
+	}
+	model.Config.Services = []domain.ServiceInstance{service}
+	model.Section = SectionServices
+	model.beginService(service)
+
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	defer tester.Close()
+	tester.Frame()
+
+	if err := tester.Click("删除服务"); err != nil {
+		t.Fatal(err)
+	}
+	if !tester.HasText("删除「DeepL」？") {
+		t.Fatal("delete service confirmation dialog did not open")
+	}
+	tester.Key(0, ui.KeyEnter)
+	if len(model.Config.Services) != 0 {
+		t.Fatalf("pressing Enter did not confirm service deletion: services = %+v", model.Config.Services)
+	}
+	if model.ServiceDraft != nil {
+		t.Fatal("service editor should close after confirming deletion")
 	}
 }

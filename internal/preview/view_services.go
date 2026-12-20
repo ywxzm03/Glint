@@ -223,6 +223,7 @@ func (m *Model) confirmDialog(
 	open *ui.Signal[bool],
 	accessibleLabel string,
 	title func() string,
+	onConfirm func(),
 	actions func(),
 ) {
 	scrim := s.RGBA(0, 0, 0, 0.52)
@@ -242,11 +243,20 @@ func (m *Model) confirmDialog(
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(actions)
 				})
 			})
+		if onConfirm != nil {
+			panel.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Key == ui.KeyEnter && ev.Mods == 0 {
+					onConfirm()
+					return true
+				}
+				return false
+			})
+		}
 	})
 }
 
-func dangerActionButton(d design, key, label string, onClick func()) {
-	danger := ui.ButtonBase().Key(key).Label(label).
+func dangerActionButton(d design, key, label string, onClick func()) ui.Element {
+	danger := ui.ButtonBase().Key(key).Label(label).AutoFocus().
 		Style(s.Width(76), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
 			s.Background(d.errorText), s.BorderWidth(1), s.BorderColor(d.errorText), s.TextColor(s.Hex("#FFFFFF")),
 			s.Hover(s.Background(d.errorText.Alpha(0.88))), s.Pressed(s.Scale(0.975)), buttonPressMotion)
@@ -254,6 +264,7 @@ func dangerActionButton(d design, key, label string, onClick func()) {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
 	})
 	danger.OnClick(onClick)
+	return danger
 }
 
 func (m *Model) deleteServiceDialog(d design) {
@@ -261,7 +272,7 @@ func (m *Model) deleteServiceDialog(d design) {
 	m.confirmDialog(d, m.confirmDelete, t.DeleteService, func() string {
 		m.serviceView.Get()
 		return t.ConfirmDeleteService(m.currentServiceDisplayName())
-	}, func() {
+	}, m.confirmDeleteService, func() {
 		serviceActionButton(d, "cancel-delete-service", func() string { return t.Cancel }, false, func() bool { return false }).
 			OnClick(func() { m.confirmDelete.Set(false) })
 		dangerActionButton(d, "confirm-delete-service", t.Delete, m.confirmDeleteService)
@@ -272,7 +283,7 @@ func (m *Model) discardServiceDialog(d design) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDiscard, t.ConfirmDiscardService, func() string {
 		return t.ConfirmDiscardService
-	}, func() {
+	}, nil, func() {
 		serviceActionButton(d, "cancel-discard-service", func() string { return t.Cancel }, false, func() bool { return false }).
 			OnClick(func() { m.cancelDiscardService() })
 		serviceActionButton(d, "confirm-discard-service", func() string { return t.Discard }, true, func() bool { return false }).

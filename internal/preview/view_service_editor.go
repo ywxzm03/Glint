@@ -582,9 +582,6 @@ func (m *Model) serviceFooter(d design) {
 			if m.ServiceSecretsLoading {
 				statusPill("service-secrets-loading", t.LoadingSecrets, d.accentSoft, d.accentQuiet, d.secondary)
 			}
-			if m.ServiceSaved {
-				statusPill("service-saved-notice", t.Saved, d.success, d.successQuiet, d.success)
-			}
 			if m.ServiceValidationMessage != "" {
 				if m.ServiceValidationOK {
 					statusPill("service-validation-result", m.ServiceValidationMessage, d.success, d.successQuiet, d.success)

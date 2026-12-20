@@ -162,7 +162,6 @@ type Messages struct {
 	Cancel                  string
 	Back                    string
 	Save                    string
-	Saved                   string
 	Delete                  string
 	Discard                 string
 	Retry                   string
@@ -335,7 +334,6 @@ var zhMessages = Messages{
 	Cancel:                  "取消",
 	Back:                    "返回",
 	Save:                    "保存",
-	Saved:                   "已保存",
 	Delete:                  "删除",
 	Discard:                 "放弃",
 	Retry:                   "重试",
@@ -504,7 +502,6 @@ var enMessages = Messages{
 	Cancel:                  "Cancel",
 	Back:                    "Back",
 	Save:                    "Save",
-	Saved:                   "Saved",
 	Delete:                  "Delete",
 	Discard:                 "Discard",
 	Retry:                   "Retry",

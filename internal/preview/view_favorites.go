@@ -27,7 +27,7 @@ func (m *Model) deleteFavoriteDialog(d design) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDeleteFavorite, t.DeleteFavorite, func() string {
 		return t.ConfirmDeleteFavorite
-	}, func() {
+	}, m.confirmDeletePendingFavorite, func() {
 		serviceActionButton(d, "cancel-delete-favorite", func() string { return t.Cancel }, false, func() bool { return false }).
 			OnClick(func() { m.cancelDeleteFavorite() })
 		dangerActionButton(d, "confirm-delete-favorite", t.Delete, m.confirmDeletePendingFavorite)
