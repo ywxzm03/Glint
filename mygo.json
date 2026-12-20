@@ -1,7 +1,7 @@
 {
   "name": "Glint",
   "slug": "glint",
-  "identifier": "local.glint.preview",
+  "identifier": "io.github.ywxzm03.glint",
   "version": "0.0.1",
   "main": "./cmd/glint",
   "icon": "resources/icon.png",
