@@ -79,7 +79,6 @@ func (m *Model) ocrResultContent(d design) {
 	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 12, 12), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
-			m.ocrPinnedView.Set(m.OCRResultPinned)
 			pinButtonSignal(d, t, m.ocrPinnedView, func() {
 				m.SetOCRResultPinned(!m.OCRResultPinned)
 			})

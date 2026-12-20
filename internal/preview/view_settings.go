@@ -35,11 +35,7 @@ const (
 
 func (m *Model) SettingsView() {
 	c := ui.Current()
-	if m.sectionView == nil {
-		m.sectionView = ui.NewSignal(m.Section)
-	} else {
-		m.sectionView.Set(m.Section)
-	}
+	m.sectionView = ui.NewSignal(m.Section)
 	section := m.sectionView
 	bar := c.TitleBar()
 	m.themedView(func(d design) {
