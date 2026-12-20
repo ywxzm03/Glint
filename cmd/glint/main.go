@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"glint/internal/domain"
+	"glint/internal/favorites"
 	"glint/internal/i18n"
 	"glint/internal/preview"
 	"glint/internal/profilelock"
@@ -267,6 +268,24 @@ func (a *appWindow) ready() {
 		}
 	}
 	a.model.SetConfig(a.settingsManager.Current())
+	favStore, favs := a.loadFavorites()
+	a.model.SetFavorites(favs)
+	if favStore != nil {
+		a.model.OnAddFavorite = func(item domain.Favorite) ([]domain.Favorite, error) {
+			items, err := favStore.Add(item)
+			if err != nil {
+				log.Printf("add favorite: %v", err)
+			}
+			return items, err
+		}
+		a.model.OnDeleteFavorite = func(id string) ([]domain.Favorite, error) {
+			items, err := favStore.Delete(id)
+			if err != nil {
+				log.Printf("delete favorite: %v", err)
+			}
+			return items, err
+		}
+	}
 	a.model.SetAppVersion(mygo.App.Version())
 	a.model.SetUpdateState(a.currentUpdateState())
 	a.model.SettingsCommands = preview.SettingsCommands{
@@ -316,6 +335,23 @@ func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {
 		cfg = settings.DefaultConfig()
 	}
 	return store, cfg
+}
+
+func (a *appWindow) loadFavorites() (*favorites.Store, []domain.Favorite) {
+	if a.profile == "" {
+		return nil, nil
+	}
+	store, err := favorites.OpenStore(a.profile)
+	if err != nil {
+		log.Printf("open favorites: %v", err)
+		return nil, nil
+	}
+	items, err := store.Load()
+	if err != nil {
+		log.Printf("load favorites: %v", err)
+		return store, nil
+	}
+	return store, items
 }
 
 func (a *appWindow) currentUpdateState() preview.UpdateState {

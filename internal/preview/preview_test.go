@@ -67,7 +67,7 @@ func TestSettingsNavigation(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "通用"); !ok {
 		t.Fatal("settings should open on the general page")
 	}
-	for _, section := range []string{"服务", "OCR", "关于", "通用"} {
+	for _, section := range []string{"服务", "OCR", "收藏夹", "关于", "通用"} {
 		if err := tester.Click(section); err != nil {
 			t.Fatal(err)
 		}
@@ -2911,5 +2911,77 @@ func TestSettingsGeneralPageFitsWithoutScrollbar(t *testing.T) {
 				t.Fatalf("general page should fit without scrolling at %dx%d", SettingsWidth, SettingsHeight)
 			}
 		})
+	}
+}
+
+func TestServiceEditorInputsAcceptClickAcrossFullVisualWidth(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	definition, _ := catalog.Definition(domain.ProviderOpenAI)
+	model.beginNewService(definition)
+
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	defer tester.Close()
+	tester.Frame()
+
+	apiKey, ok := tester.AccessByRole(ui.RoleTextField, "API Key")
+	if !ok {
+		t.Fatal("API Key field is missing")
+	}
+	shell, ok := tester.Find("secret-field-api_key")
+	if !ok {
+		t.Fatal("API Key shell is missing")
+	}
+	eye, ok := tester.Find("显示 API Key")
+	if !ok {
+		t.Fatal("API Key visibility button is missing")
+	}
+	wantMinWidth := eye.X - shell.X - 4
+	if apiKey.Bounds.W < wantMinWidth {
+		t.Fatalf("empty API Key input width = %.1f, want at least %.1f", apiKey.Bounds.W, wantMinWidth)
+	}
+
+	tester.ClickAt(ui.Point{X: apiKey.Bounds.X + apiKey.Bounds.W - 12, Y: apiKey.Bounds.Center().Y})
+	tester.Type("sk-test")
+	if got := model.SecretValues[domain.FieldAPIKey]; got != "sk-test" {
+		t.Fatalf("API Key value after clicking right side = %q, want %q", got, "sk-test")
+	}
+
+	modelField, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("Model field is missing")
+	}
+	if modelField.Bounds.W < 200 {
+		t.Fatalf("empty model input width = %.1f, want full field width", modelField.Bounds.W)
+	}
+	tester.ClickAt(ui.Point{X: modelField.Bounds.X + modelField.Bounds.W - 12, Y: modelField.Bounds.Center().Y})
+	tester.Type("gpt-5")
+	if got := model.ServiceOptions[domain.FieldModel]; got != "gpt-5" {
+		t.Fatalf("Model value after clicking right side = %q, want %q", got, "gpt-5")
+	}
+}
+
+func TestAddServiceButtonClearsMacOSHiddenTitleBarDragRegion(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionServices
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	defer tester.Close()
+	tester.SetTitleBar(ui.TitleBar{Height: 48, Left: 78, Bottom: 32})
+	tester.Frame()
+
+	dragRegion, ok := tester.Find("settings-drag-region")
+	if !ok {
+		t.Fatal("settings drag region is missing")
+	}
+	addBtn, ok := tester.Find("添加服务")
+	if !ok {
+		t.Fatal("add service button is missing")
+	}
+	if dragRegion.Y+dragRegion.H > addBtn.Y {
+		t.Fatalf("drag region bottom = %.1f overlaps add button top = %.1f", dragRegion.Y+dragRegion.H, addBtn.Y)
+	}
+	tester.ClickAt(ui.Point{X: addBtn.Center().X, Y: addBtn.Y + 2})
+	if !model.addingService.Peek() {
+		t.Fatal("clicking top edge of add service button did not open add dialog")
 	}
 }

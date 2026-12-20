@@ -173,7 +173,7 @@ func (m *Model) composerTextActions(d design, hovered *ui.Signal[bool]) {
 		return hovered.Get() && strings.TrimSpace(m.draftView.Get()) != ""
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(textActionSize), s.MarginLeft(-4), s.Align(s.Center)).Children(func() {
-		ui.Row().Style(s.Width(2*textActionSize+textActionGap+8), s.Height(s.Fill),
+		ui.Row().Style(s.Width(3*textActionSize+2*textActionGap+8), s.Height(s.Fill),
 			s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
 			ui.Show(visible, func() {
 				if m.OnSpeak != nil {
@@ -181,6 +181,7 @@ func (m *Model) composerTextActions(d design, hovered *ui.Signal[bool]) {
 						draft, func() string { return m.TranslationLanguages().Source }, textActionSize)
 				}
 				m.copyButton(d, "copy-draft", messages.CopyOriginalText, draft, textActionSize)
+				m.favoriteButton(d, textActionSize)
 			})
 		})
 		ui.Show(func() bool {
@@ -191,6 +192,40 @@ func (m *Model) composerTextActions(d design, hovered *ui.Signal[bool]) {
 				Style(s.FontSize(11), s.TextColor(d.errorText), s.SingleLine(true))
 		})
 	})
+}
+
+func (m *Model) favoriteButton(d design, size float32) ui.Element {
+	c := ui.Current()
+	t := m.messages()
+	favorited := func() bool {
+		m.favoritesView.Get()
+		m.resultsView.Get()
+		m.configView.Get()
+		return m.matchingFavoriteID(m.draftView.Get()) != ""
+	}
+	button := ui.ButtonBase().Key("favorite-draft").Label(func() string {
+		if favorited() {
+			return t.RemoveFavorite
+		}
+		return t.AddFavorite
+	}).Checked(favorited).Style(s.Width(size), s.Height(size), s.Radius(6),
+		s.Cursor(s.CursorPointer), s.TextColor(d.actionIcon),
+		s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+		buttonPressMotion)
+	button.OnClick(func() {
+		m.toggleCurrentFavorite(m.draftView.Peek(), c.Now())
+	})
+	button.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if favorited() {
+				return iconStarFilled
+			}
+			return iconStar
+		}).Style(s.Width(14.5), s.Height(14.5), s.TextColor(d.actionIcon),
+			s.When(favorited, s.TextColor(d.primary))).ContentTransition(iconSwapTransition)
+	})
+	return button
 }
 
 func (m *Model) submitDraft(text string) {

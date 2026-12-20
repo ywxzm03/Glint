@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	SettingsWidth             = 720
-	SettingsHeight            = 548
+	SettingsWidth             = 900
+	SettingsHeight            = 640
 	TranslationWidth          = 416
 	TranslationHeight         = 312
 	TranslationMaxHeight      = 580
@@ -57,6 +57,7 @@ const (
 	SectionGeneral Section = iota
 	SectionServices
 	SectionOCR
+	SectionFavorites
 	SectionAbout
 )
 
@@ -84,19 +85,21 @@ type SettingsCommands struct {
 }
 
 type Model struct {
-	Section        Section
-	Draft          string
-	ShowDemo       bool
-	Dark           bool
-	systemDark     bool
-	Locale         string
-	systemLocale   string
-	Task           *domain.TaskSnapshot
-	OnSubmit       func(string)
-	OnSpeak        func(text, language string, started func(), finished func(error))
-	OnOpenSettings func(Section)
-	Pinned         bool
-	OnPinChange    func(bool)
+	Section          Section
+	Draft            string
+	ShowDemo         bool
+	Dark             bool
+	systemDark       bool
+	Locale           string
+	systemLocale     string
+	Task             *domain.TaskSnapshot
+	OnSubmit         func(string)
+	OnSpeak          func(text, language string, started func(), finished func(error))
+	OnOpenSettings   func(Section)
+	OnAddFavorite    func(domain.Favorite) ([]domain.Favorite, error)
+	OnDeleteFavorite func(string) ([]domain.Favorite, error)
+	Pinned           bool
+	OnPinChange      func(bool)
 
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
@@ -139,6 +142,13 @@ type Model struct {
 	ocrView       *ui.Signal[uint64]
 	ocrPinnedView *ui.Signal[bool]
 	updateView    *ui.Signal[uint64]
+	favoritesView *ui.Signal[uint64]
+
+	Favorites               []domain.Favorite
+	selectedFavoriteID      string
+	pendingDeleteFavoriteID string
+	confirmDeleteFavorite   *ui.Signal[bool]
+	favoriteSeq             uint64
 
 	AppVersion               string
 	UpdateState              UpdateState
@@ -214,6 +224,7 @@ func NewModel() *Model {
 		ocrPinnedView:          ui.NewSignal(false),
 		ocrTranslation:         ui.NewSignal(ocrTranslationState{}),
 		updateView:             ui.NewSignal(uint64(0)),
+		favoritesView:          ui.NewSignal(uint64(0)),
 		resultsScroll:          ui.NewScrollState(),
 		serviceInputScrolls:    make(map[domain.ProviderFieldKey]*ui.ScrollState),
 		serviceModelOpen:       ui.NewSignal(false),
@@ -222,6 +233,7 @@ func NewModel() *Model {
 		addingService:          ui.NewSignal(false),
 		confirmDelete:          ui.NewSignal(false),
 		confirmDiscard:         ui.NewSignal(false),
+		confirmDeleteFavorite:  ui.NewSignal(false),
 		translationVisible:     true,
 	}
 }
@@ -265,6 +277,10 @@ func (m *Model) SetDraft(text string) {
 func (m *Model) SetSection(section Section) {
 	if m.Section != section {
 		m.CancelShortcutCapture()
+		if m.Section == SectionFavorites {
+			m.cancelDeleteFavorite()
+			m.resetFavoritesSpeech()
+		}
 	}
 	m.Section = section
 	if m.sectionView != nil {

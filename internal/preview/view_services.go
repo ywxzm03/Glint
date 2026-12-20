@@ -245,6 +245,17 @@ func (m *Model) confirmDialog(
 	})
 }
 
+func dangerActionButton(d design, key, label string, onClick func()) {
+	danger := ui.ButtonBase().Key(key).Label(label).
+		Style(s.Width(76), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
+			s.Background(d.errorText), s.BorderWidth(1), s.BorderColor(d.errorText), s.TextColor(s.Hex("#FFFFFF")),
+			s.Hover(s.Background(d.errorText.Alpha(0.88))), s.Pressed(s.Scale(0.975)), buttonPressMotion)
+	danger.Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
+	})
+	danger.OnClick(onClick)
+}
+
 func (m *Model) deleteServiceDialog(d design) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDelete, t.DeleteService, func() string {
@@ -253,14 +264,7 @@ func (m *Model) deleteServiceDialog(d design) {
 	}, func() {
 		serviceActionButton(d, "cancel-delete-service", func() string { return t.Cancel }, false, func() bool { return false }).
 			OnClick(func() { m.confirmDelete.Set(false) })
-		danger := ui.ButtonBase().Key("confirm-delete-service").Label(t.Delete).
-			Style(s.Width(76), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
-				s.Background(d.errorText), s.BorderWidth(1), s.BorderColor(d.errorText), s.TextColor(s.Hex("#FFFFFF")),
-				s.Hover(s.Background(d.errorText.Alpha(0.88))), s.Pressed(s.Scale(0.975)), buttonPressMotion)
-		danger.Children(func() {
-			ui.Text(t.Delete).Style(s.FontSize(12), s.FontWeight(560))
-		})
-		danger.OnClick(func() { m.confirmDeleteService() })
+		dangerActionButton(d, "confirm-delete-service", t.Delete, m.confirmDeleteService)
 	})
 }
 

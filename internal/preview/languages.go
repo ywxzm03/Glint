@@ -79,6 +79,7 @@ func (m *Model) languageBar(d design) {
 	update := func(languages domain.LanguageChoice) {
 		m.languages = languages
 		choice.Set(languages)
+		m.favoritesView.Update(nextRevision)
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(translationLanguageHeight), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(3), s.Gap(4), s.Align(s.Center),

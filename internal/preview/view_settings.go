@@ -48,7 +48,7 @@ func (m *Model) SettingsView() {
 		})
 		ui.Box().Key("settings-drag-region").Label("settings-drag-region").
 			Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
-				s.Height(func() float32 { metrics := bar.Get(); return max(28, metrics.Height, metrics.Bottom) }), s.ZIndex(20)).
+				s.Height(func() float32 { return settingsDragRegionHeight(bar.Get()) }), s.ZIndex(20)).
 			Role(ui.RoleNone).DragWindow()
 	})
 }
@@ -79,6 +79,8 @@ func settingsPageLabel(section Section) string {
 		return "services"
 	case SectionOCR:
 		return "ocr"
+	case SectionFavorites:
+		return "favorites"
 	case SectionAbout:
 		return "about"
 	default:
@@ -87,11 +89,15 @@ func settingsPageLabel(section Section) string {
 }
 
 func (m *Model) settingsPageScrolls() bool {
-	return m.Section != SectionServices
+	return m.Section != SectionServices && m.Section != SectionFavorites
 }
 
 func (m *Model) settingsContent(d design) {
 	bar := ui.Current().TitleBar()
+	if m.Section == SectionFavorites {
+		m.favoritesPage(d)
+		return
+	}
 	if m.Section == SectionServices {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(func() s.Edges {
 			return s.Pad(settingsContentTopInset(bar.Get()), settingsContentPadX, 20, settingsContentPadX)
@@ -114,11 +120,19 @@ func (m *Model) settingsContent(d design) {
 	})
 }
 
-func settingsContentTopInset(bar ui.TitleBar) float32 {
-	if bar.Right > 0 && bar.Left == 0 {
-		return max(float32(30), bar.Bottom+4)
+func settingsDragRegionHeight(bar ui.TitleBar) float32 {
+	if bar.Bottom > 0 {
+		return max(28, bar.Bottom)
 	}
-	return 30
+	return max(28, bar.Height)
+}
+
+func settingsContentTopInset(bar ui.TitleBar) float32 {
+	drag := settingsDragRegionHeight(bar)
+	if bar.Right > 0 && bar.Left == 0 {
+		return max(float32(30), drag+4)
+	}
+	return max(float32(30), drag)
 }
 
 func settingsRailTopInset(bar ui.TitleBar) float32 {
@@ -148,6 +162,7 @@ func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
 			m.navItem(d, section, SectionGeneral, t.NavGeneral, iconGeneral)
 			m.navItem(d, section, SectionServices, t.NavServices, iconServices)
 			m.navItem(d, section, SectionOCR, t.NavOCR, iconOCR)
+			m.navItem(d, section, SectionFavorites, t.NavFavorites, iconStar)
 			ui.Spacer()
 			m.navItem(d, section, SectionAbout, t.NavAbout, iconAbout)
 		})
@@ -171,7 +186,7 @@ func (m *Model) navItem(d design, active *ui.Signal[Section], section Section, l
 	button.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Icon(icon).Style(s.Width(15.5), s.Height(15.5), s.TextColor(d.muted),
-				s.When(selected, s.TextColor(d.accentSoft)), settingsNavContentTransition)
+				s.When(selected, s.TextColor(d.text)), settingsNavContentTransition)
 			ui.Text(label).Style(s.FontSize(13), settingsNavContentTransition)
 		})
 	})
@@ -186,6 +201,8 @@ func settingsNavSelectorTop(section Section, navigationHeight float32) float32 {
 		return settingsNavItemHeight + settingsNavItemGap
 	case SectionOCR:
 		return 2 * (settingsNavItemHeight + settingsNavItemGap)
+	case SectionFavorites:
+		return 3 * (settingsNavItemHeight + settingsNavItemGap)
 	case SectionAbout:
 		return max(0, navigationHeight-settingsNavItemHeight)
 	default:

@@ -89,10 +89,11 @@ type Messages struct {
 	Locale string
 
 	// Navigation & settings pages
-	NavGeneral  string
-	NavServices string
-	NavOCR      string
-	NavAbout    string
+	NavGeneral   string
+	NavServices  string
+	NavOCR       string
+	NavFavorites string
+	NavAbout     string
 
 	// General settings
 	ShortcutsGroup    string
@@ -198,26 +199,33 @@ type Messages struct {
 	ShortcutSaveFailed string
 
 	// Translation & OCR windows
-	SourceLabel          string
-	TargetLabel          string
-	AutoDetect           string
-	SwapLanguages        string
-	OriginalTextLabel    string
-	CopyOriginalText     string
-	SpeakOriginalText    string
-	PlayingOriginalText  string
-	OriginalSpeechFailed string
-	ResultsLabel         string
-	PinWindow            string
-	UnpinWindow          string
-	EmptyInputPrompt     string
-	EmptySelectionHintF  string
-	OCRImageLabel        string
-	OCRTextLabel         string
-	CopyOCRText          string
-	SpeakOCRText         string
-	PlayingOCRText       string
-	OCRSpeechFailed      string
+	SourceLabel           string
+	TargetLabel           string
+	AutoDetect            string
+	SwapLanguages         string
+	OriginalTextLabel     string
+	CopyOriginalText      string
+	SpeakOriginalText     string
+	PlayingOriginalText   string
+	OriginalSpeechFailed  string
+	AddFavorite           string
+	RemoveFavorite        string
+	DeleteFavorite        string
+	ConfirmDeleteFavorite string
+	FavoritesEmptyTitle   string
+	FavoritesCountFmt     string
+	FavoritesCountOneFmt  string
+	ResultsLabel          string
+	PinWindow             string
+	UnpinWindow           string
+	EmptyInputPrompt      string
+	EmptySelectionHintF   string
+	OCRImageLabel         string
+	OCRTextLabel          string
+	CopyOCRText           string
+	SpeakOCRText          string
+	PlayingOCRText        string
+	OCRSpeechFailed       string
 
 	OCRTranslate                  string
 	OCRTranslating                string
@@ -258,10 +266,11 @@ type Messages struct {
 var zhMessages = Messages{
 	Locale: LangZH,
 
-	NavGeneral:  "通用",
-	NavServices: "服务",
-	NavOCR:      "OCR",
-	NavAbout:    "关于",
+	NavGeneral:   "通用",
+	NavServices:  "服务",
+	NavOCR:       "OCR",
+	NavFavorites: "收藏夹",
+	NavAbout:     "关于",
 
 	ShortcutsGroup:    "快捷键",
 	HotkeySelection:   "划词翻译",
@@ -361,26 +370,33 @@ var zhMessages = Messages{
 	ShortcutConflict:   "快捷键已被占用",
 	ShortcutSaveFailed: "无法保存快捷键",
 
-	SourceLabel:          "源语言",
-	TargetLabel:          "目标语言",
-	AutoDetect:           "自动检测",
-	SwapLanguages:        "交换语言",
-	OriginalTextLabel:    "原文",
-	CopyOriginalText:     "复制原文",
-	SpeakOriginalText:    "朗读原文",
-	PlayingOriginalText:  "正在朗读原文",
-	OriginalSpeechFailed: "无法播放原文",
-	ResultsLabel:         "翻译结果",
-	PinWindow:            "固定窗口",
-	UnpinWindow:          "取消固定窗口",
-	EmptyInputPrompt:     "输入文字后按 Enter",
-	EmptySelectionHintF:  "也可以使用 %s 翻译当前选区",
-	OCRImageLabel:        "OCR 截图",
-	OCRTextLabel:         "OCR 识别文本",
-	CopyOCRText:          "复制 OCR 文本",
-	SpeakOCRText:         "朗读 OCR 文本",
-	PlayingOCRText:       "正在朗读 OCR 文本",
-	OCRSpeechFailed:      "无法播放 OCR 文本",
+	SourceLabel:           "源语言",
+	TargetLabel:           "目标语言",
+	AutoDetect:            "自动检测",
+	SwapLanguages:         "交换语言",
+	OriginalTextLabel:     "原文",
+	CopyOriginalText:      "复制原文",
+	SpeakOriginalText:     "朗读原文",
+	PlayingOriginalText:   "正在朗读原文",
+	OriginalSpeechFailed:  "无法播放原文",
+	AddFavorite:           "收藏",
+	RemoveFavorite:        "取消收藏",
+	DeleteFavorite:        "删除收藏",
+	ConfirmDeleteFavorite: "删除这条收藏？",
+	FavoritesEmptyTitle:   "暂无收藏",
+	FavoritesCountFmt:     "%d 项",
+	FavoritesCountOneFmt:  "%d 项",
+	ResultsLabel:          "翻译结果",
+	PinWindow:             "固定窗口",
+	UnpinWindow:           "取消固定窗口",
+	EmptyInputPrompt:      "输入文字后按 Enter",
+	EmptySelectionHintF:   "也可以使用 %s 翻译当前选区",
+	OCRImageLabel:         "OCR 截图",
+	OCRTextLabel:          "OCR 识别文本",
+	CopyOCRText:           "复制 OCR 文本",
+	SpeakOCRText:          "朗读 OCR 文本",
+	PlayingOCRText:        "正在朗读 OCR 文本",
+	OCRSpeechFailed:       "无法播放 OCR 文本",
 
 	OCRTranslate:                  "翻译",
 	OCRTranslating:                "正在翻译…",
@@ -419,10 +435,11 @@ var zhMessages = Messages{
 var enMessages = Messages{
 	Locale: LangEN,
 
-	NavGeneral:  "General",
-	NavServices: "Services",
-	NavOCR:      "OCR",
-	NavAbout:    "About",
+	NavGeneral:   "General",
+	NavServices:  "Services",
+	NavOCR:       "OCR",
+	NavFavorites: "Favorites",
+	NavAbout:     "About",
 
 	ShortcutsGroup:    "Shortcuts",
 	HotkeySelection:   "Selection Translate",
@@ -522,26 +539,33 @@ var enMessages = Messages{
 	ShortcutConflict:   "Shortcut is already in use",
 	ShortcutSaveFailed: "Could not save shortcut",
 
-	SourceLabel:          "Source Language",
-	TargetLabel:          "Target Language",
-	AutoDetect:           "Auto Detect",
-	SwapLanguages:        "Swap Languages",
-	OriginalTextLabel:    "Source Text",
-	CopyOriginalText:     "Copy source text",
-	SpeakOriginalText:    "Read source text aloud",
-	PlayingOriginalText:  "Reading source text aloud",
-	OriginalSpeechFailed: "Could not play source text",
-	ResultsLabel:         "Translation Results",
-	PinWindow:            "Pin Window",
-	UnpinWindow:          "Unpin Window",
-	EmptyInputPrompt:     "Type text and press Enter",
-	EmptySelectionHintF:  "Or press %s to translate your selection",
-	OCRImageLabel:        "OCR Screenshot",
-	OCRTextLabel:         "Recognized OCR Text",
-	CopyOCRText:          "Copy OCR Text",
-	SpeakOCRText:         "Read OCR text aloud",
-	PlayingOCRText:       "Reading OCR text aloud",
-	OCRSpeechFailed:      "Could not play OCR text",
+	SourceLabel:           "Source Language",
+	TargetLabel:           "Target Language",
+	AutoDetect:            "Auto Detect",
+	SwapLanguages:         "Swap Languages",
+	OriginalTextLabel:     "Source Text",
+	CopyOriginalText:      "Copy source text",
+	SpeakOriginalText:     "Read source text aloud",
+	PlayingOriginalText:   "Reading source text aloud",
+	OriginalSpeechFailed:  "Could not play source text",
+	AddFavorite:           "Add to favorites",
+	RemoveFavorite:        "Remove from favorites",
+	DeleteFavorite:        "Delete favorite",
+	ConfirmDeleteFavorite: "Delete this favorite?",
+	FavoritesEmptyTitle:   "No favorites yet",
+	FavoritesCountFmt:     "%d items",
+	FavoritesCountOneFmt:  "%d item",
+	ResultsLabel:          "Translation Results",
+	PinWindow:             "Pin Window",
+	UnpinWindow:           "Unpin Window",
+	EmptyInputPrompt:      "Type text and press Enter",
+	EmptySelectionHintF:   "Or press %s to translate your selection",
+	OCRImageLabel:         "OCR Screenshot",
+	OCRTextLabel:          "Recognized OCR Text",
+	CopyOCRText:           "Copy OCR Text",
+	SpeakOCRText:          "Read OCR text aloud",
+	PlayingOCRText:        "Reading OCR text aloud",
+	OCRSpeechFailed:       "Could not play OCR text",
 
 	OCRTranslate:                  "Translate",
 	OCRTranslating:                "Translating…",
@@ -631,6 +655,23 @@ func (m Messages) CharacterCount(count int) string {
 		return fmt.Sprintf(m.CharCountOneFmt, count)
 	}
 	return fmt.Sprintf(m.CharCountFmt, count)
+}
+
+func (m Messages) FavoritesCount(count int) string {
+	if count == 1 {
+		return fmt.Sprintf(m.FavoritesCountOneFmt, count)
+	}
+	return fmt.Sprintf(m.FavoritesCountFmt, count)
+}
+
+func (m Messages) FavoriteTimestamp(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	if m.IsEnglish() {
+		return at.Format("Jan 2, 2006 15:04:05")
+	}
+	return at.Format("2006年1月2日 15:04:05")
 }
 
 func (m Messages) UpdateCheckSubtitle(now, lastCheck time.Time) string {

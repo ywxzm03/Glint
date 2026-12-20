@@ -2,6 +2,7 @@ package preview
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,7 +20,14 @@ func (m *Model) resetSpeech() {
 }
 
 func (m *Model) resetTranslationSpeech() {
-	if m.speechView.Peek().key != ocrSpeakKey {
+	key := m.speechView.Peek().key
+	if key != ocrSpeakKey && !strings.HasPrefix(key, favoriteSpeakKeyPrefix) {
+		m.resetSpeech()
+	}
+}
+
+func (m *Model) resetFavoritesSpeech() {
+	if strings.HasPrefix(m.speechView.Peek().key, favoriteSpeakKeyPrefix) {
 		m.resetSpeech()
 	}
 }
