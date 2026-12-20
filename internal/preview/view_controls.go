@@ -50,13 +50,19 @@ func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 			return t.UnpinWindow
 		}
 		return t.PinWindow
-	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.X(-2), s.Y(-3.5), s.Cursor(s.CursorPointer),
+	}).Checked(on).Style(s.Width(24), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer),
 		s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
+		s.When(on, s.Background(d.surfaceActive), s.TextColor(d.primary)),
 		buttonPressMotion)
 	button.Children(func() {
-		ui.Icon(iconPin).Style(s.Width(12), s.Height(19.5), s.TextColor(d.toolbarIcon),
-			s.When(on, s.TextColor(d.accent), s.Rotate(-45)),
+		ui.Icon(func() *ui.SVG {
+			if on.Get() {
+				return iconPinFilled
+			}
+			return iconPin
+		}).Style(s.Width(14.5), s.Height(14.5), s.TextColor(d.toolbarIcon), s.Rotate(35),
+			s.When(on, s.TextColor(d.primary), s.Rotate(0)),
 			ui.Animate(&ui.Transition{Animation: pinSpringAnim, Pose: true}))
 	})
 	button.OnClick(func() {
@@ -67,7 +73,7 @@ func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 
 func settingsIconButton(d design, label string, onClick func()) {
 	button := ui.ButtonBase().Key("open-settings").Label(label).
-		Style(s.Width(24), s.Height(24), s.Radius(6), s.Y(-3.5), s.Cursor(s.CursorPointer),
+		Style(s.Width(24), s.Height(24), s.Radius(6), s.Cursor(s.CursorPointer),
 			s.TextColor(d.toolbarIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.92)),
 			buttonPressMotion)
@@ -124,7 +130,7 @@ func (m *Model) copyButton(d design, key, label string, text func() string, size
 				return iconCheck
 			}
 			return iconCopy
-		}).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.actionIcon), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
+		}).Style(s.Width(14.5), s.Height(14.5), s.TextColor(d.actionIcon), s.When(copied, s.TextColor(d.success))).ContentTransition(iconSwapTransition)
 	})
 	return button
 }
@@ -149,12 +155,12 @@ func (m *Model) speakButton(
 		return label
 	}).Style(s.Width(size), s.Height(size), s.Radius(6), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(d.surfaceHover)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.92)),
-		s.When(playing, s.Background(d.accentQuiet)), buttonPressMotion)
+		s.When(playing, s.Background(d.surfaceActive)), buttonPressMotion)
 	button.OnClick(func() { m.playSpeech(key, text(), language()) })
 	button.Children(func() {
 		ui.DynamicOn(playing, func(active bool) {
 			if active {
-				ui.Box().Style(s.Width(16), s.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
+				ui.Box().Style(s.Width(14.5), s.Height(14.5)).Draw(func(p *ui.Painter, r ui.Rect) {
 					drawSpeakingIcon(p, r, d)
 				})
 				return
@@ -163,7 +169,7 @@ func (m *Model) speakButton(
 			if !d.dark {
 				icon = iconSpeakerStrong
 			}
-			ui.Icon(icon).Style(s.Width(17.5), s.Height(17.5), s.TextColor(d.actionIcon))
+			ui.Icon(icon).Style(s.Width(14.5), s.Height(14.5), s.TextColor(d.actionIcon))
 		})
 	})
 	return button

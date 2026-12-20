@@ -52,16 +52,6 @@ func (m *Model) servicesByCategory(category domain.ProviderCategory) []domain.Se
 	return services
 }
 
-func (m *Model) ensureServiceSelection() {
-	if m.ServiceDraft != nil {
-		return
-	}
-	for _, service := range m.Config.Services {
-		m.beginService(service)
-		return
-	}
-}
-
 func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
 	var services []domain.ServiceInstance
 	for _, service := range m.Config.Services {
@@ -260,6 +250,15 @@ func (m *Model) currentServiceDisplayName() string {
 	return name
 }
 
+func (m *Model) requestCloseServiceEditor() {
+	if m.serviceDirty() {
+		m.pendingDiscardAction = m.closeServiceEditor
+		m.confirmDiscard.Set(true)
+		return
+	}
+	m.closeServiceEditor()
+}
+
 func (m *Model) requestServiceSwitch(service domain.ServiceInstance) {
 	if m.ServiceDraft != nil && m.ServiceDraft.ID == service.ID {
 		return
@@ -324,7 +323,6 @@ func (m *Model) deleteService() {
 	id := m.ServiceDraft.ID
 	if !m.servicePersisted {
 		m.closeServiceEditor()
-		m.ensureServiceSelection()
 		return
 	}
 	if m.SettingsCommands.DeleteService == nil {
@@ -338,7 +336,6 @@ func (m *Model) deleteService() {
 	}
 	m.SetConfig(saved)
 	m.closeServiceEditor()
-	m.ensureServiceSelection()
 }
 
 func (m *Model) setServiceEnabled(id string, enabled bool) {

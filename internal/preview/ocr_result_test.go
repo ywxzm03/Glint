@@ -334,8 +334,8 @@ func TestOCRPreviewCapsDecodedBitmapAndShowsDownscaledNotice(t *testing.T) {
 	}
 
 	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
-	if !tester.HasText("选区较大，已自动压缩") {
-		t.Fatal("downscaled notice is missing")
+	if tester.HasText("选区较大，已自动压缩") {
+		t.Fatal("downscaled notice should not clutter the OCR header")
 	}
 
 	model.ClearOCRResult()

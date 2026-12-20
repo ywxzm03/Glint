@@ -32,16 +32,15 @@ const (
 	translationLanguageHeight = 34
 	composerBaseHeight        = 102
 	composerMarginY           = 4
-	resultHeaderHeight        = 26
-	resultCardPaddingY        = 6
+	resultHeaderHeight        = 24
+	resultCardPaddingY        = 8
 	resultCardBorder          = 1
 	resultHeaderOnlyHeight    = resultHeaderHeight + 2*(resultCardPaddingY+resultCardBorder)
-	resultBodyGap             = 5
+	resultBodyGap             = 6
 	resultListPaddingY        = 4
-	resultListGap             = 7
-	resultChevronSize         = 19
-	resultCopyFooterHeight    = 24
-	servicePreviewHeight      = 42
+	resultListGap             = 8
+	resultChevronSize         = 16
+	servicePreviewHeight      = 40
 )
 
 type Mode uint8
@@ -260,9 +259,6 @@ func (m *Model) SetDraft(text string) {
 func (m *Model) SetSection(section Section) {
 	if m.Section != section {
 		m.CancelShortcutCapture()
-	}
-	if section == SectionServices {
-		m.ensureServiceSelection()
 	}
 	m.Section = section
 	if m.sectionView != nil {
@@ -541,14 +537,13 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 				resultHeight += resultListGap
 			}
 			text := m.localizedResultTextAt(result, now)
-			hasFooter := (result.State == "succeeded" && result.Output != nil && text != "") || result.Error != nil
-			resultHeight += m.resultCardHeight(result.ServiceID, text, hasFooter)
+			resultHeight += m.resultCardHeight(result.ServiceID, text)
 		}
 		return chrome + resultHeight
 	}
 	if m.Task != nil && m.Task.Error != nil {
 		errText := m.messages().FailureMessage(m.Task.Error.Code, m.Task.Error.Message)
-		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", errText, true)
+		return chrome + 2*resultListPaddingY + m.resultCardHeight("task-error", errText)
 	}
 	if services := m.enabledTranslationServices(); len(services) > 0 {
 		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
@@ -556,7 +551,7 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 	return TranslationHeight + max(0, int(math.Ceil(float64(m.composerHeight-composerBaseHeight))))
 }
 
-func (m *Model) resultCardHeight(id, text string, copyable bool) int {
+func (m *Model) resultCardHeight(id, text string) int {
 	layout := m.resultLayouts[id]
 	if layout.collapsed {
 		return resultHeaderOnlyHeight
@@ -564,11 +559,7 @@ func (m *Model) resultCardHeight(id, text string, copyable bool) int {
 	if layout.expandedHeight > 0 {
 		return int(math.Ceil(float64(layout.expandedHeight)))
 	}
-	estimated := estimatedResultCardHeight(text)
-	if copyable {
-		estimated += resultCopyFooterHeight
-	}
-	return estimated
+	return estimatedResultCardHeight(text)
 }
 
 func (m *Model) observeComposerHeight(height float32) {
@@ -657,5 +648,5 @@ func estimatedResultCardHeight(text string) int {
 		}
 		lines += max(1, (units+unitsPerLine-1)/unitsPerLine)
 	}
-	return resultHeaderOnlyHeight + resultBodyGap + lines*19
+	return resultHeaderOnlyHeight + resultBodyGap + lines*21
 }

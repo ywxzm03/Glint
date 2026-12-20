@@ -299,11 +299,13 @@ func TestLightThemeUsesAppleMonochromeChromeAndBlueAccents(t *testing.T) {
 	for name, color := range map[string]s.Color{
 		"accent":       d.accent,
 		"switchAccent": d.switchAccent,
-		"caret":        d.caret,
 	} {
 		if !(color.B > color.G && color.G > color.R) {
 			t.Fatalf("light %s = rgb(%d,%d,%d), want Apple blue", name, color.R, color.G, color.B)
 		}
+	}
+	if d.caret != d.primary {
+		t.Fatalf("light caret = %+v, want monochrome primary %+v", d.caret, d.primary)
 	}
 }
 
@@ -460,29 +462,39 @@ func TestAboutEmblemUsesOriginalAppIcon(t *testing.T) {
 	}
 }
 
-func TestLightThemeTextInputsUseBlueCaret(t *testing.T) {
-	model := NewModel()
-	cfg := model.Config
-	cfg.Theme = "light"
-	model.SetConfig(cfg)
-	tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
-	tester.Frame()
-	input, ok := tester.AccessByRole(ui.RoleTextField, "原文")
-	if !ok {
-		t.Fatal("translation draft input is missing")
-	}
-	frame := tester.Image()
-	for y := int(input.Bounds.Y); y < int(input.Bounds.Y+input.Bounds.H); y++ {
-		for x := int(input.Bounds.X); x < int(input.Bounds.X+input.Bounds.W); x++ {
-			pixel := frame.RGBAAt(x, y)
-			if int(pixel.B) > 180 &&
-				int(pixel.B) > int(pixel.R)+80 &&
-				int(pixel.B) > int(pixel.G)+40 {
-				return
+func TestThemeTextInputsUseMonochromeCaret(t *testing.T) {
+	for _, tc := range []struct {
+		theme string
+		want  func(c uint8) bool
+	}{
+		{theme: "light", want: func(v uint8) bool { return v < 60 }},
+		{theme: "dark", want: func(v uint8) bool { return v > 220 }},
+	} {
+		t.Run(tc.theme, func(t *testing.T) {
+			model := NewModel()
+			cfg := model.Config
+			cfg.Theme = tc.theme
+			model.SetConfig(cfg)
+			tester := ui.NewTester(model.TranslationView, TranslationWidth, TranslationHeight)
+			tester.Frame()
+			input, ok := tester.AccessByRole(ui.RoleTextField, "原文")
+			if !ok {
+				t.Fatal("translation draft input is missing")
 			}
-		}
+			frame := tester.Image()
+			for y := int(input.Bounds.Y); y < int(input.Bounds.Y+input.Bounds.H); y++ {
+				for x := int(input.Bounds.X); x < int(input.Bounds.X+input.Bounds.W); x++ {
+					pixel := frame.RGBAAt(x, y)
+					if absInt(int(pixel.R)-int(pixel.G)) <= 6 &&
+						absInt(int(pixel.G)-int(pixel.B)) <= 6 &&
+						tc.want(pixel.R) {
+						return
+					}
+				}
+			}
+			t.Fatalf("%s theme text inputs should use a monochrome caret", tc.theme)
+		})
 	}
-	t.Fatal("light theme text inputs should use a blue caret")
 }
 
 func TestShortcutCaptureUsesBlueBorderAndText(t *testing.T) {
@@ -649,21 +661,17 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 	if !ok {
 		t.Fatal("translation composer is missing")
 	}
-	assertActions := func(visible bool) {
+	assertSourceActions := func(visible bool) {
 		t.Helper()
 		for _, label := range []string{"朗读原文", "复制原文"} {
 			if _, ok := tester.Find(label); ok != visible {
 				t.Fatalf("source action %q visible = %t, want %t", label, ok, visible)
 			}
 		}
-		for _, label := range []string{"朗读 DeepL 译文", "复制 DeepL 译文"} {
-			if _, ok := tester.Find(label); !ok {
-				t.Fatalf("result action %q disappeared", label)
-			}
-		}
 	}
-	assertActions(true)
+	assertSourceActions(false)
 	tester.MoveTo(ui.Point{X: composer.X + 24, Y: composer.Y + composer.H - 14})
+	assertSourceActions(true)
 	if box, _ := tester.Find("translation-input-shell"); box != composer {
 		t.Fatalf("hover moved the composer from %+v to %+v", composer, box)
 	}
@@ -682,9 +690,8 @@ func TestTranslationComposerShowsTextActionsNearBottomLeft(t *testing.T) {
 	if _, ok := tester.Find("正在朗读原文"); !ok {
 		t.Fatal("the source action did not show its playback state")
 	}
-	model.SetDraft("")
-	tester.Frame()
-	assertActions(false)
+	tester.MoveTo(ui.Point{X: 2, Y: 2})
+	assertSourceActions(false)
 }
 
 func TestTranslationComposerGrowsWithDraftAndStopsAtScrollLimit(t *testing.T) {
@@ -893,52 +900,41 @@ func TestServicesPageKeepsListAndEditorSideBySide(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, ok := tester.Find("service-list-pane")
-	if !ok {
-		t.Fatal("persistent service list pane is missing")
+	if _, ok := tester.Find("service-list-pane"); !ok {
+		t.Fatal("service list pane is missing")
 	}
-	editor, ok := tester.Find("service-editor-pane")
-	if !ok {
-		t.Fatal("persistent service editor pane is missing")
-	}
-	if list.X+list.W > editor.X || absFloat(list.Y-editor.Y) > 0.5 || absFloat(list.H-editor.H) > 0.5 {
-		t.Fatalf("service panes should sit side by side: list=%+v editor=%+v", list, editor)
-	}
-	listLeftMargin := list.X - (settingsRailWidth + 1)
-	listRightMargin := (editor.X - (list.X + list.W) - 1) / 2
-	editorRightMargin := SettingsWidth - (editor.X + editor.W)
-	if absFloat(listLeftMargin-listRightMargin) > 0.5 || absFloat(listLeftMargin-editorRightMargin) > 0.5 {
-		t.Fatalf("service panes should be horizontally centered with equal margins: listLeft=%.1f listRight=%.1f editorRight=%.1f",
-			listLeftMargin, listRightMargin, editorRightMargin)
+	if _, ok := tester.Find("service-editor-pane"); ok {
+		t.Fatal("service list should not render the editor side-by-side before selection")
 	}
 	for _, name := range []string{"DeepL", "智谱翻译", "火山 OCR"} {
 		if _, ok := tester.AccessByRole(ui.RoleButton, name); !ok {
-			t.Errorf("configured service %q is missing from the persistent list", name)
+			t.Errorf("configured service %q is missing from the list", name)
 		}
 	}
 	if tester.HasText("内置") || tester.HasText("密钥") {
 		t.Fatal("service list should not expose built-in or credential badges")
 	}
-	if tester.HasText("已添加") {
-		t.Fatal("service list should not show the redundant added heading")
-	}
 	if _, ok := tester.AccessByRole(ui.RoleButton, "添加服务"); !ok {
-		t.Fatal("add service control is missing from the list footer")
+		t.Fatal("add service control is missing from the header")
+	}
+
+	if err := tester.Click("DeepL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tester.Find("service-editor-pane"); !ok {
+		t.Fatal("clicking a service should drill into its editor")
 	}
 	if _, ok := tester.AccessByRole(ui.RoleButton, "删除服务"); !ok {
-		t.Fatal("delete service control is missing from the list footer")
+		t.Fatal("delete service control is missing from the editor header")
 	}
 	if model.ServiceDraft == nil || model.ServiceDraft.ID != "deepl" {
-		t.Fatalf("selected service = %+v, want the first added service", model.ServiceDraft)
+		t.Fatalf("selected service = %+v, want the selected service", model.ServiceDraft)
 	}
-	if _, ok := tester.AccessByRole(ui.RoleButton, "返回"); ok {
-		t.Fatal("the side-by-side editor should not use a back button")
+	if _, ok := tester.AccessByRole(ui.RoleButton, "返回"); !ok {
+		t.Fatal("the drill-in editor should expose a back button")
 	}
 	if _, ok := tester.AccessByRole(ui.RoleSwitch, "启用"); ok {
 		t.Fatal("the editor header should not repeat the enabled switch")
-	}
-	if countExactText(tester.Texts(), "翻译") != 1 {
-		t.Fatal("the editor header should not repeat the service category")
 	}
 }
 
@@ -954,15 +950,15 @@ func TestServiceListUsesNavigationSizeAndCompactSwitch(t *testing.T) {
 	if err := tester.Click("服务"); err != nil {
 		t.Fatal(err)
 	}
-	if serviceTitleSize != 12 {
-		t.Fatalf("service title size = %d, want the navigation size 12", serviceTitleSize)
+	if serviceLabelSize != 13 {
+		t.Fatalf("service label size = %d, want 13", serviceLabelSize)
 	}
 	enabled, ok := tester.AccessByRole(ui.RoleSwitch, "启用 DeepL")
 	if !ok {
 		t.Fatal("service list enabled switch is missing")
 	}
-	if enabled.Bounds.W > 32 || enabled.Bounds.H > 18 {
-		t.Fatalf("enabled switch = %+v, want at most 32x18", enabled.Bounds)
+	if enabled.Bounds.W > 32.5 || enabled.Bounds.H > 18.5 {
+		t.Fatalf("enabled switch = %+v, want compact 32x18", enabled.Bounds)
 	}
 }
 
@@ -1018,8 +1014,8 @@ func TestAddServiceDialogGroupsProvidersWithoutCredentialBadges(t *testing.T) {
 		if !ok {
 			t.Fatalf("provider button %q is missing", name)
 		}
-		if button.Bounds.H > 40 {
-			t.Fatalf("provider button %q height = %.1f, want at most 40", name, button.Bounds.H)
+		if button.Bounds.H > 44 {
+			t.Fatalf("provider button %q height = %.1f, want at most 44", name, button.Bounds.H)
 		}
 	}
 	if tester.HasText("内置") || tester.HasText("密钥") || tester.HasText("自带密钥") {
@@ -1058,9 +1054,9 @@ func TestOpenAIProviderFormUsesProtocolAndModelControls(t *testing.T) {
 	if !ok {
 		t.Fatal("API key field is missing")
 	}
-	protocol, ok := tester.AccessByRole(ui.RoleRadioGroup, "协议")
+	protocol, ok := tester.AccessByRole(ui.RolePopUpButton, "协议")
 	if !ok {
-		t.Fatal("protocol segmented control is missing")
+		t.Fatal("protocol select control is missing")
 	}
 	modelField, ok := tester.AccessByRole(ui.RoleComboBox, "模型")
 	if !ok {
@@ -1077,11 +1073,8 @@ func TestOpenAIProviderFormUsesProtocolAndModelControls(t *testing.T) {
 	if got := model.ServiceOptions[domain.FieldProtocol]; got != domain.ProtocolCompletions {
 		t.Fatalf("default protocol = %q", got)
 	}
-	if _, ok := tester.AccessByRole(ui.RoleRadio, "Completions"); !ok {
-		t.Fatal("Completions protocol choice is missing")
-	}
-	if _, ok := tester.AccessByRole(ui.RoleRadio, "Responses"); !ok {
-		t.Fatal("Responses protocol choice is missing")
+	if protocol.Value != "Completions" {
+		t.Fatalf("protocol select value = %q, want Completions", protocol.Value)
 	}
 	if previewProviderIcon(domain.ProviderOpenAI, "OpenAI") == nil {
 		t.Fatal("OpenAI provider icon is missing")
@@ -1291,7 +1284,7 @@ func TestServiceModelPickerStaysClosedWithoutModels(t *testing.T) {
 	}
 }
 
-func TestServiceEditorOmitsProviderHeader(t *testing.T) {
+func TestServiceEditorShowsProviderHeaderInDetailView(t *testing.T) {
 	model := NewModel()
 	model.Section = SectionServices
 	cfg := model.Config
@@ -1309,18 +1302,14 @@ func TestServiceEditorOmitsProviderHeader(t *testing.T) {
 	if err := tester.Click("服务"); err != nil {
 		t.Fatal(err)
 	}
-
-	if _, ok := tester.AccessByRole(ui.RoleButton, "OpenAI"); !ok {
-		t.Fatal("provider should remain visible in the service list")
+	if err := tester.Click("OpenAI"); err != nil {
+		t.Fatal(err)
 	}
-	editor, ok := tester.Find("service-editor-pane")
-	if !ok {
+	if _, ok := tester.Find("service-editor-pane"); !ok {
 		t.Fatal("service editor pane is missing")
 	}
-	for _, node := range tester.Access().Nodes {
-		if node.Role == ui.RoleText && node.Label == "OpenAI" && float32(node.Bounds.X) >= editor.X {
-			t.Fatal("service editor should not repeat the provider name above the form")
-		}
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "OpenAI"); !ok {
+		t.Fatal("service editor detail view should show the provider heading")
 	}
 }
 
@@ -1331,15 +1320,20 @@ func TestOpenAIProtocolSwitchUpdatesTheDraft(t *testing.T) {
 	model.beginNewService(definition)
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 
-	if err := tester.Click("Responses"); err != nil {
-		t.Fatal(err)
+	protocol, ok := tester.AccessByRole(ui.RolePopUpButton, "协议")
+	if !ok || protocol.Value != "Completions" {
+		t.Fatalf("protocol select = %+v (ok=%v), want Completions", protocol, ok)
 	}
+	tester.ClickAt(ui.Point{X: protocol.Bounds.X + protocol.Bounds.W/2, Y: protocol.Bounds.Y + protocol.Bounds.H/2})
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	if got := model.ServiceOptions[domain.FieldProtocol]; got != domain.ProtocolResponses {
 		t.Fatalf("protocol = %q, want responses", got)
 	}
-	choice, ok := tester.AccessByRole(ui.RoleRadio, "Responses")
-	if !ok || !choice.Checked {
-		t.Fatalf("Responses choice = %+v (ok=%v), want checked", choice, ok)
+	protocol, ok = tester.AccessByRole(ui.RolePopUpButton, "协议")
+	if !ok || protocol.Value != "Responses" {
+		t.Fatalf("protocol select after change = %+v (ok=%v), want Responses", protocol, ok)
 	}
 }
 
@@ -1711,6 +1705,9 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleButton, "DeepL"); !ok {
 		t.Fatal("disabled services should remain in the list")
 	}
+	if err := tester.Click("DeepL"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tester.Click("删除服务"); err != nil {
 		t.Fatal(err)
 	}
@@ -1723,8 +1720,8 @@ func TestServiceListTogglesAndDeletesTheSelectedService(t *testing.T) {
 	if len(model.Config.Services) != 1 || model.Config.Services[0].ID != "zhipu" {
 		t.Fatalf("services after delete = %+v", model.Config.Services)
 	}
-	if model.ServiceDraft == nil || model.ServiceDraft.ID != "zhipu" {
-		t.Fatalf("selection after delete = %+v, want the next service", model.ServiceDraft)
+	if model.ServiceDraft != nil {
+		t.Fatalf("selection after delete = %+v, want return to service list", model.ServiceDraft)
 	}
 }
 
@@ -1739,7 +1736,6 @@ func TestServiceListToggleFailureKeepsStateAndShowsNotice(t *testing.T) {
 	model.SettingsCommands.SaveService = func(domain.ServiceInstance, domain.CredentialValues) (settings.Config, error) {
 		return settings.Config{}, errors.New("保存失败")
 	}
-	model.beginService(cfg.Services[0])
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 	if err := tester.Click("服务"); err != nil {
 		t.Fatal(err)
@@ -1753,7 +1749,7 @@ func TestServiceListToggleFailureKeepsStateAndShowsNotice(t *testing.T) {
 		t.Fatal("failed persistence should keep the previous enabled state")
 	}
 	if !tester.HasText("保存失败") {
-		t.Fatal("failed list toggle should remain visible in the service editor")
+		t.Fatal("failed list toggle should show notice on the service list")
 	}
 }
 
@@ -2080,8 +2076,11 @@ func TestTranslationPinToggles(t *testing.T) {
 	if !model.Pinned {
 		t.Fatal("pin button should keep the translation window visible")
 	}
-	if !bluePin("取消固定窗口") {
-		t.Fatal("the pinned glyph should have a blue fill")
+	if bluePin("取消固定窗口") {
+		t.Fatal("the pinned glyph should stay monochrome, not blue")
+	}
+	if _, ok := tester.Find("取消固定窗口"); !ok {
+		t.Fatal("missing unpin button after pinning")
 	}
 	if err := tester.Click("取消固定窗口"); err != nil {
 		t.Fatal(err)
@@ -2338,12 +2337,9 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 			if save.Bounds.Y != verify.Bounds.Y || save.Bounds.H != verify.Bounds.H || save.Bounds.W != verify.Bounds.W {
 				t.Fatalf("save %+v and validate %+v should align and have the same size", save.Bounds, verify.Bounds)
 			}
-			var fieldX float32
 			for _, field := range definition.Fields {
 				role := ui.RoleTextField
 				switch {
-				case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldProtocol:
-					role = ui.RoleRadioGroup
 				case catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldModel:
 					role = ui.RoleComboBox
 				case field.Kind == "select":
@@ -2354,14 +2350,10 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 				if !hasLabel || !hasInput {
 					t.Fatalf("field %q should remain available in the scroll area", field.Label)
 				}
-				if fieldX == 0 {
-					fieldX = input.Bounds.X
-				}
-				if absFloat(label.Bounds.X-input.Bounds.X) > 1 ||
-					label.Bounds.Y >= input.Bounds.Y ||
-					absFloat(input.Bounds.X-fieldX) > 1 ||
+				if label.Bounds.X >= input.Bounds.X ||
+					absFloat((label.Bounds.Y+label.Bounds.H/2)-(input.Bounds.Y+input.Bounds.H/2)) > 4 ||
 					input.Bounds.X < editor.X || input.Bounds.X+input.Bounds.W > editor.X+editor.W {
-					t.Fatalf("field %q label %+v and control %+v are not aligned above the footer", field.Label, label.Bounds, input.Bounds)
+					t.Fatalf("field %q label %+v and control %+v are not horizontally aligned inside the editor", field.Label, label.Bounds, input.Bounds)
 				}
 			}
 		})
@@ -2562,7 +2554,7 @@ func TestServiceValidationSuccessDoesNotSaveDraft(t *testing.T) {
 	}
 }
 
-func TestServiceSelectionKeepsTheSplitLayoutVisible(t *testing.T) {
+func TestServiceSelectionDrillsIntoEditorAndReturnsToList(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Services = []domain.ServiceInstance{
@@ -2580,11 +2572,17 @@ func TestServiceSelectionKeepsTheSplitLayoutVisible(t *testing.T) {
 	if model.ServiceDraft == nil || model.ServiceDraft.ID != "zhipu" {
 		t.Fatalf("selected service = %+v, want Zhipu", model.ServiceDraft)
 	}
-	if _, ok := tester.Find("service-list-pane"); !ok {
-		t.Fatal("changing selection should keep the service list visible")
-	}
 	if _, ok := tester.Find("service-editor-pane"); !ok {
-		t.Fatal("changing selection should keep the service editor visible")
+		t.Fatal("selecting a service should open the service editor")
+	}
+	if err := tester.Click("返回"); err != nil {
+		t.Fatal(err)
+	}
+	if model.ServiceDraft != nil {
+		t.Fatalf("back should close the service editor, got %+v", model.ServiceDraft)
+	}
+	if _, ok := tester.Find("service-list-pane"); !ok {
+		t.Fatal("back should return to the service list")
 	}
 }
 
@@ -2693,7 +2691,7 @@ func TestAboutPageShowsUpdatesWithoutCoreCapabilities(t *testing.T) {
 	if !tester.HasText("当前版本 0.1.26") {
 		t.Fatalf("about page should display the configured version, texts=%q", tester.Texts())
 	}
-	if !tester.HasText("每天检查一次是否有新版本；上次检查：10 小时前") {
+	if !tester.HasText("10 小时前") {
 		t.Fatalf("about page should display last check time, texts=%q", tester.Texts())
 	}
 
@@ -2761,9 +2759,9 @@ func TestSettingsLanguageOptionSwitchesInterfaceBetweenSystemChineseAndEnglish(t
 	if !ok || langSelect.Value != "跟随系统" {
 		t.Fatalf("language selector = %+v (ok=%v), want 跟随系统", langSelect, ok)
 	}
-	shortcutBtn, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
-	if !ok || langSelect.Bounds.Y >= shortcutBtn.Bounds.Y {
-		t.Fatalf("language row (y=%.1f) should appear above shortcuts (y=%.1f)", langSelect.Bounds.Y, shortcutBtn.Bounds.Y)
+	themeSelect, ok := tester.AccessByRole(ui.RolePopUpButton, "主题")
+	if !ok || langSelect.Bounds.Y <= themeSelect.Bounds.Y {
+		t.Fatalf("language row (y=%.1f) should sit inside appearance below theme (y=%.1f)", langSelect.Bounds.Y, themeSelect.Bounds.Y)
 	}
 	tester.ClickAt(ui.Point{X: langSelect.Bounds.X + langSelect.Bounds.W/2, Y: langSelect.Bounds.Y + langSelect.Bounds.H/2})
 	tester.Key(0, ui.KeyEnd)

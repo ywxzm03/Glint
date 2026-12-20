@@ -89,6 +89,8 @@ func (m *Model) translateOCR() {
 
 func (m *Model) ocrTranslateButton(d design, text func() string) {
 	t := m.messages()
+	loading := func() bool { return m.ocrTranslation.Get().loading }
+	showing := func() bool { return m.ocrTranslation.Get().showing }
 	label := func() string {
 		state := m.ocrTranslation.Get()
 		switch {
@@ -100,11 +102,13 @@ func (m *Model) ocrTranslateButton(d design, text func() string) {
 			return t.OCRTranslate
 		}
 	}
-	ui.ButtonBase().Key("ocr-result-translate").Label(label).Disabled(func() bool {
-		return m.OnOCRTranslate == nil || strings.TrimSpace(text()) == "" || m.ocrTranslation.Get().loading
-	}).Style(s.Height(24), s.Padding(0, 7), s.Radius(6), s.Cursor(s.CursorPointer),
-		s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-		s.Pressed(s.Background(d.surfaceActive)), buttonMotion).OnClick(func() {
+	ui.ButtonBase().Key("ocr-result-translate").Label(label).Checked(showing).Disabled(func() bool {
+		return m.OnOCRTranslate == nil || strings.TrimSpace(text()) == "" || loading()
+	}).Style(s.Width(28), s.Height(s.Fill), s.Cursor(s.CursorPointer),
+		s.TextColor(d.actionIcon), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.Scale(0.94)),
+		s.When(showing, s.Background(d.surfaceActive), s.TextColor(d.primary)),
+		s.Disabled(s.TextColor(d.muted.Alpha(0.5))), buttonPressMotion).OnClick(func() {
 		state := m.ocrTranslation.Peek()
 		if state.text == "" {
 			m.translateOCR()
@@ -113,7 +117,19 @@ func (m *Model) ocrTranslateButton(d design, text func() string) {
 		state.showing = !state.showing
 		m.ocrTranslation.Set(state)
 	}).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(530), s.SingleLine(true))
+		ui.Dynamic(func() {
+			if loading() {
+				ui.Spinner().Label(t.OCRTranslating).Style(s.Width(14), s.Height(14), s.TextColor(d.primary))
+				return
+			}
+			icon := iconTranslate
+			ink := d.actionIcon
+			if showing() {
+				icon = iconOriginal
+				ink = d.primary
+			}
+			ui.Icon(icon).Style(s.Width(14.5), s.Height(14.5), s.TextColor(ink)).ContentTransition(iconSwapTransition)
+		})
 	})
 }
 
@@ -122,7 +138,7 @@ func (m *Model) ocrTranslationStatus(d design) {
 	message := func() string {
 		state := m.ocrTranslation.Get()
 		if state.loading {
-			return t.OCRTranslating
+			return ""
 		}
 		if state.message != "" {
 			return state.message
@@ -135,13 +151,7 @@ func (m *Model) ocrTranslationStatus(d design) {
 	ui.Show(func() bool { return message() != "" }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Grow(0), s.NoShrink(true), s.Padding(0, 14, 6, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(message).Role(ui.RoleStatus).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-				s.FontSize(11),
-				s.TextColor(func() s.Color {
-					if m.ocrTranslation.Get().loading {
-						return d.activity
-					}
-					return d.errorText
-				}))
+				s.FontSize(11), s.TextColor(d.errorText))
 			ui.Dynamic(func() {
 				state := m.ocrTranslation.Get()
 				if state.loading || state.message == "" {

@@ -73,16 +73,11 @@ func (m *Model) ocrResultContent(d design) {
 				}
 			})
 			ui.Spacer()
-			if m.ocrResultDownscaled {
-				ui.Text(t.OCRDownscaledNotice).Role(ui.RoleStatus).
-					Style(s.SingleLine(true), s.Padding(0, 8), s.FontSize(11), s.TextColor(d.activity))
-			}
-
 			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
 
-			imagePanel := ui.Column().Key("ocr-result-image").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(10))
+			imagePanel := ui.Column().Key("ocr-result-image").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(12))
 			applyCardElevation(imagePanel, d).Children(func() {
 				if m.ocrResultImage == nil {
 					return
@@ -98,16 +93,15 @@ func (m *Model) ocrResultContent(d design) {
 							}
 							bounds := ocrBlockBounds(r, m.ocrResultImageWidth, m.ocrResultImageHeight, *block.Bounds)
 							if bounds.W > 0 && bounds.H > 0 {
-								p.Fill(bounds, s.RGBA(255, 255, 255, 0.08), 3)
-								p.Border(ui.Rect{X: bounds.X - 1, Y: bounds.Y - 1, W: bounds.W + 2, H: bounds.H + 2}, s.RGBA(0, 0, 0, 0.45), 1, 4)
-								p.Border(bounds, s.RGBA(255, 255, 255, 0.94), 1.25, 3)
+								p.Fill(bounds, d.accent.Alpha(0.10), 3)
+								p.Border(bounds, d.accent, 1.5, 3)
 							}
 						}
 					})
 				})
 			})
 
-			textPanel := ui.Column().Key("ocr-result-text-panel").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(10), s.Overflow(s.Clip))
+			textPanel := ui.Column().Key("ocr-result-text-panel").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(12), s.Overflow(s.Clip))
 			applyCardElevation(textPanel, d).Children(func() {
 
 				text := ui.NewSignal(m.ocrResultText)
@@ -140,7 +134,7 @@ func (m *Model) ocrResultContent(d design) {
 
 				m.ocrTranslationStatus(d)
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
-				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 9, 0, 9), s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(38), s.NoShrink(true), s.Padding(0, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
 					m.speakButton(d, ocrSpeakKey, t.SpeakOCRText, t.PlayingOCRText, displayedText,
 						func() string {
 							if displayedTranslation() != "" {
@@ -151,16 +145,19 @@ func (m *Model) ocrResultContent(d design) {
 						return m.OnSpeak == nil || strings.TrimSpace(displayedText()) == ""
 					})
 					m.copyButton(d, "ocr-result-copy", t.CopyOCRText, displayedText, 24)
-					m.ocrTranslateButton(d, text.Get)
-					ui.Spacer()
-					ui.Row().Style(s.Width(146), s.NoShrink(true)).Children(func() {
-						languageButton(d, "ocr-target-language", func() string { return m.ocrTranslation.Get().target },
+					ui.Row().Key("ocr-translate-group").
+						Style(s.Height(26), s.NoShrink(true), s.MarginLeft(2), s.Align(s.Center), s.Radius(8),
+							s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip)).Children(func() {
+						m.ocrTranslateButton(d, text.Get)
+						ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
+						compactLanguageButton(d, "ocr-target-language", func() string { return m.ocrTranslation.Get().target },
 							t.TargetLabel, "", t.IsEnglish(), m.selectOCRTarget)
 					})
+					ui.Spacer()
 					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(displayedText())) }
 					ui.Show(func() bool { return count() > 0 }, func() {
 						ui.Text(func() string { return t.CharacterCount(count()) }).
-							Style(s.Padding(0, 5), s.FontSize(11), s.TextColor(d.muted))
+							Style(s.Padding(0, 2, 0, 4), s.FontSize(11), s.TextColor(d.muted))
 					})
 				})
 			})

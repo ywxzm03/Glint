@@ -27,10 +27,10 @@ var (
 const (
 	settingsNavItemHeight = 34
 	settingsNavItemGap    = 3
-	settingsRowHeight     = 44
-	settingsSelectWidth   = 114
+	settingsRowHeight     = 42
+	settingsSelectWidth   = 118
 	settingsContentPadX   = 24
-	settingsHeadingHeight = 26
+	settingsHeadingHeight = 28
 )
 
 func (m *Model) SettingsView() {
@@ -204,7 +204,7 @@ func settingsHeading(d design, title string) ui.Element {
 }
 
 func settingsCard(d design, body func()) {
-	card := ui.Column().Style(s.Width(s.Fill), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
+	card := ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
 	applyCardElevation(card, d).Children(body)
 }
 
@@ -237,27 +237,24 @@ func (m *Model) generalPage(d design) {
 	settingsHeading(d, t.NavGeneral)
 	m.settingsNoticeBanner(d)
 
-	settingsCard(d, func() {
-		m.appLanguageRow(d)
-	})
-
 	settingsGroup(d, t.ShortcutsGroup, func() {
-		m.shortcutRow(d, shortcutSelection, t.HotkeySelection, t.HotkeySelectionD, func() string { return m.Config.Hotkeys.Selection })
+		m.shortcutRow(d, shortcutSelection, t.HotkeySelection, func() string { return m.Config.Hotkeys.Selection })
 		settingsRowDivider(d)
-		m.shortcutRow(d, shortcutScreenshot, t.HotkeyScreenshot, t.HotkeyScreenshotD, func() string { return m.Config.Hotkeys.Screenshot })
+		m.shortcutRow(d, shortcutScreenshot, t.HotkeyScreenshot, func() string { return m.Config.Hotkeys.Screenshot })
 		settingsRowDivider(d)
-		m.shortcutRow(d, shortcutInput, t.HotkeyInput, t.HotkeyInputD, func() string { return m.Config.Hotkeys.Input })
+		m.shortcutRow(d, shortcutInput, t.HotkeyInput, func() string { return m.Config.Hotkeys.Input })
 	})
 
 	settingsGroup(d, t.TranslationGroup, func() {
 		m.languageRow(d)
 		settingsRowDivider(d)
-		m.configToggleRow(d, t.KeepParagraphs, t.KeepParagraphsD,
-			&m.Config.KeepTranslationParagraphs)
+		m.configToggleRow(d, t.KeepParagraphs, &m.Config.KeepTranslationParagraphs)
 	})
 
 	settingsGroup(d, t.AppearanceGroup, func() {
 		m.themeRow(d)
+		settingsRowDivider(d)
+		m.appLanguageRow(d)
 	})
 }
 
@@ -267,22 +264,19 @@ func (m *Model) ocrPage(d design) {
 	m.settingsNoticeBanner(d)
 
 	settingsGroup(d, t.ScreenshotOCRGroup, func() {
-		m.shortcutRow(d, shortcutOCR, t.ShortcutLabel, t.HotkeyOCRD, func() string { return m.Config.Hotkeys.OCR })
+		m.shortcutRow(d, shortcutOCR, t.ShortcutLabel, func() string { return m.Config.Hotkeys.OCR })
 	})
 
 	settingsGroup(d, t.OutputGroup, func() {
-		m.configToggleRow(d, t.KeepOCRParagraphs, t.KeepOCRParagraphsD,
-			&m.Config.KeepOCRParagraphs)
+		m.configToggleRow(d, t.KeepOCRParagraphs, &m.Config.KeepOCRParagraphs)
 		settingsRowDivider(d)
-		m.configToggleRow(d, t.OCRAutoCopy, t.OCRAutoCopyD,
-			&m.Config.OCRAutoCopy)
+		m.configToggleRow(d, t.OCRAutoCopy, &m.Config.OCRAutoCopy)
 	})
 
 	settingsGroup(d, t.TranslationGroup, func() {
 		ui.DynamicOn(m.configView.Get, func(uint64) { m.ocrTranslationProviderRow(d) })
 		settingsRowDivider(d)
-		m.configToggleRow(d, t.OCRAutoTranslate, t.OCRAutoTranslateD,
-			&m.Config.OCRAutoTranslate)
+		m.configToggleRow(d, t.OCRAutoTranslate, &m.Config.OCRAutoTranslate)
 	})
 }
 
@@ -321,7 +315,7 @@ func (m *Model) aboutPage(d design) {
 	t := m.messages()
 	settingsHeading(d, t.NavAbout)
 
-	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(10), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
+	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 	applyCardElevation(hero, d).Children(func() {
 		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
 			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
@@ -341,12 +335,15 @@ func (m *Model) updatesGroup(d design) {
 	c := ui.Current()
 	t := m.messages()
 	settingsGroup(d, t.UpdatesGroup, func() {
-		m.toggleRow(
+		m.toggleRowWithStatus(
 			d,
 			t.AutoCheckUpdates,
 			func() string {
 				m.updateView.Get()
-				return t.UpdateCheckSubtitle(c.Now(), m.UpdateState.LastCheck)
+				if m.UpdateState.LastCheck.IsZero() {
+					return ""
+				}
+				return strings.TrimPrefix(t.UpdateCheckSubtitle(c.Now(), m.UpdateState.LastCheck), t.AutoCheckBase+t.LastCheckedPrefix)
 			},
 			m.updateView,
 			func() bool { return m.UpdateState.AutomaticChecks },
@@ -356,7 +353,6 @@ func (m *Model) updatesGroup(d design) {
 		m.toggleRow(
 			d,
 			t.AutoDownloads,
-			func() string { return t.AutoDownloadsD },
 			m.updateView,
 			func() bool { return m.UpdateState.AutomaticDownloads },
 			m.setAutomaticDownloads,
@@ -419,17 +415,14 @@ func (m *Model) displayVersion() string {
 	return version
 }
 
-func (m *Model) shortcutRow(d design, target shortcutTarget, name, detail string, chord func() string) {
+func (m *Model) shortcutRow(d design, target shortcutTarget, name string, chord func() string) {
 	c := ui.Current()
 	recording := func() bool {
 		m.shortcutView.Get()
 		return m.shortcutCapture == target
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(name).Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
-			ui.Text(detail).Style(s.FontSize(11), s.TextColor(d.muted))
-		})
+		ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.TextColor(d.text))
 		t := m.messages()
 		button := ui.ButtonBase().Key("shortcut-capture-"+shortcutTargetName(target)).
 			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 8), s.Radius(6),
@@ -479,11 +472,10 @@ func shortcutTargetName(target shortcutTarget) string {
 	}
 }
 
-func (m *Model) configToggleRow(d design, name, detail string, on *bool) {
+func (m *Model) configToggleRow(d design, name string, on *bool) {
 	m.toggleRow(
 		d,
 		name,
-		func() string { return detail },
 		m.configView,
 		func() bool { return *on },
 		func(value bool) {
@@ -496,15 +488,29 @@ func (m *Model) configToggleRow(d design, name, detail string, on *bool) {
 func (m *Model) toggleRow(
 	d design,
 	name string,
-	detail func() string,
+	revision *ui.Signal[uint64],
+	get func() bool,
+	set func(bool),
+) {
+	m.toggleRowWithStatus(d, name, nil, revision, get, set)
+}
+
+func (m *Model) toggleRowWithStatus(
+	d design,
+	name string,
+	status func() string,
 	revision *ui.Signal[uint64],
 	get func() bool,
 	set func(bool),
 ) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(name).Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
-			ui.Text(detail).Style(s.FontSize(11), s.TextColor(d.muted))
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(d.text))
+			if status != nil {
+				ui.Show(func() bool { return status() != "" }, func() {
+					ui.Text(status).Style(s.FontSize(11), s.TextColor(d.muted))
+				})
+			}
 		})
 		value := ui.NewSignal(get())
 		ui.Watch(revision.Get, func(uint64, uint64) { value.Set(get()) })

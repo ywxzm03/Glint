@@ -145,6 +145,28 @@ func languageButton(d design, key string, code func() string, accessibleLabel, a
 		}).Style(s.FontSize(12), s.FontWeight(530))
 		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted.Mix(d.secondary, 0.35)), s.Rotate(90))
 	})
+	attachLanguageMenu(button, code, autoLabel, english, choose)
+}
+
+func compactLanguageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, choose func(string)) {
+	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(24),
+		s.Padding(0, 7), s.Gap(3), s.Justify(s.Center), s.Align(s.Center), s.Radius(6),
+		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
+	button.Children(func() {
+		ui.Text(func() string {
+			current := code()
+			if autoLabel != "" && current == automaticLanguage {
+				return autoLabel
+			}
+			return translationLanguageLabel(current, english)
+		}).Style(s.FontSize(12), s.FontWeight(520), s.SingleLine(true))
+		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted), s.Rotate(90))
+	})
+	attachLanguageMenu(button, code, autoLabel, english, choose)
+}
+
+func attachLanguageMenu(button ui.Element, code func() string, autoLabel string, english bool, choose func(string)) {
 	button.Menu(func(menu *ui.Menu) {
 		current := code()
 		if autoLabel != "" {

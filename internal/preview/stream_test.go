@@ -264,8 +264,8 @@ func TestTranslationViewKeepsActivityDotsWhilePartialTextStreams(t *testing.T) {
 }
 
 func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
-	if resultChevronSize != 19 {
-		t.Fatalf("result chevron = %d, want 19", resultChevronSize)
+	if resultChevronSize != 16 {
+		t.Fatalf("result chevron = %d, want 16", resultChevronSize)
 	}
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{
@@ -285,8 +285,8 @@ func TestTranslationResultHeaderUsesReadableTypeAndCollapses(t *testing.T) {
 	if !ok {
 		t.Fatal("result header toggle is missing")
 	}
-	if header.H < 25 || header.H > 26.5 {
-		t.Fatalf("result header height = %.1f, want the compact 26pt row", header.H)
+	if header.H < 23.5 || header.H > 24.5 {
+		t.Fatalf("result header height = %.1f, want the compact 24pt row", header.H)
 	}
 	expanded, ok := tester.Find("translation-result-deepl")
 	if !ok {
@@ -371,6 +371,14 @@ func TestFinishedResultCopiesFromItsFooter(t *testing.T) {
 	tester := newTimedTester(model.TranslationView, TranslationWidth, tallTranslationTestHeight)
 	tester.SetClipboard("before")
 	tester.Frame()
+	if _, ok := tester.Find("复制 DeepL 译文"); ok {
+		t.Fatal("result copy action should remain hidden until hovered")
+	}
+	card, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("result card is missing")
+	}
+	tester.MoveTo(ui.Point{X: card.X + 20, Y: card.Y + 12})
 	if err := tester.Click("复制 DeepL 译文"); err != nil {
 		t.Fatal(err)
 	}
@@ -426,6 +434,11 @@ func TestFinishedResultSpeaksFromItsFooter(t *testing.T) {
 	}
 	tester := newTimedTester(model.TranslationView, TranslationWidth, tallTranslationTestHeight)
 	tester.Frame()
+	card, ok := tester.Find("translation-result-deepl")
+	if !ok {
+		t.Fatal("result card is missing")
+	}
+	tester.MoveTo(ui.Point{X: card.X + 20, Y: card.Y + 12})
 
 	speak, ok := tester.AccessByRole(ui.RoleButton, "朗读 DeepL 译文")
 	if !ok {
@@ -463,7 +476,16 @@ func TestResultSpeechIndicatorFollowsPlayback(t *testing.T) {
 	}
 	tester := newTimedTester(model.TranslationView, TranslationWidth, tallTranslationTestHeight)
 	defer tester.Close()
+	hoverCard := func(id string) {
+		t.Helper()
+		card, ok := tester.Find("translation-result-" + id)
+		if !ok {
+			t.Fatalf("missing result card %q", id)
+		}
+		tester.MoveTo(ui.Point{X: card.X + 20, Y: card.Y + 12})
+	}
 
+	hoverCard("deepl")
 	if err := tester.Click("朗读 DeepL 译文"); err != nil {
 		t.Fatal(err)
 	}
@@ -480,6 +502,7 @@ func TestResultSpeechIndicatorFollowsPlayback(t *testing.T) {
 	}
 	previousFinish := finished
 
+	hoverCard("zhipu")
 	if err := tester.Click("朗读 智谱翻译 译文"); err != nil {
 		t.Fatal(err)
 	}
@@ -491,6 +514,7 @@ func TestResultSpeechIndicatorFollowsPlayback(t *testing.T) {
 	}
 	finished(fmt.Errorf("speech backend failed"))
 	tester.Frame()
+	hoverCard("zhipu")
 	if _, ok := tester.Find("朗读 智谱翻译 译文"); !ok {
 		t.Fatal("the active speaker should return to idle after failure")
 	}
@@ -576,7 +600,7 @@ func TestTogglingAResultKeepsOtherTranslationControlsIntact(t *testing.T) {
 	tester.Frame()
 	tester.Frame()
 	fixed := []string{"translation-input-shell", "源语言", "目标语言", "translation-result-toggle-deepl"}
-	labels := append(fixed, "translation-result-toggle-zhipu", "Sibling translation", "复制 智谱翻译 译文")
+	labels := append(fixed, "translation-result-toggle-zhipu", "Sibling translation")
 	baseline := make(map[string]ui.Rect, len(labels))
 	for _, label := range labels {
 		bounds, ok := tester.Find(label)

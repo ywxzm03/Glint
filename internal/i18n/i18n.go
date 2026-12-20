@@ -159,6 +159,7 @@ type Messages struct {
 	DeleteService           string
 	SelectServicePrompt     string
 	Cancel                  string
+	Back                    string
 	Save                    string
 	Saved                   string
 	Delete                  string
@@ -323,6 +324,7 @@ var zhMessages = Messages{
 	DeleteService:           "删除服务",
 	SelectServicePrompt:     "选择一个服务",
 	Cancel:                  "取消",
+	Back:                    "返回",
 	Save:                    "保存",
 	Saved:                   "已保存",
 	Delete:                  "删除",
@@ -483,6 +485,7 @@ var enMessages = Messages{
 	DeleteService:           "Delete Service",
 	SelectServicePrompt:     "Select a service",
 	Cancel:                  "Cancel",
+	Back:                    "Back",
 	Save:                    "Save",
 	Saved:                   "Saved",
 	Delete:                  "Delete",

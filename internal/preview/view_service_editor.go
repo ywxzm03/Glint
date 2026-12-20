@@ -15,16 +15,59 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const serviceInputPadding = 10
+const (
+	serviceInputPadding = 8
+	serviceRowLabelW    = 96
+)
 
 func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 	definition, ok := catalog.Definition(draft.ProviderID)
 	if !ok {
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
+	t := m.messages()
+	ui.Column().Key("service-editor-pane").Label("service-editor-pane").
+		Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(16)).Children(func() {
+		// Apple drill-in header: ‹ 服务  [Icon] Name    [🗑]
+		ui.Row().Style(s.Width(s.Fill), s.Height(settingsHeadingHeight), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			back := ui.ButtonBase().Key("service-editor-back").Label(t.Back).
+				Style(s.Height(28), s.Padding(0, 8, 0, 4), s.Gap(2), s.Radius(7), s.Cursor(s.CursorPointer),
+					s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+					s.Pressed(s.Background(d.surfaceActive), s.Scale(0.97)), buttonPressMotion)
+			back.Children(func() {
+				ui.Icon(iconBack).Style(s.Width(15), s.Height(15))
+				ui.Text(t.NavServices).Style(s.FontSize(13), s.FontWeight(520))
+			})
+			back.OnClick(func() { m.requestCloseServiceEditor() })
+
+			ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
+
+			providerMark(d, definition.ID, definition.Name, 22)
+			ui.Text(m.currentServiceDisplayName()).Role(ui.RoleHeading).Level(1).
+				Style(s.FontSize(15), s.FontWeight(620), s.TextColor(d.text), s.SingleLine(true))
+			if !m.servicePersisted {
+				ui.Box().Style(s.Padding(2, 6), s.Radius(5), s.Background(d.surfaceActive), s.NoShrink(true)).Children(func() {
+					ui.Text(t.UnsavedBadge).Style(s.FontSize(11), s.FontWeight(560), s.TextColor(d.secondary))
+				})
+			}
+			ui.Spacer()
+			trash := ui.ButtonBase().Key("delete-service").Label(t.DeleteService).
+				Style(s.Width(28), s.Height(28), s.Radius(7), s.Cursor(s.CursorPointer), s.TextColor(d.muted),
+					s.Hover(s.Background(d.errorQuiet), s.TextColor(d.errorText)),
+					s.Pressed(s.Background(d.surfaceActive), s.Scale(0.95)), buttonPressMotion)
+			trash.Children(func() {
+				ui.Icon(iconTrash).Style(s.Width(14.5), s.Height(14.5))
+			})
+			trash.OnClick(func() { m.requestDeleteService() })
+		})
+
 		ui.ScrollView().Key("service-form-"+draft.ID).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			m.serviceForm(d, definition)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.Padding(0, 0, 8, 0)).Children(func() {
+				m.serviceForm(d, definition)
+				if catalog.SupportsModelDiscovery(definition.ID) {
+					m.serviceModelFetchFeedback(d)
+				}
+			})
 		})
 		m.serviceFooter(d)
 		m.serviceModelToast(d)
@@ -32,32 +75,30 @@ func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 }
 
 func (m *Model) serviceForm(
-
 	d design,
 	definition domain.ProviderDefinition,
 ) {
 	t := m.messages()
 	form := ui.Column().Key("service-editor-form").Label(t.ServiceFormLabel).
-		Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius))
+		Style(s.Width(s.Fill), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius), s.Overflow(s.Clip))
 	applyCardElevation(form, d).Children(func() {
 		for index, field := range definition.Fields {
 			if index > 0 {
-
-				ui.Divider().Style(s.Background(d.divider))
+				settingsRowDivider(d)
 			}
 			label := t.ProviderFieldLabel(string(field.Key), field.Label)
-			serviceFieldBlock(d, label, func() {
+			serviceFieldRow(d, label, func() {
 				m.serviceEditorField(d, definition, field, label)
 			})
 		}
 	})
 }
 
-func serviceFieldBlock(d design, label string, control func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-
-		ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(12), s.FontWeight(540), s.TextColor(d.secondary))
-		control()
+func serviceFieldRow(d design, label string, control func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Width(serviceRowLabelW), s.NoShrink(true), s.SingleLine(true),
+			s.FontSize(13), s.FontWeight(500), s.TextColor(d.secondary))
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center)).Children(control)
 	})
 }
 
@@ -79,8 +120,6 @@ func (m *Model) serviceEditorField(
 			}
 			m.invalidateServiceValidation()
 		})
-	case definition.ID == domain.ProviderOpenAI && field.Key == domain.FieldProtocol:
-		m.serviceProtocolControl(d, field, label)
 	case catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldModel:
 		m.serviceModelField(d, label)
 	case field.Kind == domain.ProviderFieldSelect:
@@ -99,9 +138,9 @@ func (m *Model) serviceEditorField(
 
 func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label string, value *ui.Signal[string], secret bool) *ui.TextInputElement {
 	visible := ui.NewSignal(m.SecretVisible[key])
-	shell, focused := serviceInputShell(d, key)
+	shell, focused := serviceInlineInputShell(d, key)
 	if secret {
-		shell.Label("secret-field-" + string(key)).Style(s.PaddingRight(3))
+		shell.Label("secret-field-" + string(key))
 	}
 	var input *ui.TextInputElement
 	shell.Children(func() {
@@ -128,12 +167,12 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 	return input
 }
 
-func serviceInputShell(d design, key domain.ProviderFieldKey) (ui.Element, *ui.Signal[bool]) {
+func serviceInlineInputShell(d design, key domain.ProviderFieldKey) (ui.Element, *ui.Signal[bool]) {
 	focused := ui.NewSignal(false)
-	shell := ui.Row().Key("service-field-"+string(key)).Style(s.Width(s.Fill), s.Height(serviceControlHeight),
-		s.Align(s.Center), s.Background(d.inputBg), s.Radius(serviceControlRadius), s.BorderWidth(1),
-		s.BorderColor(d.border), s.Hover(s.BorderColor(d.borderStrong)),
-		s.When(focused, s.BorderColor(d.accent), s.Shadow(s.BoxShadow{Spread: 2, Color: d.accentQuiet})), buttonMotion)
+	shell := ui.Row().Key("service-field-"+string(key)).Style(s.Width(s.Fill), s.Height(30),
+		s.Align(s.Center), s.Background(s.Transparent), s.Radius(7), s.BorderWidth(1),
+		s.BorderColor(s.Transparent), s.Hover(s.Background(d.inputBg)),
+		s.When(focused, s.Background(d.inputBg), s.BorderColor(d.borderStrong)), buttonMotion)
 	return shell, focused
 }
 
@@ -172,75 +211,40 @@ func secretVisibilityButton(d design, t i18n.Messages, key domain.ProviderFieldK
 	return button
 }
 
-func (m *Model) serviceProtocolControl(d design, field domain.ProviderField, label string) {
-	value := m.ServiceOptions[field.Key]
-	if value == "" {
-		value = field.Default
-	}
-	selected := 0
-	if value == domain.ProtocolResponses {
-		selected = 1
-	}
-	choice := ui.NewSignal(selected)
-	control := ui.Segmented(choice, "Completions", "Responses")
-	control.FillEqually()
-	control.Label(label)
-	control.Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Padding(2), s.Gap(2),
-		s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceControlRadius))
-	for index := range field.Choices {
-		control.Choice(index).Style(s.Radius(5), s.FontSize(12), s.FontWeight(540),
-			s.TextColor(d.muted), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-			s.Checked(s.Background(d.surface), s.TextColor(d.text),
-				s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: d.shadow})))
-	}
-	control.OnChange(func() {
-		index := choice.Peek()
-		if index < 0 || index >= len(field.Choices) {
-			return
-		}
-		m.ServiceOptions[field.Key] = field.Choices[index]
-		m.invalidateServiceValidation()
-	})
-}
-
 func (m *Model) serviceModelField(d design, label string) {
 	value := ui.NewSignal(m.ServiceOptions[domain.FieldModel])
-
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			shell, focused := serviceInputShell(d, domain.FieldModel)
-			shell.Style(s.Width(0), s.Grow(1), s.MinWidth(0))
-			shell.Children(func() {
-				viewport := m.serviceInputViewport(domain.FieldModel)
-				viewport.Children(func() {
-					input := ui.TextInputBase(value)
-					input.Element.Key("service-value-"+string(domain.FieldModel)).Label(label).
-						Style(s.Width(s.Fill), s.MinWidth(serviceInputContentWidth(value.Peek(), false)), s.Height(s.Fill),
-							s.Padding(0, serviceInputPadding), s.Background(s.Transparent), s.CaretColor(d.caret),
-							s.FontSize(serviceLabelSize), s.TextColor(d.text)).
-						OnFocus(func(on bool) {
-							focused.Set(on)
-							if !on {
-								m.closeServiceModelMenu()
-							}
-						}).
-						OnClick(func() {
-							m.openServiceModelMenu(value)
-						}).
-						OnChange(func() {
-							m.serviceModelChanged(value)
-						})
-					input.Element.Role(ui.RoleComboBox).Expanded(m.serviceModelOpen)
-					input.OnTextKey(func(key ui.TextKey) bool {
-						return m.serviceModelKey(value, key.Key, key.Mods)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		shell, focused := serviceInlineInputShell(d, domain.FieldModel)
+		shell.Style(s.Width(0), s.Grow(1), s.MinWidth(0))
+		shell.Children(func() {
+			viewport := m.serviceInputViewport(domain.FieldModel)
+			viewport.Children(func() {
+				input := ui.TextInputBase(value)
+				input.Element.Key("service-value-"+string(domain.FieldModel)).Label(label).
+					Style(s.Width(s.Fill), s.MinWidth(serviceInputContentWidth(value.Peek(), false)), s.Height(s.Fill),
+						s.Padding(0, serviceInputPadding), s.Background(s.Transparent), s.CaretColor(d.caret),
+						s.FontSize(serviceLabelSize), s.TextColor(d.text)).
+					OnFocus(func(on bool) {
+						focused.Set(on)
+						if !on {
+							m.closeServiceModelMenu()
+						}
+					}).
+					OnClick(func() {
+						m.openServiceModelMenu(value)
+					}).
+					OnChange(func() {
+						m.serviceModelChanged(value)
 					})
-					input.AutoComplete(ui.AutoCompleteList)
-					m.serviceModelPopup(d, value, viewport)
+				input.Element.Role(ui.RoleComboBox).Expanded(m.serviceModelOpen)
+				input.OnTextKey(func(key ui.TextKey) bool {
+					return m.serviceModelKey(value, key.Key, key.Mods)
 				})
+				input.AutoComplete(ui.AutoCompleteList)
+				m.serviceModelPopup(d, value, viewport)
 			})
-			m.serviceModelFetchButton(d)
 		})
-		m.serviceModelFetchFeedback(d)
+		m.serviceModelFetchButton(d)
 	})
 }
 
@@ -249,7 +253,7 @@ func (m *Model) serviceModelPopup(d design, value *ui.Signal[string], anchor ui.
 		panel.Key("service-model-popup").
 			Role(ui.RoleListBox).
 			KeepFocus().
-			Style(s.MinWidth(0), s.Width(anchor.Bounds().W), s.Padding(4), s.Radius(8),
+			Style(s.MinWidth(0), s.Width(anchor.Bounds().W), s.Padding(4), s.Radius(9),
 				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
 				s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -5, Color: d.shadow}))
 		ui.ScrollView().TrackScroll(m.serviceModelListScroll).Style(s.Width(s.Fill), s.MaxHeight(216)).Children(func() {
@@ -281,9 +285,9 @@ func (m *Model) serviceModelPopup(d design, value *ui.Signal[string], anchor ui.
 								return "✓"
 							}
 							return ""
-						}).Style(s.Width(12), s.NoShrink(true), s.FontSize(10.5), s.TextColor(d.accentSoft))
+						}).Style(s.Width(12), s.NoShrink(true), s.FontSize(11), s.TextColor(d.accentSoft))
 						ui.Text(model).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-							s.FontSize(11.5), s.FontWeight(520))
+							s.FontSize(12), s.FontWeight(520))
 					})
 				})
 			})
@@ -424,10 +428,10 @@ func (m *Model) serviceModelFetchFeedback(d design) {
 				color = d.accentSoft
 			}
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Height(16), s.Align(s.Center)).Children(func() {
-			if text == "" {
-				return
-			}
+		if text == "" {
+			return
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Align(s.Center)).Children(func() {
 			ui.Text(text).Role(ui.RoleStatus).
 				Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(11), s.FontWeight(520), s.TextColor(color))
 		})
@@ -442,8 +446,8 @@ func (m *Model) serviceModelToast(d design) {
 		}
 		ui.Row().Key("service-model-toast").Label(m.ServiceModelError).
 			Role(ui.RoleStatus).
-			Style(s.Position(s.Absolute), s.Right(2), s.Bottom(50), s.MaxWidth(190),
-				s.Padding(7, 10), s.Gap(7), s.Align(s.Center), s.Radius(7),
+			Style(s.Position(s.Absolute), s.Right(2), s.Bottom(50), s.MaxWidth(210),
+				s.Padding(7, 10), s.Gap(7), s.Align(s.Center), s.Radius(8),
 				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.errorText.Alpha(0.35)),
 				s.Shadow(s.BoxShadow{Y: 5, Blur: 16, Spread: -4, Color: d.shadow}),
 				ui.Animate(&ui.Transition{
@@ -453,7 +457,7 @@ func (m *Model) serviceModelToast(d design) {
 				s.Enter(s.Y(4), s.Opacity(0)), s.Exit(s.Y(2), s.Opacity(0))).Children(func() {
 			ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(d.errorText))
 			ui.Text(m.ServiceModelError).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(2),
-				s.FontSize(10.5), s.FontWeight(520), s.TextColor(d.errorText))
+				s.FontSize(11), s.FontWeight(520), s.TextColor(d.errorText))
 		})
 	})
 }
@@ -492,17 +496,17 @@ func (m *Model) serviceModelFetchButton(d design) {
 		Disabled(func() bool {
 			return loading() || m.ServiceSecretsLoading
 		}).
-		Style(s.Width(84), s.Height(serviceControlHeight), s.Radius(serviceControlRadius),
-			s.Cursor(s.CursorPointer), s.Background(d.elevated), s.BorderWidth(1),
+		Style(s.Height(26), s.Padding(0, 10), s.Radius(6), s.NoShrink(true),
+			s.Cursor(s.CursorPointer), s.Background(d.inputBg), s.BorderWidth(1),
 			s.BorderColor(d.border), s.TextColor(d.secondary),
 			s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong), s.TextColor(d.text)),
 			s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
-			s.Disabled(s.Background(d.surface), s.BorderColor(d.divider), s.TextColor(d.muted)), buttonPressMotion)
-	applyCardElevation(button, d).Children(func() {
+			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.divider), s.TextColor(d.disabledText)), buttonPressMotion)
+	button.Children(func() {
 		ui.Dynamic(func() {
 			if loading() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Spinner().Label(t.FetchingModels).Style(s.Width(12), s.Height(12))
+				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Spinner().Label(t.FetchingModels).Style(s.Width(11), s.Height(11))
 					ui.Text(t.FetchingModels).Style(s.FontSize(11), s.FontWeight(540))
 				})
 				return
@@ -526,27 +530,37 @@ func (m *Model) serviceSelect(d design, field domain.ProviderField, fieldLabel s
 	for i, choice := range field.Choices {
 		labels[i] = serviceChoiceLabel(t, field.Key, choice)
 	}
-	ui.Select(selected, labels).Key("service-value-"+field.Key).Label(fieldLabel).
-		Style(s.Width(s.Fill), s.Height(serviceControlHeight), s.Padding(0, 10), s.Radius(serviceControlRadius),
-			s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Cursor(s.CursorPointer), s.FontSize(serviceLabelSize)).
-		OnChange(func() {
-			for i, label := range labels {
-				if label == selected.Peek() {
-					m.ServiceOptions[field.Key] = field.Choices[i]
-					m.invalidateServiceValidation()
-					return
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+		ui.Select(selected, labels).Key("service-value-"+field.Key).Label(fieldLabel).
+			Style(s.Width(136), s.Height(28), s.Padding(0, 10), s.Radius(7),
+				s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Cursor(s.CursorPointer), s.FontSize(12)).
+			OnChange(func() {
+				for i, label := range labels {
+					if label == selected.Peek() {
+						m.ServiceOptions[field.Key] = field.Choices[i]
+						m.invalidateServiceValidation()
+						return
+					}
 				}
-			}
-		})
+			})
+	})
 }
 
 func serviceChoiceLabel(t i18n.Messages, field domain.ProviderFieldKey, value string) string {
-	if field == domain.FieldMode {
+	switch field {
+	case domain.FieldMode:
 		switch value {
 		case "default":
 			return t.ModeGeneral
 		case "text_block":
 			return t.ModeTextBlock
+		}
+	case domain.FieldProtocol:
+		switch value {
+		case domain.ProtocolCompletions:
+			return "Completions"
+		case domain.ProtocolResponses:
+			return "Responses"
 		}
 	}
 	return value
@@ -556,7 +570,6 @@ func (m *Model) serviceFooter(d design) {
 	t := m.messages()
 	ui.Column().Key("service-action-bar").Label(t.ServiceActionsLabel).
 		Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 0), s.Gap(8)).Children(func() {
-		ui.Divider().Style(s.Background(d.divider))
 		ui.Dynamic(func() {
 			m.serviceStatus.Get()
 			if m.SettingsNotice != "" {
@@ -605,7 +618,7 @@ func serviceActionButton(d design, key string, label func() string, primary bool
 		hover, pressed, hoverBorder = d.primaryHover, d.primaryPress, d.primaryHover
 	}
 	button := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).
-		Style(s.Width(78), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
+		Style(s.Width(76), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
 			s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(ink),
 			s.Hover(s.Background(hover), s.BorderColor(hoverBorder)), s.Pressed(s.Background(pressed), s.Scale(0.975)),
 			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.border), s.TextColor(d.disabledText)), buttonPressMotion)
