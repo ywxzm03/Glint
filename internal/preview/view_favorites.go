@@ -51,7 +51,7 @@ func (m *Model) favoritesListPane(d design) {
 		})
 
 		ui.ScrollView().Key("favorites-list-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(2, 10, 14, 10)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(2, 10, 14, 10)).Children(func() {
 				ui.Dynamic(func() {
 					m.favoritesView.Get()
 					selected, _ := m.selectedFavorite()
@@ -66,22 +66,27 @@ func (m *Model) favoritesListPane(d design) {
 
 func (m *Model) favoriteListItem(d design, item domain.Favorite, selected bool) {
 	attrs := []s.Attr{
-		s.Width(s.Fill), s.Padding(10, 11), s.Radius(9), s.Cursor(s.CursorPointer),
-		s.BorderWidth(1), s.BorderColor(s.Transparent), s.Align(s.Start), s.Justify(s.Start),
+		s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Radius(10), s.Cursor(s.CursorPointer),
+		s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border),
+		s.Align(s.Center), s.Justify(s.Start),
 		s.Pressed(s.Scale(0.985)), buttonPressMotion,
+	}
+	if !d.dark && !selected {
+		attrs = append(attrs, s.Background(d.inputBg))
 	}
 	if selected {
 		if d.dark {
-			attrs = append(attrs, s.Background(d.surfaceHover), s.BorderColor(d.borderStrong))
+			attrs = append(attrs, s.Background(d.surfaceHover))
 		} else {
-			attrs = append(attrs, s.Background(d.surface), s.BorderColor(d.border))
+			attrs = append(attrs, s.Background(d.surface))
 		}
+		attrs = append(attrs, s.BorderColor(d.borderStrong))
 	} else {
-		attrs = append(attrs, s.Hover(s.Background(d.surfaceHover)))
+		attrs = append(attrs, s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong)))
 	}
 	button := ui.ButtonBase().Key("favorite-item-" + item.ID).Label(item.SourceText).
 		Checked(selected).Style(attrs...)
-	if selected && !d.dark {
+	if selected {
 		applyCardElevation(button, d)
 	}
 	button.Children(func() {
@@ -89,10 +94,10 @@ func (m *Model) favoriteListItem(d design, item domain.Favorite, selected bool) 
 		weight := s.Weight(480)
 		if selected {
 			ink = d.text
-			weight = 540
+			weight = 560
 		}
 		ui.Text(favoritePreviewText(item.SourceText)).Style(s.Width(s.Fill), s.MinWidth(0),
-			s.FontSize(13), s.FixedLineHeight(18), s.FontWeight(weight),
+			s.FontSize(13.5), s.FixedLineHeight(20), s.FontWeight(weight),
 			s.SingleLine(true), s.Ellipsis("..."), s.TextColor(ink))
 	})
 	button.OnClick(func() {
