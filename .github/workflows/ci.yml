@@ -74,12 +74,12 @@ jobs:
           CGO_ENABLED: '0'
         run: go tool mygo build -sign - -skip-dmg -skip-notarize
 
-      - name: Build Windows executable
+      - name: Build Windows executables
         if: runner.os == 'Windows'
-        run: go tool mygo build -platform windows/amd64 -skip-installer
+        run: go tool mygo build -platform windows/amd64,windows/arm64 -skip-installer
 
       - name: Build Linux packages
         if: runner.os == 'Linux'
         env:
           CGO_ENABLED: '0'
-        run: go tool mygo build -platform linux/amd64
+        run: go tool mygo build -platform linux/amd64,linux/arm64

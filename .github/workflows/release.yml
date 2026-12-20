@@ -23,10 +23,29 @@ jobs:
         include:
           - os: macos-latest
             target: darwin-universal
-            installer: '*.dmg'
+            platform: darwin/universal
+            packages: '*.dmg'
+            package_count: 1
           - os: windows-latest
             target: windows-amd64
-            installer: '*-setup-*-amd64.exe'
+            platform: windows/amd64
+            packages: '*-setup-*-amd64.exe'
+            package_count: 1
+          - os: windows-latest
+            target: windows-arm64
+            platform: windows/arm64
+            packages: '*-setup-*-arm64.exe'
+            package_count: 1
+          - os: ubuntu-latest
+            target: linux-amd64
+            platform: linux/amd64
+            packages: '*.deb *.rpm'
+            package_count: 2
+          - os: ubuntu-latest
+            target: linux-arm64
+            platform: linux/arm64
+            packages: '*.deb *.rpm'
+            package_count: 2
     env:
       CGO_ENABLED: '0'
     steps:
@@ -68,30 +87,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
-          go tool mygo build -platform darwin/universal -o dist -sign - -skip-notarize
+          go tool mygo build -platform ${{ matrix.platform }} -o dist -sign - -skip-notarize
           app=dist/darwin-universal/Glint.app
           lipo "$app/Contents/MacOS/Glint" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
 
-      - name: Build Windows x64 installer and update archive
+      - name: Build Windows installer and update archive
         if: runner.os == 'Windows'
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: go tool mygo build -platform windows/amd64 -o dist
+        run: go tool mygo build -platform ${{ matrix.platform }} -o dist
+
+      - name: Build Linux packages and update archive
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: go tool mygo build -platform ${{ matrix.platform }} -o dist
 
       - name: Stage release assets
         shell: bash
         run: |
           shopt -s nullglob
           out="dist/${{ matrix.target }}"
-          installers=($out/${{ matrix.installer }})
+          read -r -a package_patterns <<< "${{ matrix.packages }}"
+          packages=()
+          for pattern in "${package_patterns[@]}"; do
+            packages+=("$out"/$pattern)
+          done
           archives=("$out"/*-"${{ matrix.target }}".tar.gz)
           manifest="$out/update-${{ matrix.target }}.json"
           deltas=("$out"/*-"${{ matrix.target }}".delta)
 
-          if [[ ${#installers[@]} -ne 1 || ! -s "${installers[0]}" ]]; then
-            echo "Expected installer matching $out/${{ matrix.installer }}." >&2
+          if [[ ${#packages[@]} -ne ${{ matrix.package_count }} ]]; then
+            echo "Expected ${{ matrix.package_count }} package(s) in $out, found ${#packages[@]}." >&2
             exit 1
           fi
           if [[ ${#archives[@]} -ne 1 || ! -s "${archives[0]}" ]]; then
@@ -105,7 +135,7 @@ jobs:
 
           rm -rf release-assets
           mkdir -p release-assets
-          cp "${installers[0]}" "${archives[0]}" "$manifest" release-assets/
+          cp "${packages[@]}" "${archives[0]}" "$manifest" release-assets/
           if [[ ${#deltas[@]} -gt 0 ]]; then
             cp "${deltas[@]}" release-assets/
           fi
@@ -141,25 +171,38 @@ jobs:
         run: |
           shopt -s nullglob
           mac=(packages/*.dmg)
-          windows=(packages/*-setup-*-amd64.exe)
-          mac_archive=(packages/*-darwin-universal.tar.gz)
-          windows_archive=(packages/*-windows-amd64.tar.gz)
+          windows_amd64=(packages/*-setup-*-amd64.exe)
+          windows_arm64=(packages/*-setup-*-arm64.exe)
+          linux_amd64=(packages/*_amd64.deb packages/*x86_64.rpm packages/*-linux-amd64.tar.gz)
+          linux_arm64=(packages/*_arm64.deb packages/*aarch64.rpm packages/*-linux-arm64.tar.gz)
           deltas=(packages/*.delta)
-          manifests=(packages/update-darwin-universal.json packages/update-windows-amd64.json)
+          manifests=(packages/update-darwin-universal.json packages/update-windows-amd64.json packages/update-windows-arm64.json packages/update-linux-amd64.json packages/update-linux-arm64.json)
 
-          for required in \
-            "${mac[0]:-}" \
-            "${windows[0]:-}" \
-            "${mac_archive[0]:-}" \
-            "${windows_archive[0]:-}" \
-            "${manifests[@]}"; do
-            if [[ ! -s "$required" ]]; then
-              echo "Missing required release asset: $required" >&2
+          require_assets() {
+            local label="$1"
+            local expected="$2"
+            shift 2
+            if [[ $# -ne "$expected" ]]; then
+              echo "Expected $expected $label asset(s), found $#." >&2
               exit 1
             fi
-          done
+            local asset
+            for asset in "$@"; do
+              if [[ ! -s "$asset" ]]; then
+                echo "Missing required release asset: $asset" >&2
+                exit 1
+              fi
+            done
+          }
 
-          payloads=("${mac[@]}" "${windows[@]}" "${mac_archive[@]}" "${windows_archive[@]}" "${deltas[@]}")
+          require_assets "macOS" 1 "${mac[@]}"
+          require_assets "Windows amd64" 1 "${windows_amd64[@]}"
+          require_assets "Windows arm64" 1 "${windows_arm64[@]}"
+          require_assets "Linux amd64" 3 "${linux_amd64[@]}"
+          require_assets "Linux arm64" 3 "${linux_arm64[@]}"
+          require_assets "update manifest" 5 "${manifests[@]}"
+
+          payloads=("${mac[@]}" "${windows_amd64[@]}" "${windows_arm64[@]}" "${linux_amd64[@]}" "${linux_arm64[@]}" "${deltas[@]}")
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Upload archives and deltas before manifests so clients never fetch a manifest pointing to missing files.
             gh release upload "$GITHUB_REF_NAME" "${payloads[@]}" --repo "$GITHUB_REPOSITORY" --clobber
