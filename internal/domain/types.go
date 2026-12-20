@@ -1,6 +1,9 @@
 package domain
 
-import "maps"
+import (
+	"maps"
+	"time"
+)
 
 type ProviderID string
 
@@ -220,4 +223,21 @@ type Event struct {
 	Result     *ServiceResult `json:"result,omitempty"`
 	Task       *TaskSnapshot  `json:"task,omitempty"`
 	OCRPreview *OCRPreview    `json:"-"`
+}
+
+type FavoriteTranslation struct {
+	ServiceID   string     `json:"service_id"`
+	ProviderID  ProviderID `json:"provider_id,omitempty"`
+	ServiceName string     `json:"service_name"`
+	Text        string     `json:"text"`
+	Target      string     `json:"target,omitempty"`
+}
+
+type Favorite struct {
+	ID           string                `json:"id"`
+	SourceText   string                `json:"source_text"`
+	SourceLang   string                `json:"source_lang"`
+	TargetLang   string                `json:"target_lang"`
+	Translations []FavoriteTranslation `json:"translations,omitempty"`
+	CreatedAt    time.Time             `json:"created_at"`
 }
