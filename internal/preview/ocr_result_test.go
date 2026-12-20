@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"glint/internal/domain"
+	"glint/internal/settings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -341,5 +342,113 @@ func TestOCRPreviewCapsDecodedBitmapAndShowsDownscaledNotice(t *testing.T) {
 	model.ClearOCRResult()
 	if model.HasOCRResult() || model.ocrResultDownscaled || model.ocrResultText != "" || model.ocrResultBlocks != nil {
 		t.Fatal("ClearOCRResult did not release all OCR state")
+	}
+}
+
+func TestOCRTranslationProviderLivesInOCRWindow(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	model := NewModel()
+	cfg := model.Config
+	cfg.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "openai", ProviderID: domain.ProviderOpenAI, Name: "OpenAI", Enabled: true},
+	}
+	model.SetConfig(cfg)
+	var savedID string
+	model.SettingsCommands.SavePreferences = func(next settings.Config) (settings.Config, error) {
+		savedID = next.OCRTranslationServiceID
+		return next, nil
+	}
+
+	settingsTester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	defer settingsTester.Close()
+	if err := settingsTester.Click("OCR"); err != nil {
+		t.Fatal(err)
+	}
+	if settingsTester.HasText("翻译供应商") {
+		t.Fatal("OCR settings should no longer display translation provider selection")
+	}
+
+	var requests int
+	model.OnOCRTranslate = func(req domain.TranslateRequest, complete func(string, error)) func() {
+		requests++
+		complete("译文", nil)
+		return nil
+	}
+	if err := model.SetOCRPreview(domain.OCRPreview{
+		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
+		Text:  "Hello OCR",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ocrTester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	defer ocrTester.Close()
+	providerBounds, ok := ocrTester.Find("翻译供应商")
+	if !ok {
+		t.Fatal("OCR toolbar is missing the compact translation provider button")
+	}
+	if providerBounds.W > 48 || providerBounds.H > 28 {
+		t.Fatalf("ocr-translation-provider = %+v, want a compact button", providerBounds)
+	}
+	if err := ocrTester.Click("翻译"); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 0 || !ocrTester.HasText("请先选择翻译服务") {
+		t.Fatalf("without a selected provider: requests=%d", requests)
+	}
+	model.selectOCRTranslationService("openai")
+	ocrTester.Frame()
+	if savedID != "openai" || requests != 1 {
+		t.Fatalf("after selecting provider: savedID=%q requests=%d", savedID, requests)
+	}
+	if _, ok := ocrTester.AccessByRole(ui.RoleTextField, "OCR 译文"); !ok {
+		t.Fatal("selecting a provider after a missing-provider error should re-translate")
+	}
+}
+
+func TestOCRTranslationProviderPersistsAcrossRestart(t *testing.T) {
+	store, err := settings.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := settings.DefaultConfig()
+	initial.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true, Options: domain.ServiceOptions{domain.FieldModel: "glm-4-flash"}},
+	}
+	savedInitial, err := store.Save(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manager1 := settings.NewManager(settings.ManagerOptions{Store: store, Initial: savedInitial})
+	model1 := NewModel()
+	model1.SetConfig(manager1.Current())
+	model1.SettingsCommands.SavePreferences = manager1.SavePreferences
+	unsub := manager1.Subscribe(func(_, saved settings.Config) {
+		model1.SetConfig(saved)
+	})
+
+	model1.selectOCRTranslationService("zhipu")
+	unsub()
+	manager1.Close()
+
+	// Simulate restarting the application with a fresh store, manager, and model.
+	reloadedCfg, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager2 := settings.NewManager(settings.ManagerOptions{Store: store, Initial: reloadedCfg})
+	defer manager2.Close()
+	model2 := NewModel()
+	model2.SetConfig(manager2.Current())
+
+	service, ok := model2.Config.OCRTranslationService()
+	if !ok || service.ID != "zhipu" {
+		t.Fatalf("after restart OCRTranslationService() = (%+v, %v), want zhipu", service, ok)
 	}
 }

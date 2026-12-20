@@ -43,6 +43,7 @@ type Config struct {
 	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
 	OCRAutoCopy                   bool                     `json:"ocr_auto_copy"`
 	OCRAutoTranslate              bool                     `json:"ocr_auto_translate"`
+	OCRPinOnSelectionTranslate    bool                     `json:"ocr_pin_on_selection_translate"`
 	OCRTranslationServiceID       string                   `json:"ocr_translation_service_id,omitempty"`
 }
 
@@ -55,12 +56,14 @@ func DefaultConfig() Config {
 			Screenshot: "Alt+S",
 			OCR:        "Alt+Shift+S",
 		},
-		Services:                  []domain.ServiceInstance{},
-		DefaultTarget:             "zh-Hans",
-		KeepTranslationParagraphs: true,
-		Theme:                     "dark",
-		Language:                  "system",
-		KeepOCRParagraphs:         true,
+		Services:                   []domain.ServiceInstance{},
+		DefaultTarget:              "zh-Hans",
+		KeepTranslationParagraphs:  true,
+		Theme:                      "dark",
+		Language:                   "system",
+		KeepOCRParagraphs:          true,
+		OCRAutoCopy:                false,
+		OCRPinOnSelectionTranslate: false,
 	}
 }
 

@@ -25,8 +25,8 @@ func TestDefaultConfig(t *testing.T) {
 		cfg.Hotkeys.OCR != "Alt+Shift+S" {
 		t.Fatalf("unexpected default hotkeys: %+v", cfg.Hotkeys)
 	}
-	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || cfg.OCRAutoCopy || cfg.OCRAutoTranslate {
-		t.Fatal("default output settings should keep paragraphs with OCR auto-copy and auto-translate off")
+	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || cfg.OCRAutoCopy || cfg.OCRAutoTranslate || cfg.OCRPinOnSelectionTranslate {
+		t.Fatal("default output settings should keep paragraphs with OCR auto-copy, auto-translate, and pin-on-selection off")
 	}
 	if cfg.OCRServiceID != "" || len(cfg.Services) != 0 {
 		t.Fatalf("default OCR service = %q services=%+v", cfg.OCRServiceID, cfg.Services)
@@ -44,6 +44,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	cfg.Theme = "light"
 	cfg.OCRAutoCopy = true
 	cfg.OCRAutoTranslate = true
+	cfg.OCRPinOnSelectionTranslate = true
 	cfg.OCRTranslationServiceID = "ocr-deepl"
 	cfg.Services = []domain.ServiceInstance{{
 		ID: "ocr-deepl", Name: "OCR DeepL", ProviderID: domain.ProviderDeepL, Enabled: true,
@@ -61,7 +62,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, ok := loaded.OCRTranslationService()
-	if loaded.Theme != "light" || !loaded.OCRAutoCopy || !loaded.OCRAutoTranslate || !ok || service.ID != "ocr-deepl" {
+	if loaded.Theme != "light" || !loaded.OCRAutoCopy || !loaded.OCRAutoTranslate || !loaded.OCRPinOnSelectionTranslate || !ok || service.ID != "ocr-deepl" {
 		t.Fatalf("loaded config = %+v", loaded)
 	}
 }

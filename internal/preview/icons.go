@@ -92,14 +92,14 @@ func providerMark(d design, providerID domain.ProviderID, name string, size floa
 	radius := size * 0.24
 
 	if bitmap := previewProviderIcon(providerID, name); bitmap != nil {
-		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.BorderWidth(1), s.BorderColor(d.divider), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Image(bitmap).Style(s.Width(size), s.Height(size))
+		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.divider), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Image(bitmap).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		return
 	}
 	if name == "Glint" {
 		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(size), s.Height(size))
+			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		return
 	}

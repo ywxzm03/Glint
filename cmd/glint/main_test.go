@@ -69,6 +69,9 @@ func (recordingTranslationUI) updateTranslation(func())         {}
 func (recordingTranslationUI) hideSettings()                    {}
 func (recordingTranslationUI) hideTranslation()                 {}
 func (recordingTranslationUI) hideOCRResult()                   {}
+func (recordingTranslationUI) ocrWindowFocused() bool           { return false }
+func (recordingTranslationUI) pinOCRResult()                    {}
+func (recordingTranslationUI) retainOCRForTranslation()         {}
 func (recordingTranslationUI) showTranslation()                 {}
 func (recordingTranslationUI) showOCRResult(domain.OCRPreview)  {}
 func (recordingTranslationUI) resetTranslationSize()            {}
@@ -382,5 +385,79 @@ func TestOCRResultWindowOpensOnlyForSuccessfulScreenshotOCR(t *testing.T) {
 	snapshot.Action = domain.ScreenshotTranslate
 	if shouldPresentOCRResult(domain.Event{Kind: "task_done", OCRPreview: previewData}, snapshot) {
 		t.Fatal("screenshot translation should keep using the translation window")
+	}
+}
+
+type ocrSelectionTestUI struct {
+	recordingTranslationUI
+	ocrFocused bool
+	events     chan string
+}
+
+func (u *ocrSelectionTestUI) updateTranslation(fn func()) { fn() }
+func (u *ocrSelectionTestUI) ocrWindowFocused() bool      { return u.ocrFocused }
+func (u *ocrSelectionTestUI) pinOCRResult()               { u.events <- "pin" }
+func (u *ocrSelectionTestUI) retainOCRForTranslation()    { u.events <- "retain" }
+func (u *ocrSelectionTestUI) showTranslation()            { u.events <- "show" }
+
+type staticSelectionReader struct{ text string }
+
+func (r staticSelectionReader) ReadSelection(context.Context, string) (string, error) {
+	return r.text, nil
+}
+
+func TestSelectionTranslationFromOCRWindowPreservesOrPinsOCR(t *testing.T) {
+	cases := []struct {
+		name       string
+		ocrFocused bool
+		autoPin    bool
+		want       []string
+	}{
+		{name: "from OCR default off retains window", ocrFocused: true, autoPin: false, want: []string{"retain", "show"}},
+		{name: "from OCR auto pin on pins window", ocrFocused: true, autoPin: true, want: []string{"pin", "show"}},
+		{name: "from external app does not touch OCR", ocrFocused: false, autoPin: true, want: []string{"show"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model := preview.NewModel()
+			cfg := model.Config
+			cfg.OCRPinOnSelectionTranslate = tc.autoPin
+			model.SetConfig(cfg)
+			uiStub := &ocrSelectionTestUI{
+				ocrFocused: tc.ocrFocused,
+				events:     make(chan string, 8),
+			}
+			translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
+			controller := newTranslationController(
+				model,
+				uiStub,
+				func() string { return "ocr-pid" },
+				workflow.Ports{
+					Selection: staticSelectionReader{text: "hello"},
+					Options: func() workflow.QueryOptions {
+						return workflow.QueryOptions{Services: []domain.ServiceInstance{{ID: "deepl", Enabled: true}}}
+					},
+					Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
+				},
+			)
+			t.Cleanup(controller.Close)
+
+			controller.OpenSelection()
+
+			var got []string
+			for len(got) < len(tc.want) {
+				select {
+				case ev := <-uiStub.events:
+					got = append(got, ev)
+				case <-time.After(2 * time.Second):
+					t.Fatalf("timed out waiting for UI events; got %v, want %v", got, tc.want)
+				}
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("events = %v, want %v", got, tc.want)
+				}
+			}
+		})
 	}
 }

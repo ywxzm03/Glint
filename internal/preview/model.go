@@ -136,6 +136,7 @@ type Model struct {
 	serviceStatus *ui.Signal[uint64]
 	shortcutView  *ui.Signal[uint64]
 	ocrView       *ui.Signal[uint64]
+	ocrPinnedView *ui.Signal[bool]
 	updateView    *ui.Signal[uint64]
 
 	AppVersion               string
@@ -209,6 +210,7 @@ func NewModel() *Model {
 		serviceStatus:          ui.NewSignal(uint64(0)),
 		shortcutView:           ui.NewSignal(uint64(0)),
 		ocrView:                ui.NewSignal(uint64(0)),
+		ocrPinnedView:          ui.NewSignal(false),
 		ocrTranslation:         ui.NewSignal(ocrTranslationState{}),
 		updateView:             ui.NewSignal(uint64(0)),
 		resultsScroll:          ui.NewScrollState(),

@@ -56,6 +56,19 @@ func (m *Model) HasOCRResult() bool {
 	return m.ocrResultImage != nil
 }
 
+func (m *Model) SetOCRResultPinned(pinned bool) {
+	if m.OCRResultPinned == pinned {
+		return
+	}
+	m.OCRResultPinned = pinned
+	if m.ocrPinnedView != nil {
+		m.ocrPinnedView.Set(pinned)
+	}
+	if m.OnOCRResultPinChange != nil {
+		m.OnOCRResultPinChange(pinned)
+	}
+}
+
 func (m *Model) OCRResultView() {
 	m.themedView(func(d design) {
 		ui.DynamicOn(m.ocrView.Get, func(uint64) { m.ocrResultContent(d) })
@@ -66,14 +79,11 @@ func (m *Model) ocrResultContent(d design) {
 	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 12, 12), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
-			pinButton(d, t, m.OCRResultPinned, func() {
-				m.OCRResultPinned = !m.OCRResultPinned
-				if m.OnOCRResultPinChange != nil {
-					m.OnOCRResultPinChange(m.OCRResultPinned)
-				}
+			m.ocrPinnedView.Set(m.OCRResultPinned)
+			pinButtonSignal(d, t, m.ocrPinnedView, func() {
+				m.SetOCRResultPinned(!m.OCRResultPinned)
 			})
 			ui.Spacer()
-			ui.Text("OCR").Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.5), s.TextColor(d.muted))
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
 
@@ -152,6 +162,8 @@ func (m *Model) ocrResultContent(d design) {
 						ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
 						compactLanguageButton(d, "ocr-target-language", func() string { return m.ocrTranslation.Get().target },
 							t.TargetLabel, "", t.IsEnglish(), m.selectOCRTarget)
+						ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
+						m.ocrProviderButton(d)
 					})
 					ui.Spacer()
 					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(displayedText())) }

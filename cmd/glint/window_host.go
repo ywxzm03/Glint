@@ -39,18 +39,19 @@ type windowHost struct {
 	installed  bool
 	stopping   bool
 
-	settingsWindow    *mygo.Window
-	settingsBounds    mygo.Rectangle
-	translationWindow *mygo.Window
-	ocrWindow         *mygo.Window
-	ocrWindowReady    bool
-	tray              *mygo.Tray
-	settingsRequested bool
-	themeSource       mygo.ThemeSource
-	themeUnsub        func()
-	localeSetting     string
-	localeSynced      bool
-	localeUnsub       func()
+	settingsWindow            *mygo.Window
+	settingsBounds            mygo.Rectangle
+	translationWindow         *mygo.Window
+	ocrWindow                 *mygo.Window
+	ocrWindowReady            bool
+	ocrRetainedForTranslation bool
+	tray                      *mygo.Tray
+	settingsRequested         bool
+	themeSource               mygo.ThemeSource
+	themeUnsub                func()
+	localeSetting             string
+	localeSynced              bool
+	localeUnsub               func()
 
 	shortcutChords   []string
 	shortcutCapture  bool
@@ -314,8 +315,11 @@ func (h *windowHost) createOCRWindow() {
 		e.PreventDefault()
 		h.dismissOCRWindow(w)
 	})
+	w.OnFocus(func() {
+		h.ocrRetainedForTranslation = false
+	})
 	w.OnBlur(func() {
-		if !h.model.OCRResultPinned {
+		if !h.model.OCRResultPinned && !h.ocrRetainedForTranslation {
 			h.dismissOCRWindow(w)
 		}
 	})
@@ -343,6 +347,7 @@ func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
 	}
 	h.ocrWindow = nil
 	h.ocrWindowReady = false
+	h.ocrRetainedForTranslation = false
 	h.model.OnOCRResultPinChange = nil
 	h.model.ClearOCRResult()
 	if !w.IsDestroyed() {
@@ -791,10 +796,33 @@ func (h *windowHost) hideSettings() {
 
 func (h *windowHost) hideTranslation() {
 	h.stopTranslationResize()
+	h.ocrRetainedForTranslation = false
 	h.model.SetTranslationVisible(false)
 	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
 		h.translationWindow.Hide()
 	}
+}
+
+func (h *windowHost) ocrWindowFocused() bool {
+	return h.ocrWindow != nil && !h.ocrWindow.IsDestroyed() &&
+		h.ocrWindow.IsVisible() && h.ocrWindow.IsFocused()
+}
+
+func (h *windowHost) pinOCRResult() {
+	w := h.ocrWindow
+	if w == nil || w.IsDestroyed() {
+		return
+	}
+	h.ocrRetainedForTranslation = false
+	h.model.SetOCRResultPinned(true)
+	w.Update(func() {})
+}
+
+func (h *windowHost) retainOCRForTranslation() {
+	if h.ocrWindow == nil || h.ocrWindow.IsDestroyed() || !h.ocrWindow.IsVisible() {
+		return
+	}
+	h.ocrRetainedForTranslation = true
 }
 
 func (h *windowHost) hideOCRResult() {
@@ -856,6 +884,7 @@ func (h *windowHost) isIdle() bool {
 }
 
 func (h *windowHost) hideUnpinned() {
+	h.ocrRetainedForTranslation = false
 	if h.translationWindow != nil && !h.model.Pinned {
 		h.hideTranslation()
 	}

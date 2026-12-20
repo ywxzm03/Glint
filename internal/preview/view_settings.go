@@ -274,40 +274,9 @@ func (m *Model) ocrPage(d design) {
 	})
 
 	settingsGroup(d, t.TranslationGroup, func() {
-		ui.DynamicOn(m.configView.Get, func(uint64) { m.ocrTranslationProviderRow(d) })
-		settingsRowDivider(d)
 		m.configToggleRow(d, t.OCRAutoTranslate, &m.Config.OCRAutoTranslate)
-	})
-}
-
-func (m *Model) ocrTranslationProviderRow(d design) {
-	t := m.messages()
-	services := m.enabledTranslationServices()
-	options := []string{t.OCRChooseTranslationProvider}
-	names := map[string]int{options[0]: 1}
-	for _, service := range services {
-		names[service.Name]++
-	}
-	for i, service := range services {
-		label := service.Name
-		if names[label] > 1 {
-			label = fmt.Sprintf("%s (%d)", label, i+1)
-		}
-		options = append(options, label)
-	}
-	m.selectRow(d, "settings-ocr-translation-provider", t.OCRTranslationProvider, options, func() string {
-		for i, service := range services {
-			if service.ID == m.Config.OCRTranslationServiceID {
-				return options[i+1]
-			}
-		}
-		return options[0]
-	}, func(index int) {
-		m.Config.OCRTranslationServiceID = ""
-		if index > 0 {
-			m.Config.OCRTranslationServiceID = services[index-1].ID
-		}
-		m.savePreferences()
+		settingsRowDivider(d)
+		m.configToggleRow(d, t.OCRPinOnSelectionTranslate, &m.Config.OCRPinOnSelectionTranslate)
 	})
 }
 
@@ -320,7 +289,7 @@ func (m *Model) aboutPage(d design) {
 		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
 			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
 		applyCardElevation(emblem, d).Children(func() {
-			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(48), s.Height(48))
+			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))

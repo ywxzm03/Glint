@@ -13,6 +13,9 @@ type translationUI interface {
 	hideSettings()
 	hideTranslation()
 	hideOCRResult()
+	ocrWindowFocused() bool
+	pinOCRResult()
+	retainOCRForTranslation()
 	showTranslation()
 	showOCRResult(domain.OCRPreview)
 	resetTranslationSize()
@@ -20,10 +23,11 @@ type translationUI interface {
 }
 
 type translationController struct {
-	model           *preview.Model
-	ui              translationUI
-	selectionTarget func() string
-	workflow        *workflow.Coordinator
+	model            *preview.Model
+	ui               translationUI
+	selectionTarget  func() string
+	workflow         *workflow.Coordinator
+	selectionFromOCR bool
 }
 
 var _ translationActions = (*translationController)(nil)
@@ -52,6 +56,7 @@ func (c *translationController) Close() {
 }
 
 func (c *translationController) OpenInput() {
+	c.selectionFromOCR = false
 	c.model.PrepareInputTranslation()
 	c.ui.resetTranslationSize()
 	c.ui.showTranslation()
@@ -61,10 +66,12 @@ func (c *translationController) OpenInput() {
 
 func (c *translationController) OpenSelection() {
 	target := c.selectionTarget()
+	fromOCR := c.ui.ocrWindowFocused()
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
 	c.model.PrepareExternalTranslation()
 	c.ui.resetTranslationSize()
+	c.selectionFromOCR = fromOCR
 	c.begin(workflow.BeginCommand{
 		Intent:          domain.Intent{Action: domain.SelectionTranslate},
 		SelectionTarget: target,
@@ -80,6 +87,7 @@ func (c *translationController) OpenScreenshotOCR() {
 }
 
 func (c *translationController) startScreenshot(action domain.Action) {
+	c.selectionFromOCR = false
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
 	if action == domain.ScreenshotOCR {
@@ -99,6 +107,7 @@ func (c *translationController) begin(command workflow.BeginCommand) {
 }
 
 func (c *translationController) SubmitInput(text string) {
+	c.selectionFromOCR = false
 	c.model.ShowDemo = false
 	c.model.ResetTask()
 	c.ui.resetTranslationSize()
@@ -153,6 +162,14 @@ func (c *translationController) handleEvent(event domain.Event) {
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
 			if event.Phase == "translate" ||
 				event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
+				if task.Action == domain.SelectionTranslate && c.selectionFromOCR {
+					if event.Phase == "translate" && c.model.Config.OCRPinOnSelectionTranslate {
+						c.ui.pinOCRResult()
+					} else {
+						c.ui.retainOCRForTranslation()
+					}
+					c.selectionFromOCR = false
+				}
 				c.ui.showTranslation()
 			}
 		}

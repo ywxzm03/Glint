@@ -149,8 +149,8 @@ func languageButton(d design, key string, code func() string, accessibleLabel, a
 }
 
 func compactLanguageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, choose func(string)) {
-	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(24),
-		s.Padding(0, 7), s.Gap(3), s.Justify(s.Center), s.Align(s.Center), s.Radius(6),
+	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(s.Fill),
+		s.Padding(0, 7), s.Gap(3), s.Justify(s.Center), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
 		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
 	button.Children(func() {

@@ -2,9 +2,11 @@ package preview
 
 import (
 	"cmp"
+	"fmt"
 	"strings"
 
 	"glint/internal/domain"
+	"glint/internal/settings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -46,6 +48,26 @@ func (m *Model) selectOCRTarget(target string) {
 	}
 	m.resetOCRTranslation()
 	m.ocrTranslation.Set(ocrTranslationState{target: target})
+	if state.loading || state.text != "" || state.message != "" {
+		m.translateOCR()
+	}
+}
+
+func (m *Model) selectOCRTranslationService(serviceID string) {
+	if m.Config.OCRTranslationServiceID == serviceID {
+		return
+	}
+	m.Config.OCRTranslationServiceID = serviceID
+	if m.SettingsCommands.SavePreferences != nil {
+		m.savePreferences()
+		if m.Config.OCRTranslationServiceID != serviceID {
+			return
+		}
+	} else {
+		m.persistedConfig = settings.CloneConfig(m.Config)
+		m.configView.Update(nextRevision)
+	}
+	state := m.ocrTranslation.Peek()
 	if state.loading || state.text != "" || state.message != "" {
 		m.translateOCR()
 	}
@@ -133,6 +155,50 @@ func (m *Model) ocrTranslateButton(d design, text func() string) {
 	})
 }
 
+func (m *Model) ocrProviderButton(d design) {
+	t := m.messages()
+	button := ui.ButtonBase().Key("ocr-translation-provider").Label(t.OCRTranslationProvider).
+		Style(s.Width(28), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
+			s.Cursor(s.CursorPointer), s.TextColor(d.secondary),
+			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
+			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.94)), buttonPressMotion)
+	button.Children(func() {
+		ui.DynamicOn(m.configView.Get, func(uint64) {
+			if service, ok := m.Config.OCRTranslationService(); ok {
+				providerMark(d, service.ProviderID, service.Name, 18)
+			} else {
+				ui.Icon(iconServices).Style(s.Width(15), s.Height(15), s.TextColor(d.muted))
+			}
+		})
+	})
+	button.Menu(func(menu *ui.Menu) {
+		services := m.enabledTranslationServices()
+		if len(services) == 0 {
+			item := menu.Item(t.AddService)
+			if m.OnOpenSettings != nil {
+				item.OnClick(func() { m.openSettings(SectionServices) })
+			} else {
+				item.Disabled(true)
+			}
+			return
+		}
+		names := make(map[string]int, len(services))
+		for _, service := range services {
+			names[service.Name]++
+		}
+		for i, service := range services {
+			label := service.Name
+			if names[label] > 1 {
+				label = fmt.Sprintf("%s (%d)", label, i+1)
+			}
+			id := service.ID
+			menu.Item(label).ID(id).Checked(id == m.Config.OCRTranslationServiceID).OnClick(func() {
+				m.selectOCRTranslationService(id)
+			})
+		}
+	})
+}
+
 func (m *Model) ocrTranslationStatus(d design) {
 	t := m.messages()
 	message := func() string {
@@ -154,10 +220,11 @@ func (m *Model) ocrTranslationStatus(d design) {
 				s.FontSize(11), s.TextColor(d.errorText))
 			ui.Dynamic(func() {
 				state := m.ocrTranslation.Get()
+				m.configView.Get()
 				if state.loading || state.message == "" {
 					return
 				}
-				if state.message == t.OCRTranslationServiceRequired && m.OnOpenSettings != nil {
+				if state.message == t.OCRTranslationServiceRequired && len(m.enabledTranslationServices()) == 0 && m.OnOpenSettings != nil {
 					btn := ui.ButtonBase().Key("ocr-error-open-settings").Label(t.OpenSettings).
 						Style(s.Height(20), s.Padding(0, 7), s.Radius(5), s.Cursor(s.CursorPointer),
 							s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
@@ -165,7 +232,7 @@ func (m *Model) ocrTranslationStatus(d design) {
 					btn.Children(func() {
 						ui.Text(t.OpenSettings).Style(s.FontSize(11), s.FontWeight(540))
 					})
-					btn.OnClick(func() { m.openSettings(SectionOCR) })
+					btn.OnClick(func() { m.openSettings(SectionServices) })
 					return
 				}
 				if state.message == t.OCRTranslationFailed {

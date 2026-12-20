@@ -126,10 +126,10 @@ type Messages struct {
 	OCRAutoCopy        string
 	OCRAutoCopyD       string
 
-	OCRAutoTranslate             string
-	OCRAutoTranslateD            string
-	OCRTranslationProvider       string
-	OCRChooseTranslationProvider string
+	OCRAutoTranslate           string
+	OCRAutoTranslateD          string
+	OCRPinOnSelectionTranslate string
+	OCRTranslationProvider     string
 
 	// About & updates
 	AboutTagline       string
@@ -293,10 +293,10 @@ var zhMessages = Messages{
 	OCRAutoCopy:        "自动复制结果",
 	OCRAutoCopyD:       "识别完成后写入剪贴板",
 
-	OCRAutoTranslate:             "自动翻译",
-	OCRAutoTranslateD:            "识别完成后自动翻译文字",
-	OCRTranslationProvider:       "翻译供应商",
-	OCRChooseTranslationProvider: "请选择",
+	OCRAutoTranslate:           "自动翻译",
+	OCRAutoTranslateD:          "识别完成后自动翻译文字",
+	OCRPinOnSelectionTranslate: "划词翻译时自动固定",
+	OCRTranslationProvider:     "翻译供应商",
 
 	AboutTagline:       "一个简洁、安静、且优雅的翻译工具",
 	UpdatesGroup:       "更新",
@@ -388,7 +388,7 @@ var zhMessages = Messages{
 	OCRShowOriginal:               "看原文",
 	OCRShowTranslation:            "看译文",
 	OCRTranslationFailed:          "翻译失败，请重试",
-	OCRTranslationServiceRequired: "请先在 OCR 设置中选择翻译供应商",
+	OCRTranslationServiceRequired: "请先选择翻译服务",
 
 	OCRDownscaledNotice: "选区较大，已自动压缩",
 	DemoSource:          "设计不是装饰，而是让复杂的事情显得自然。",
@@ -454,10 +454,10 @@ var enMessages = Messages{
 	OCRAutoCopy:        "Auto-Copy Result",
 	OCRAutoCopyD:       "Copy recognized text to clipboard automatically",
 
-	OCRAutoTranslate:             "Auto-Translate",
-	OCRAutoTranslateD:            "Translate text after recognition",
-	OCRTranslationProvider:       "Translation Provider",
-	OCRChooseTranslationProvider: "Select a provider",
+	OCRAutoTranslate:           "Auto-Translate",
+	OCRAutoTranslateD:          "Translate text after recognition",
+	OCRPinOnSelectionTranslate: "Pin on Selection Translate",
+	OCRTranslationProvider:     "Translation Provider",
 
 	AboutTagline:       "A minimal, quiet, and refined translation tool",
 	UpdatesGroup:       "Updates",
@@ -549,7 +549,7 @@ var enMessages = Messages{
 	OCRShowOriginal:               "Original",
 	OCRShowTranslation:            "Translation",
 	OCRTranslationFailed:          "Translation failed. Try again.",
-	OCRTranslationServiceRequired: "Select a translation provider in OCR settings",
+	OCRTranslationServiceRequired: "Select a translation service",
 
 	OCRDownscaledNotice: "Large region scaled down",
 	DemoSource:          "Design is not decoration; it makes complex things feel natural.",

@@ -45,6 +45,13 @@ func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Ele
 
 func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 	on := ui.NewSignal(pinned)
+	pinButtonSignal(d, t, on, func() {
+		toggle()
+		on.Set(!on.Peek())
+	})
+}
+
+func pinButtonSignal(d design, t i18n.Messages, on *ui.Signal[bool], toggle func()) {
 	button := ui.ButtonBase().Key("window-pin").Label(func() string {
 		if on.Get() {
 			return t.UnpinWindow
@@ -65,10 +72,7 @@ func pinButton(d design, t i18n.Messages, pinned bool, toggle func()) {
 			s.When(on, s.TextColor(d.primary), s.Rotate(0)),
 			ui.Animate(&ui.Transition{Animation: pinSpringAnim, Pose: true}))
 	})
-	button.OnClick(func() {
-		toggle()
-		on.Set(!on.Peek())
-	})
+	button.OnClick(toggle)
 }
 
 func settingsIconButton(d design, label string, onClick func()) {
