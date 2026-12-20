@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"glint/internal/desktop"
 	"glint/internal/domain"
 	"glint/internal/globalhotkey"
 	"glint/internal/i18n"
@@ -780,7 +781,7 @@ func (h *windowHost) showTranslation() {
 		}
 	}
 	presentTranslation(w, h.model.Pinned, func() mygo.Rectangle {
-		return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+		return desktop.DisplayAtCursor().WorkArea
 	})
 	if h.model.StreamingActive(time.Now()) {
 		h.startTranslationResizeAnimation()

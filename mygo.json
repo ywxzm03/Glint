@@ -17,5 +17,8 @@
     "infoPlist": {
       "LSUIElement": true
     }
+  },
+  "linux": {
+    "webview": false
   }
 }

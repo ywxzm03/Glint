@@ -70,7 +70,7 @@ func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
 			}
 		},
 		func() mygo.Display {
-			return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+			return DisplayAtCursor()
 		},
 		func(opts mygo.WindowOptions) overlayWindow {
 			return mygo.NewWindow(opts)
