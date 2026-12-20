@@ -100,6 +100,7 @@ type Model struct {
 
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
+	OnOCRTranslate       func(domain.TranslateRequest, func(string, error)) func()
 
 	OnLayoutResize func()
 
@@ -122,6 +123,9 @@ type Model struct {
 	ocrResultText          string
 	ocrResultBlocks        []domain.OCRBlock
 	ocrResultDownscaled    bool
+	ocrTranslation         *ui.Signal[ocrTranslationState]
+	ocrTranslationCancel   func()
+	ocrTranslationRequest  uint64
 
 	darkView      *ui.Signal[bool]
 	localeView    *ui.Signal[string]
@@ -200,6 +204,7 @@ func NewModel() *Model {
 		serviceStatus:          ui.NewSignal(uint64(0)),
 		shortcutView:           ui.NewSignal(uint64(0)),
 		ocrView:                ui.NewSignal(uint64(0)),
+		ocrTranslation:         ui.NewSignal(ocrTranslationState{}),
 		updateView:             ui.NewSignal(uint64(0)),
 		resultsScroll:          ui.NewScrollState(),
 		serviceInputScrolls:    make(map[domain.ProviderFieldKey]*ui.ScrollState),

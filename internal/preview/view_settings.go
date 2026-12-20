@@ -267,6 +267,44 @@ func (m *Model) ocrPage(d design) {
 		m.configToggleRow(d, t.OCRAutoCopy, t.OCRAutoCopyD,
 			&m.Config.OCRAutoCopy)
 	})
+
+	settingsGroup(d, t.TranslationGroup, func() {
+		ui.DynamicOn(m.configView.Get, func(uint64) { m.ocrTranslationProviderRow(d) })
+		settingsRowDivider(d)
+		m.configToggleRow(d, t.OCRAutoTranslate, t.OCRAutoTranslateD,
+			&m.Config.OCRAutoTranslate)
+	})
+}
+
+func (m *Model) ocrTranslationProviderRow(d design) {
+	t := m.messages()
+	services := m.enabledTranslationServices()
+	options := []string{t.OCRChooseTranslationProvider}
+	names := map[string]int{options[0]: 1}
+	for _, service := range services {
+		names[service.Name]++
+	}
+	for i, service := range services {
+		label := service.Name
+		if names[label] > 1 {
+			label = fmt.Sprintf("%s (%d)", label, i+1)
+		}
+		options = append(options, label)
+	}
+	m.selectRow(d, "settings-ocr-translation-provider", t.OCRTranslationProvider, options, func() string {
+		for i, service := range services {
+			if service.ID == m.Config.OCRTranslationServiceID {
+				return options[i+1]
+			}
+		}
+		return options[0]
+	}, func(index int) {
+		m.Config.OCRTranslationServiceID = ""
+		if index > 0 {
+			m.Config.OCRTranslationServiceID = services[index-1].ID
+		}
+		m.savePreferences()
+	})
 }
 
 func (m *Model) aboutPage(d design) {

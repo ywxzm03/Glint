@@ -42,6 +42,8 @@ type Config struct {
 	OCRServiceID                  string                   `json:"ocr_service_id"`
 	KeepOCRParagraphs             bool                     `json:"keep_ocr_paragraphs"`
 	OCRAutoCopy                   bool                     `json:"ocr_auto_copy"`
+	OCRAutoTranslate              bool                     `json:"ocr_auto_translate"`
+	OCRTranslationServiceID       string                   `json:"ocr_translation_service_id,omitempty"`
 }
 
 func DefaultConfig() Config {
@@ -59,7 +61,6 @@ func DefaultConfig() Config {
 		Theme:                     "dark",
 		Language:                  "system",
 		KeepOCRParagraphs:         true,
-		OCRAutoCopy:               true,
 	}
 }
 
@@ -304,24 +305,22 @@ func validateServices(cfg Config) error {
 			return fmt.Errorf("%w: OCR service %s", ErrInvalidServiceReference, cfg.OCRServiceID)
 		}
 	}
-	if cfg.PreferredTranslationServiceID != "" {
-		if _, exists := ids[cfg.PreferredTranslationServiceID]; !exists {
-			return fmt.Errorf(
-				"%w: translation service %s",
-				ErrInvalidServiceReference,
-				cfg.PreferredTranslationServiceID,
-			)
+	for _, id := range []string{cfg.PreferredTranslationServiceID, cfg.OCRTranslationServiceID} {
+		if id == "" {
+			continue
 		}
-		service := serviceByID(cfg.Services, cfg.PreferredTranslationServiceID)
+		service := serviceByID(cfg.Services, id)
 		if !service.Enabled || definitions[service.ProviderID].Category != domain.ProviderTranslation {
-			return fmt.Errorf(
-				"%w: translation service %s",
-				ErrInvalidServiceReference,
-				cfg.PreferredTranslationServiceID,
-			)
+			return fmt.Errorf("%w: translation service %s", ErrInvalidServiceReference, id)
 		}
 	}
 	return nil
+}
+
+func (cfg Config) OCRTranslationService() (domain.ServiceInstance, bool) {
+	service := serviceByID(cfg.Services, cfg.OCRTranslationServiceID)
+	definition, ok := catalog.Definition(service.ProviderID)
+	return service, ok && service.Enabled && definition.Category == domain.ProviderTranslation
 }
 
 func serviceByID(services []domain.ServiceInstance, id string) domain.ServiceInstance {

@@ -261,6 +261,7 @@ func (a *appWindow) ready() {
 			a.runtime.SelectionTarget,
 			ports,
 		)
+		a.model.OnOCRTranslate = a.startOCRTranslation
 		if a.runtime.Speech != nil {
 			a.model.OnSpeak = a.startSpeech
 		}

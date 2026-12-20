@@ -766,7 +766,9 @@ func (h *windowHost) showTranslation() {
 			w.SetContentSize(width, height)
 		}
 	}
-	presentTranslation(w, h.model.Pinned)
+	presentTranslation(w, h.model.Pinned, func() mygo.Rectangle {
+		return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+	})
 	if h.model.StreamingActive(time.Now()) {
 		h.startTranslationResizeAnimation()
 	}
@@ -1013,12 +1015,23 @@ func (h *windowHost) stopInteractions() {
 type translationPresenter interface {
 	IsVisible() bool
 	Center()
+	Bounds() mygo.Rectangle
+	SetPosition(x, y int)
 	Show()
 }
 
-func presentTranslation(w translationPresenter, pinned bool) {
+func presentTranslation(w translationPresenter, pinned bool, workArea func() mygo.Rectangle) {
 	if !pinned && !w.IsVisible() {
-		w.Center()
+		area := workArea()
+		if area.Width > 0 && area.Height > 0 {
+			bounds := w.Bounds()
+			w.SetPosition(
+				area.X+max(0, (area.Width-bounds.Width)/2),
+				area.Y+max(0, (area.Height-bounds.Height)/2),
+			)
+		} else {
+			w.Center()
+		}
 	}
 	w.Show()
 }

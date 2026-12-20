@@ -381,6 +381,7 @@ func TestManagerRetiresRemovedCredentialAfterLeaseRelease(t *testing.T) {
 		SecretRef:  "services/deepl/old",
 	}}
 	initial.PreferredTranslationServiceID = "deepl"
+	initial.OCRTranslationServiceID = "deepl"
 	initial, err := store.Save(initial)
 	if err != nil {
 		t.Fatal(err)
@@ -393,8 +394,12 @@ func TestManagerRetiresRemovedCredentialAfterLeaseRelease(t *testing.T) {
 	manager := newTestManager(t, store, initial, credentials)
 	_, release := manager.LeaseCurrent()
 
-	if _, err := manager.DeleteService("deepl"); err != nil {
+	saved, err := manager.DeleteService("deepl")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if saved.OCRTranslationServiceID != "" {
+		t.Fatalf("deleted service remains selected for OCR: %q", saved.OCRTranslationServiceID)
 	}
 	if deletes := credentials.deleteRefs(); len(deletes) != 0 {
 		t.Fatalf("credential deleted while leased: %v", deletes)

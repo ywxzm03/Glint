@@ -277,17 +277,10 @@ func (c *Coordinator) finishOCR(t *task, result domain.OCRResult, text string) {
 		Blocks:     cloneOCRBlocks(result.Blocks),
 		Downscaled: result.Downscaled,
 	}
-	if t.options.OCRAutoCopy && c.config.Output != nil {
-		if err := c.config.Output.WriteClipboard(text); err == nil {
-			c.finishOCRTask(t, preview)
-			return
-		}
+	copied := t.options.OCRAutoCopy && c.config.Output != nil && c.config.Output.WriteClipboard(text) == nil
+	if c.finishOCRTask(t, preview) && !copied && c.config.Output != nil {
+		_ = c.config.Output.NotifyResult(t.ctx, t.ref.QueryID, text)
 	}
-	if c.config.Output != nil && c.config.Output.NotifyResult(t.ctx, t.ref.QueryID, text) == nil {
-		c.finishOCRTask(t, preview)
-		return
-	}
-	c.failTask(t, "ocr_output_failed", "识别结果无法写入剪贴板", true)
 }
 
 func (c *Coordinator) translate(t *task, text string) {
@@ -584,15 +577,16 @@ func (c *Coordinator) cancelTask(t *task) {
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot})
 }
 
-func (c *Coordinator) finishOCRTask(t *task, preview *domain.OCRPreview) {
+func (c *Coordinator) finishOCRTask(t *task, preview *domain.OCRPreview) bool {
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
 		snapshot.State = "succeeded"
 		snapshot.Phase = "done"
 	}) {
-		return
+		return false
 	}
 	snapshot := c.snapshot(t)
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: snapshot, OCRPreview: preview})
+	return true
 }
 
 // Cancel cancels the current task and marks it canceled once.

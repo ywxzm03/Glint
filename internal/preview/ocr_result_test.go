@@ -156,6 +156,78 @@ func TestOCRResultActionsUseEditedTextAndStayVisible(t *testing.T) {
 	}
 }
 
+func TestOCRTranslationCanSwitchTextAndDiscardsReplacedRequests(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	preview := domain.OCRPreview{
+		Image: domain.Image{PNG: encoded.Bytes(), Width: 2, Height: 2},
+		Text:  "Original text",
+	}
+	model := NewModel()
+	cfg := model.Config
+	cfg.OCRTranslationServiceID = "ocr-deepl"
+	cfg.Services = []domain.ServiceInstance{{ID: "ocr-deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true}}
+	model.SetConfig(cfg)
+	var requests []domain.TranslateRequest
+	var completions []func(string, error)
+	canceled := 0
+	model.OnOCRTranslate = func(req domain.TranslateRequest, complete func(string, error)) func() {
+		requests = append(requests, req)
+		completions = append(completions, complete)
+		return func() { canceled++ }
+	}
+	if err := model.SetOCRPreview(preview); err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 0 {
+		t.Fatal("OCR translated with automatic translation off")
+	}
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	defer tester.Close()
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("翻译")
+	if len(requests) != 1 || requests[0] != (domain.TranslateRequest{Text: "Original text", Source: "auto", Target: "zh-Hans"}) {
+		t.Fatalf("OCR translation requests = %+v", requests)
+	}
+	completions[0]("原文译文", nil)
+	tester.Frame()
+	translated, ok := tester.AccessByRole(ui.RoleTextField, "OCR 译文")
+	if !ok || !translated.ReadOnly {
+		t.Fatal("OCR translation should be shown as read-only text")
+	}
+	click("复制 OCR 文本")
+	if got := tester.Clipboard(); got != "原文译文" {
+		t.Fatalf("copied %q, want translated text", got)
+	}
+	click("看原文")
+	if _, ok := tester.AccessByRole(ui.RoleTextField, "OCR 识别文本"); !ok {
+		t.Fatal("switching back should show the original editor")
+	}
+	click("看译文")
+	model.selectOCRTarget("ja")
+	if len(requests) != 2 || requests[1].Target != "ja" {
+		t.Fatalf("changing target did not start the Japanese request: %+v", requests)
+	}
+	cfg.OCRAutoTranslate = true
+	model.SetConfig(cfg)
+	preview.Text = "New OCR text"
+	if err := model.SetOCRPreview(preview); err != nil {
+		t.Fatal(err)
+	}
+	completions[1]("stale translation", nil)
+	if canceled != 1 || len(requests) != 3 || requests[2].Text != preview.Text ||
+		requests[2].Target != "ja" || model.ocrTranslation.Peek().text != "" {
+		t.Fatalf("replacement: canceled=%d requests=%+v state=%+v", canceled, requests, model.ocrTranslation.Peek())
+	}
+}
+
 func TestOCRResultShowsFirstResultAfterWindowWasBuiltEmpty(t *testing.T) {
 	source := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	var encoded bytes.Buffer

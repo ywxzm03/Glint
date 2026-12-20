@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -218,6 +219,44 @@ func TestScreenshotOCRWritesClipboardOnceWithoutTranslating(t *testing.T) {
 	}
 	if event.Task.OCR == nil || event.Task.OCR.ImageWidth != 640 || !event.Task.OCR.Downscaled {
 		t.Fatalf("ocr summary = %+v", event.Task.OCR)
+	}
+}
+
+func TestScreenshotOCRShowsResultBeforeNotificationIsAuthorized(t *testing.T) {
+	done := make(chan domain.Event, 1)
+	notifying := make(chan struct{})
+	authorization := make(chan struct{})
+	output := &fakeOutput{notify: func() error {
+		close(notifying)
+		<-authorization
+		return errors.New("notifications unavailable")
+	}}
+	coordinator := New(Config{
+		Options: func() QueryOptions {
+			return QueryOptions{OCRService: &domain.ServiceInstance{ID: "ocr", Enabled: true}}
+		},
+		Capture: &fakeCapture{text: "recognized", image: domain.Image{PNG: []byte("png")}},
+		Output:  output,
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+	defer coordinator.Close()
+	defer close(authorization)
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.ScreenshotOCR}})
+	event := waitTask(t, done)
+	if event.Task.State != "succeeded" || event.OCRPreview == nil || event.OCRPreview.Text != "recognized" {
+		t.Fatalf("OCR result = %+v", event)
+	}
+	select {
+	case <-notifying:
+	case <-time.After(time.Second):
+		t.Fatal("OCR notification was not requested")
+	}
+	if output.clipboardCalls != 0 || output.notifyCalls != 1 {
+		t.Fatalf("OCR output = %+v", output)
 	}
 }
 
@@ -883,6 +922,7 @@ type fakeOutput struct {
 	clipboardCalls int
 	clipboardText  string
 	notifyCalls    int
+	notify         func() error
 }
 
 func (f *fakeOutput) WriteClipboard(text string) error {
@@ -893,6 +933,9 @@ func (f *fakeOutput) WriteClipboard(text string) error {
 
 func (f *fakeOutput) NotifyResult(context.Context, string, string) error {
 	f.notifyCalls++
+	if f.notify != nil {
+		return f.notify()
+	}
 	return nil
 }
 

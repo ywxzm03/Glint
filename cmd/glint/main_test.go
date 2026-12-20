@@ -183,13 +183,18 @@ type fakeSingleInstanceApplication struct {
 
 type fakeTranslationWindow struct {
 	visible bool
+	bounds  mygo.Rectangle
 	centers int
 	shows   int
 	hides   int
 }
 
-func (w *fakeTranslationWindow) IsVisible() bool { return w.visible }
-func (w *fakeTranslationWindow) Center()         { w.centers++ }
+func (w *fakeTranslationWindow) IsVisible() bool        { return w.visible }
+func (w *fakeTranslationWindow) Center()                { w.centers++ }
+func (w *fakeTranslationWindow) Bounds() mygo.Rectangle { return w.bounds }
+func (w *fakeTranslationWindow) SetPosition(x, y int) {
+	w.bounds.X, w.bounds.Y = x, y
+}
 func (w *fakeTranslationWindow) Show() {
 	w.shows++
 	w.visible = true
@@ -325,23 +330,32 @@ func TestShutdownCancelsAndWaitsForSettingsOperations(t *testing.T) {
 	}
 }
 
-func TestVisibleTranslationWindowIsNotCenteredAgain(t *testing.T) {
-	window := &fakeTranslationWindow{visible: true}
-	presentTranslation(window, false)
-	if window.centers != 0 || window.shows != 1 {
-		t.Fatalf("visible translation presentation centered %d times and showed %d times", window.centers, window.shows)
+func TestPresentTranslationOnCursorDisplay(t *testing.T) {
+	original := mygo.Rectangle{X: 527, Y: 172, Width: 416, Height: 280}
+	workArea := func() mygo.Rectangle {
+		return mygo.Rectangle{X: -1920, Y: 140, Width: 1920, Height: 1020}
 	}
-
-	window = &fakeTranslationWindow{}
-	presentTranslation(window, false)
-	if window.centers != 1 || window.shows != 1 {
-		t.Fatalf("hidden translation presentation centered %d times and showed %d times", window.centers, window.shows)
+	tests := []struct {
+		name    string
+		visible bool
+		pinned  bool
+		wantX   int
+		wantY   int
+	}{
+		{name: "hidden", wantX: -1168, wantY: 510},
+		{name: "visible", visible: true, wantX: original.X, wantY: original.Y},
+		{name: "pinned", pinned: true, wantX: original.X, wantY: original.Y},
 	}
-
-	window = &fakeTranslationWindow{}
-	presentTranslation(window, true)
-	if window.centers != 0 || window.shows != 1 {
-		t.Fatalf("pinned translation presentation centered %d times and showed %d times", window.centers, window.shows)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			window := &fakeTranslationWindow{visible: tt.visible, bounds: original}
+			presentTranslation(window, tt.pinned, workArea)
+			want := original
+			want.X, want.Y = tt.wantX, tt.wantY
+			if window.bounds != want || window.shows != 1 {
+				t.Fatalf("bounds = %+v, shows = %d, want bounds %+v and one show", window.bounds, window.shows, want)
+			}
+		})
 	}
 }
 

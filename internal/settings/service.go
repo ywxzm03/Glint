@@ -202,6 +202,9 @@ func (m *Manager) SaveService(
 	} else {
 		cfg.Services = append(cfg.Services, service)
 	}
+	if cfg.OCRTranslationServiceID == service.ID && !service.Enabled {
+		cfg.OCRTranslationServiceID = ""
+	}
 	saved, err := m.store.Save(cfg)
 	if err != nil {
 		m.discardCredential(newRef)
@@ -231,6 +234,9 @@ func (m *Manager) DeleteService(id string) (Config, error) {
 	cfg.Services = services
 	if cfg.OCRServiceID == id {
 		cfg.OCRServiceID = ""
+	}
+	if cfg.OCRTranslationServiceID == id {
+		cfg.OCRTranslationServiceID = ""
 	}
 	if cfg.PreferredTranslationServiceID == id {
 		cfg.PreferredTranslationServiceID = ""

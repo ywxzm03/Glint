@@ -126,6 +126,11 @@ type Messages struct {
 	OCRAutoCopy        string
 	OCRAutoCopyD       string
 
+	OCRAutoTranslate             string
+	OCRAutoTranslateD            string
+	OCRTranslationProvider       string
+	OCRChooseTranslationProvider string
+
 	// About & updates
 	AboutTagline       string
 	UpdatesGroup       string
@@ -205,9 +210,18 @@ type Messages struct {
 	SpeakOCRText         string
 	PlayingOCRText       string
 	OCRSpeechFailed      string
-	OCRDownscaledNotice  string
-	DemoSource           string
-	DemoZhipuResult      string
+
+	OCRTranslate                  string
+	OCRTranslating                string
+	OCRTranslationLabel           string
+	OCRShowOriginal               string
+	OCRShowTranslation            string
+	OCRTranslationFailed          string
+	OCRTranslationServiceRequired string
+
+	OCRDownscaledNotice string
+	DemoSource          string
+	DemoZhipuResult     string
 
 	// Desktop chrome (menus, tray, overlay, notifications)
 	MenuSettings        string
@@ -270,6 +284,11 @@ var zhMessages = Messages{
 	KeepOCRParagraphsD: "按屏幕中的行与段落整理结果",
 	OCRAutoCopy:        "自动复制结果",
 	OCRAutoCopyD:       "识别完成后写入剪贴板",
+
+	OCRAutoTranslate:             "自动翻译",
+	OCRAutoTranslateD:            "识别完成后自动翻译文字",
+	OCRTranslationProvider:       "翻译供应商",
+	OCRChooseTranslationProvider: "请选择",
 
 	AboutTagline:       "一个简洁、安静、且优雅的翻译工具",
 	UpdatesGroup:       "更新",
@@ -346,9 +365,18 @@ var zhMessages = Messages{
 	SpeakOCRText:         "朗读 OCR 文本",
 	PlayingOCRText:       "正在朗读 OCR 文本",
 	OCRSpeechFailed:      "无法播放 OCR 文本",
-	OCRDownscaledNotice:  "选区较大，已自动压缩",
-	DemoSource:           "设计不是装饰，而是让复杂的事情显得自然。",
-	DemoZhipuResult:      "设计并不是装饰，而是让复杂的事情显得自然。",
+
+	OCRTranslate:                  "翻译",
+	OCRTranslating:                "正在翻译…",
+	OCRTranslationLabel:           "OCR 译文",
+	OCRShowOriginal:               "看原文",
+	OCRShowTranslation:            "看译文",
+	OCRTranslationFailed:          "翻译失败，请重试",
+	OCRTranslationServiceRequired: "请先在 OCR 设置中选择翻译供应商",
+
+	OCRDownscaledNotice: "选区较大，已自动压缩",
+	DemoSource:          "设计不是装饰，而是让复杂的事情显得自然。",
+	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "设置…",
 	MenuCheckUpdates:    "检查更新…",
@@ -409,6 +437,11 @@ var enMessages = Messages{
 	KeepOCRParagraphsD: "Format output by detected lines and paragraphs",
 	OCRAutoCopy:        "Auto-Copy Result",
 	OCRAutoCopyD:       "Copy recognized text to clipboard automatically",
+
+	OCRAutoTranslate:             "Auto-Translate",
+	OCRAutoTranslateD:            "Translate text after recognition",
+	OCRTranslationProvider:       "Translation Provider",
+	OCRChooseTranslationProvider: "Select a provider",
 
 	AboutTagline:       "A minimal, quiet, and refined translation tool",
 	UpdatesGroup:       "Updates",
@@ -485,9 +518,18 @@ var enMessages = Messages{
 	SpeakOCRText:         "Read OCR text aloud",
 	PlayingOCRText:       "Reading OCR text aloud",
 	OCRSpeechFailed:      "Could not play OCR text",
-	OCRDownscaledNotice:  "Large region scaled down",
-	DemoSource:           "Design is not decoration; it makes complex things feel natural.",
-	DemoZhipuResult:      "设计并不是装饰，而是让复杂的事情显得自然。",
+
+	OCRTranslate:                  "Translate",
+	OCRTranslating:                "Translating…",
+	OCRTranslationLabel:           "OCR Translation",
+	OCRShowOriginal:               "Original",
+	OCRShowTranslation:            "Translation",
+	OCRTranslationFailed:          "Translation failed. Try again.",
+	OCRTranslationServiceRequired: "Select a translation provider in OCR settings",
+
+	OCRDownscaledNotice: "Large region scaled down",
+	DemoSource:          "Design is not decoration; it makes complex things feel natural.",
+	DemoZhipuResult:     "设计并不是装饰，而是让复杂的事情显得自然。",
 
 	MenuSettings:        "Settings…",
 	MenuCheckUpdates:    "Check for Updates…",

@@ -26,7 +26,11 @@ func (m *Model) SetOCRPreview(preview domain.OCRPreview) error {
 	m.ocrResultText = preview.Text
 	m.ocrResultBlocks = preview.Blocks
 	m.ocrResultDownscaled = preview.Downscaled
+	m.resetOCRTranslation()
 	m.refreshOCRResult()
+	if m.Config.OCRAutoTranslate {
+		m.translateOCR()
+	}
 	return nil
 }
 
@@ -37,6 +41,7 @@ func (m *Model) ClearOCRResult() {
 	m.ocrResultText = ""
 	m.ocrResultBlocks = nil
 	m.ocrResultDownscaled = false
+	m.resetOCRTranslation()
 	m.refreshOCRResult()
 }
 
@@ -105,26 +110,53 @@ func (m *Model) ocrResultContent(d design) {
 			applyCardElevation(textPanel, d).Children(func() {
 
 				text := ui.NewSignal(m.ocrResultText)
-				ui.TextAreaBase(text).OnChange(func() { m.ocrResultText = text.Peek() }).
-					Key("ocr-result-text").Label(t.OCRTextLabel).
-					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text))
+				displayedTranslation := m.displayedOCRTranslation
+				displayedText := func() string {
+					if translated := displayedTranslation(); translated != "" {
+						return translated
+					}
+					return text.Get()
+				}
+				ui.DynamicOn(displayedTranslation, func(translated string) {
+					field := text
+					label := t.OCRTextLabel
+					if translated != "" {
+						field = ui.NewSignal(translated)
+						label = t.OCRTranslationLabel
+					}
+					editor := ui.TextAreaBase(field)
+					editor.Key("ocr-result-text").Label(label).
+						Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14), s.FontSize(13), s.FixedLineHeight(21), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text))
+					if translated != "" {
+						editor.ReadOnly(true)
+					} else {
+						editor.OnChange(func() {
+							m.ocrResultText = text.Peek()
+							m.resetOCRTranslation()
+						})
+					}
+				})
 
+				m.ocrTranslationStatus(d)
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
-				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 9, 0, 9), s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
-					m.speakButton(d, ocrSpeakKey, t.SpeakOCRText, t.PlayingOCRText, text.Peek,
-						func() string { return automaticLanguage }, 24).Disabled(func() bool {
-						return m.OnSpeak == nil || strings.TrimSpace(text.Get()) == ""
+				ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 9, 0, 9), s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
+					m.speakButton(d, ocrSpeakKey, t.SpeakOCRText, t.PlayingOCRText, displayedText,
+						func() string {
+							if displayedTranslation() != "" {
+								return m.ocrTranslation.Peek().target
+							}
+							return automaticLanguage
+						}, 24).Disabled(func() bool {
+						return m.OnSpeak == nil || strings.TrimSpace(displayedText()) == ""
 					})
-					m.copyButton(d, "ocr-result-copy", t.CopyOCRText, text.Peek, 24)
-					ui.Show(func() bool {
-						speech := m.speechView.Get()
-						return speech.key == ocrSpeakKey && speech.failed
-					}, func() {
-						ui.Text(t.OCRSpeechFailed).Role(ui.RoleStatus).
-							Style(s.FontSize(10.5), s.TextColor(d.errorText), s.SingleLine(true))
-					})
+					m.copyButton(d, "ocr-result-copy", t.CopyOCRText, displayedText, 24)
+					m.ocrTranslateButton(d, text.Get)
 					ui.Spacer()
-					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(text.Get())) }
+					ui.Row().Style(s.Width(146), s.NoShrink(true)).Children(func() {
+						languageButton(d, "ocr-target-language", func() string { return m.ocrTranslation.Get().target },
+							t.TargetLabel, "", t.IsEnglish(), m.selectOCRTarget)
+					})
+					count := func() int { return utf8.RuneCountInString(strings.TrimSpace(displayedText())) }
 					ui.Show(func() bool { return count() > 0 }, func() {
 						ui.Text(func() string { return t.CharacterCount(count()) }).
 							Style(s.Padding(0, 5), s.FontSize(10.5), s.TextColor(d.muted))
