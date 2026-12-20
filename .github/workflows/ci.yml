@@ -22,6 +22,7 @@ jobs:
         os:
           - macos-latest
           - windows-latest
+          - ubuntu-latest
     env:
       CGO_ENABLED: ${{ matrix.os == 'windows-latest' && '0' || '1' }}
     steps:
@@ -36,6 +37,12 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-1
 
       - name: Download dependencies
         run: go mod download
@@ -70,3 +77,9 @@ jobs:
       - name: Build Windows executable
         if: runner.os == 'Windows'
         run: go tool mygo build -platform windows/amd64 -skip-installer
+
+      - name: Build Linux packages
+        if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: '0'
+        run: go tool mygo build -platform linux/amd64
