@@ -463,3 +463,70 @@ func TestOCRTranslationProviderPersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("after restart OCRTranslationService() = (%+v, %v), want zhipu", service, ok)
 	}
 }
+
+func TestOCRResultPendingAndFailureStates(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, source); err != nil {
+		t.Fatal(err)
+	}
+	img := domain.Image{PNG: encoded.Bytes(), Width: 4, Height: 3}
+
+	model := NewModel()
+	retried := 0
+	model.OnOCRRetry = func() { retried++ }
+	if err := model.BeginOCRPreviewWithBitmap(img, nil); err != nil {
+		t.Fatal(err)
+	}
+	pendingBitmap := model.ocrResultImage
+	if !model.IsOCRRecognizing() || pendingBitmap == nil {
+		t.Fatal("BeginOCRPreviewWithBitmap should set recognizing state and bitmap")
+	}
+
+	tester := ui.NewTester(model.OCRResultView, OCRResultWidth, OCRResultHeight)
+	defer tester.Close()
+	if _, ok := tester.AccessByRole(ui.RoleImage, "OCR 截图"); !ok {
+		t.Fatal("pending OCR view should display the captured image")
+	}
+	if !tester.HasText("识别中…") {
+		t.Fatal("pending OCR view should display 识别中… in Chinese")
+	}
+
+	// Switch to English and verify localized copy.
+	cfg := model.Config
+	cfg.Language = "en"
+	model.SetConfig(cfg)
+	tester.Frame()
+	if !tester.HasText("Recognizing…") {
+		t.Fatal("pending OCR view should display Recognizing… in English")
+	}
+
+	// Transition to failure state keeps image and shows retry for retryable failure.
+	model.FailOCRPreview(domain.Failure{Code: "network_failed", Message: "无法连接火山 OCR", Retryable: true})
+	tester.Frame()
+	if model.IsOCRRecognizing() || !model.HasOCRResult() {
+		t.Fatal("failed OCR state should keep screenshot and clear recognizing flag")
+	}
+	if err := tester.Click("Retry"); err != nil {
+		t.Fatalf("retry button missing on retryable OCR failure: %v", err)
+	}
+	if retried != 1 {
+		t.Fatalf("retried = %d, want 1", retried)
+	}
+
+	// Re-enter recognizing and complete: should reuse existing bitmap when nil passed.
+	if err := model.BeginOCRPreviewWithBitmap(img, pendingBitmap); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.SetOCRPreviewWithBitmap(domain.OCRPreview{Image: img, Text: "Hello"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if model.ocrResultImage != pendingBitmap || model.IsOCRRecognizing() {
+		t.Fatal("completing OCR should reuse the pending bitmap and clear recognizing state")
+	}
+	tester.Frame()
+	field, ok := tester.AccessByRole(ui.RoleTextField, "Recognized OCR Text")
+	if !ok || field.Value != "Hello" {
+		t.Fatalf("completed OCR text field = %+v, ok=%v", field, ok)
+	}
+}

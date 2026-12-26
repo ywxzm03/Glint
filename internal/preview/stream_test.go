@@ -583,6 +583,49 @@ func TestTranslationComposerHasNoPlaceholder(t *testing.T) {
 	}
 }
 
+func TestTranslationComposerShowsRecognizingDuringScreenshotOCR(t *testing.T) {
+	model := NewModel()
+	now := time.Unix(10, 0)
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:    domain.NewTaskRef("ocr-1"),
+		Action: domain.ScreenshotTranslate,
+		State:  "running",
+		Phase:  "ocr",
+	}, now)
+
+	tester := newTimedTester(model.TranslationView, TranslationWidth, TranslationHeight)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("识别中…") {
+		t.Fatal("screenshot translation should display 识别中… during OCR phase")
+	}
+
+	cfg := model.Config
+	cfg.Language = "en"
+	model.SetConfig(cfg)
+	tester.Frame()
+	if !tester.HasText("Recognizing…") {
+		t.Fatal("screenshot translation should display Recognizing… in English")
+	}
+
+	model.SetTask(&domain.TaskSnapshot{
+		Ref:        domain.NewTaskRef("ocr-1"),
+		Action:     domain.ScreenshotTranslate,
+		State:      "running",
+		Phase:      "translate",
+		SourceText: "Captured text",
+	}, now.Add(time.Second))
+	model.SetDraft("Captured text")
+	tester.Frame()
+	if tester.HasText("Recognizing…") {
+		t.Fatal("recognizing status should clear once translation phase starts")
+	}
+	field, ok := tester.AccessByRole(ui.RoleTextField, "Source Text")
+	if !ok || field.Value != "Captured text" {
+		t.Fatalf("source text field after OCR = %+v, ok=%v", field, ok)
+	}
+}
+
 func TestTogglingAResultKeepsOtherTranslationControlsIntact(t *testing.T) {
 	model := NewModel()
 	model.Task = &domain.TaskSnapshot{

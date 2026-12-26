@@ -111,6 +111,13 @@ func (m *Model) translationHeader(d design) {
 	})
 }
 
+func (m *Model) IsScreenshotRecognizing() bool {
+	return m.Task != nil &&
+		m.Task.Action == domain.ScreenshotTranslate &&
+		m.Task.State == "running" &&
+		m.Task.Phase == "ocr"
+}
+
 func (m *Model) translationComposer(d design) {
 	focus := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
@@ -120,48 +127,65 @@ func (m *Model) translationComposer(d design) {
 			s.Hover(s.BorderColor(d.borderStrong)), s.When(focus, s.BorderColor(d.borderStrong)), buttonMotion).
 		OnHover(hovered.Set)
 	size := composer.Size()
-	var lines ui.Reader[ui.TextLines]
+	recognizing := func() bool {
+		m.resultsView.Get()
+		return m.IsScreenshotRecognizing()
+	}
 	applyCardElevation(composer, d).Children(func() {
 		// Reserve one line for the actions so revealing them never moves the text.
-		input := ui.TextAreaBase(m.draftView).Lines(composerMinLines, composerMaxLines)
-		input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
-			Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(composerLineHeight), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
-			OnFocus(func(on bool) { focus.Set(on) })
-		showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
-		lines = input.TrackLines()
-		ui.Watch(func() float32 { return lines.Get().ScrollY }, func(offset, previous float32) {
-			if offset != previous {
-				showScroll()
+		ui.DynamicOn(recognizing, func(active bool) {
+			if active {
+				t := m.messages()
+				ui.Column().Key("translation-ocr-recognizing").
+					Style(s.Width(s.Fill), s.Height(composerMinLines*composerLineHeight)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Spinner().Label(t.OCRRecognizing).Style(s.Width(13), s.Height(13), s.TextColor(d.muted))
+						ui.Text(t.OCRRecognizing).Role(ui.RoleStatus).
+							Style(s.FontSize(13), s.FixedLineHeight(composerLineHeight), s.TextColor(d.muted))
+					})
+				})
+				return
 			}
-		})
-		input.OnChange(func() { m.Draft = m.draftView.Peek() })
-		input.OnTextKey(func(key ui.TextKey) bool {
-			if key.Key != ui.KeyEnter || key.Mods != 0 {
-				return false
+			input := ui.TextAreaBase(m.draftView).Lines(composerMinLines, composerMaxLines)
+			input.Element.Key("draft").AutoFocus().Label(m.messages().OriginalTextLabel).
+				Style(s.Width(s.Fill), s.FontSize(13), s.FixedLineHeight(composerLineHeight), s.CaretColor(d.caret), s.SelectionColor(d.textSelection), s.TextColor(d.text)).
+				OnFocus(func(on bool) { focus.Set(on) })
+			showScroll := showScrollIndicator(input.Element, d, &m.composerScrollActivity)
+			lines := input.TrackLines()
+			ui.Watch(func() float32 { return lines.Get().ScrollY }, func(offset, previous float32) {
+				if offset != previous {
+					showScroll()
+				}
+			})
+			input.OnChange(func() { m.Draft = m.draftView.Peek() })
+			input.OnTextKey(func(key ui.TextKey) bool {
+				if key.Key != ui.KeyEnter || key.Mods != 0 {
+					return false
+				}
+				m.submitDraft(key.Text())
+				return true
+			})
+			input.OnPaste(func(text string) bool {
+				if strings.TrimSpace(text) == "" {
+					return false
+				}
+				start, end := input.TextSelection()
+				input.ReplaceText(start, end, text)
+				m.Draft = m.draftView.Peek()
+				m.submitDraft(m.Draft)
+				return true
+			})
+			type composerLayout struct {
+				height float32
+				lines  ui.TextLines
 			}
-			m.submitDraft(key.Text())
-			return true
-		})
-		input.OnPaste(func(text string) bool {
-			if strings.TrimSpace(text) == "" {
-				return false
-			}
-			start, end := input.TextSelection()
-			input.ReplaceText(start, end, text)
-			m.Draft = m.draftView.Peek()
-			m.submitDraft(m.Draft)
-			return true
+			ui.Watch(func() composerLayout {
+				return composerLayout{height: size.Get().Height, lines: lines.Get()}
+			}, func(current, _ composerLayout) {
+				m.observeComposerHeight(current.height)
+			})
 		})
 		m.composerTextActions(d, hovered)
-	})
-	type composerLayout struct {
-		height float32
-		lines  ui.TextLines
-	}
-	ui.Watch(func() composerLayout {
-		return composerLayout{height: size.Get().Height, lines: lines.Get()}
-	}, func(current, _ composerLayout) {
-		m.observeComposerHeight(current.height)
 	})
 }
 

@@ -104,6 +104,7 @@ type Model struct {
 	OCRResultPinned      bool
 	OnOCRResultPinChange func(bool)
 	OnOCRTranslate       func(domain.TranslateRequest, func(string, error)) func()
+	OnOCRRetry           func()
 
 	OnLayoutResize func()
 
@@ -126,6 +127,8 @@ type Model struct {
 	ocrResultText          string
 	ocrResultBlocks        []domain.OCRBlock
 	ocrResultDownscaled    bool
+	ocrRecognizing         bool
+	ocrError               *domain.Failure
 	ocrTranslation         *ui.Signal[ocrTranslationState]
 	ocrTranslationCancel   func()
 	ocrTranslationRequest  uint64

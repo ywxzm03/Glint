@@ -20,7 +20,9 @@ type translationUI interface {
 	pinOCRResult()
 	retainOCRForTranslation()
 	showTranslation()
+	showOCRPending(domain.Image, *ui.Bitmap)
 	showOCRResult(domain.OCRPreview, *ui.Bitmap)
+	showOCRFailure(domain.Failure)
 	resetTranslationSize()
 	startTranslationResizeAnimation()
 }
@@ -60,6 +62,7 @@ func newTranslationController(
 		Emit:  controller.handleEvent,
 	})
 	model.OnSubmit = controller.SubmitInput
+	model.OnOCRRetry = controller.OpenScreenshotOCR
 	return controller
 }
 
@@ -135,7 +138,7 @@ func (c *translationController) Cancel() {
 	c.workflow.Cancel()
 }
 
-func (c *translationController) startOCRBitmapDecode(ref domain.TaskRef, pngBytes []byte) {
+func (c *translationController) startOCRBitmapDecode(ref domain.TaskRef, image domain.Image) {
 	job := &ocrBitmapPredecode{
 		ref:  ref,
 		done: make(chan struct{}),
@@ -144,10 +147,23 @@ func (c *translationController) startOCRBitmapDecode(ref domain.TaskRef, pngByte
 	c.ocrDecode = job
 	c.ocrDecodeMu.Unlock()
 	go func() {
-		defer close(job.done)
-		if bitmap, err := preview.DecodeOCRPreviewBitmap(pngBytes); err == nil {
+		bitmap, err := preview.DecodeOCRPreviewBitmap(image.PNG)
+		if err == nil {
 			job.bitmap = bitmap
 		}
+		close(job.done)
+		if err != nil || bitmap == nil {
+			return
+		}
+		c.ui.updateTranslation(func() {
+			task := c.workflow.Snapshot()
+			if task == nil || task.Ref != ref ||
+				task.Action != domain.ScreenshotOCR ||
+				task.State != "running" || task.Phase != "ocr" {
+				return
+			}
+			c.ui.showOCRPending(image, bitmap)
+		})
 	}()
 }
 
@@ -176,10 +192,11 @@ func (c *translationController) clearOCRBitmapDecode() {
 func (c *translationController) handleEvent(event domain.Event) {
 	switch event.Kind {
 	case "phase":
-		if event.Phase == "ocr" && event.OCRPreview != nil && len(event.OCRPreview.Image.PNG) > 0 {
-			c.startOCRBitmapDecode(event.Ref, event.OCRPreview.Image.PNG)
+		if event.Phase == "selection" {
+			return
 		}
-		if event.Phase == "selection" || event.Phase == "ocr" {
+		if event.Phase == "ocr" && event.OCRPreview != nil && len(event.OCRPreview.Image.PNG) > 0 {
+			c.startOCRBitmapDecode(event.Ref, event.OCRPreview.Image)
 			return
 		}
 	case "delta", "service_done", "task_done":
@@ -227,10 +244,17 @@ func (c *translationController) handleEvent(event domain.Event) {
 		}
 		if shouldPresentOCRResult(event, task) {
 			c.ui.showOCRResult(*event.OCRPreview, predecoded)
+		} else if event.Kind == "task_done" && task.Action == domain.ScreenshotOCR {
+			if task.State == "failed" && task.Error != nil && c.model.HasOCRResult() {
+				c.ui.showOCRFailure(*task.Error)
+			} else if task.State == "canceled" && c.model.IsOCRRecognizing() {
+				c.ui.hideOCRResult()
+			}
 		}
 		c.ui.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
 			if event.Phase == "translate" ||
+				(task.Action == domain.ScreenshotTranslate && event.Phase == "ocr" && task.State == "running") ||
 				event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
 				if task.Action == domain.SelectionTranslate && c.selectionFromOCR {
 					if event.Phase == "translate" && c.model.Config.OCRPinOnSelectionTranslate {

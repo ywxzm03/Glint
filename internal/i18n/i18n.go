@@ -221,6 +221,7 @@ type Messages struct {
 	EmptySelectionHintF   string
 	OCRImageLabel         string
 	OCRTextLabel          string
+	OCRRecognizing        string
 	CopyOCRText           string
 	SpeakOCRText          string
 	PlayingOCRText        string
@@ -391,6 +392,7 @@ var zhMessages = Messages{
 	EmptySelectionHintF:   "也可以使用 %s 翻译当前选区",
 	OCRImageLabel:         "OCR 截图",
 	OCRTextLabel:          "OCR 识别文本",
+	OCRRecognizing:        "识别中…",
 	CopyOCRText:           "复制 OCR 文本",
 	SpeakOCRText:          "朗读 OCR 文本",
 	PlayingOCRText:        "正在朗读 OCR 文本",
@@ -559,6 +561,7 @@ var enMessages = Messages{
 	EmptySelectionHintF:   "Or press %s to translate your selection",
 	OCRImageLabel:         "OCR Screenshot",
 	OCRTextLabel:          "Recognized OCR Text",
+	OCRRecognizing:        "Recognizing…",
 	CopyOCRText:           "Copy OCR Text",
 	SpeakOCRText:          "Read OCR text aloud",
 	PlayingOCRText:        "Reading OCR text aloud",

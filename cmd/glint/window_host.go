@@ -302,11 +302,17 @@ func (h *windowHost) ensureTranslationWindow() *mygo.Window {
 	}
 	w.OnBlur(func() {
 		if !h.model.Pinned {
+			if h.model.IsScreenshotRecognizing() {
+				h.runController(func(controller translationActions) { controller.Cancel() })
+			}
 			h.hideTranslation()
 		}
 	})
 	w.OnClose(func(e *mygo.CloseEvent) {
 		e.PreventDefault()
+		if h.model.IsScreenshotRecognizing() {
+			h.runController(func(controller translationActions) { controller.Cancel() })
+		}
 		h.hideTranslation()
 	})
 	h.translationWindow = w
@@ -377,6 +383,7 @@ func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
 	if w == nil || h.ocrWindow != w {
 		return
 	}
+	recognizing := h.model.IsOCRRecognizing()
 	h.ocrWindow = nil
 	h.ocrWindowReady = false
 	h.ocrRetainedForTranslation = false
@@ -389,6 +396,9 @@ func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
 				w.Destroy()
 			}
 		})
+	}
+	if recognizing {
+		h.runController(func(controller translationActions) { controller.Cancel() })
 	}
 	h.scheduleMemoryTrim()
 }
@@ -939,6 +949,18 @@ func (h *windowHost) updateSettings(update func()) {
 	h.dispatchMain(update)
 }
 
+func (h *windowHost) showOCRPending(image domain.Image, bitmap *ui.Bitmap) {
+	if h.stopping {
+		return
+	}
+	h.cancelMemoryTrim()
+	if err := h.model.BeginOCRPreviewWithBitmap(image, bitmap); err != nil {
+		log.Printf("display pending OCR preview: %v", err)
+		return
+	}
+	h.openOrUpdateOCRWindow()
+}
+
 func (h *windowHost) showOCRResult(result domain.OCRPreview, bitmap *ui.Bitmap) {
 	if h.stopping {
 		return
@@ -948,11 +970,25 @@ func (h *windowHost) showOCRResult(result domain.OCRPreview, bitmap *ui.Bitmap) 
 		log.Printf("display OCR result: %v", err)
 		return
 	}
+	h.openOrUpdateOCRWindow()
+}
+
+func (h *windowHost) showOCRFailure(failure domain.Failure) {
+	if h.stopping || !h.model.HasOCRResult() {
+		return
+	}
+	h.model.FailOCRPreview(failure)
+	if h.ocrWindow != nil && !h.ocrWindow.IsDestroyed() {
+		h.ocrWindow.Invalidate()
+	}
+}
+
+func (h *windowHost) openOrUpdateOCRWindow() {
 	if h.ocrWindow == nil || h.ocrWindow.IsDestroyed() {
 		h.createOCRWindow()
 		return
 	}
-
+	h.ocrWindow.Invalidate()
 	if h.ocrWindowReady {
 		h.presentOCRWindow()
 	}
@@ -977,6 +1013,9 @@ func (h *windowHost) isIdle() bool {
 func (h *windowHost) hideUnpinned() {
 	h.ocrRetainedForTranslation = false
 	if h.translationWindow != nil && !h.model.Pinned {
+		if h.model.IsScreenshotRecognizing() {
+			h.runController(func(controller translationActions) { controller.Cancel() })
+		}
 		h.hideTranslation()
 	}
 	if h.ocrWindow != nil && !h.model.OCRResultPinned {

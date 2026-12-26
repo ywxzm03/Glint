@@ -73,7 +73,9 @@ func (recordingTranslationUI) ocrWindowFocused() bool           { return false }
 func (recordingTranslationUI) pinOCRResult()                    {}
 func (recordingTranslationUI) retainOCRForTranslation()         {}
 func (recordingTranslationUI) showTranslation()                 {}
+func (recordingTranslationUI) showOCRPending(domain.Image, *ui.Bitmap)  {}
 func (recordingTranslationUI) showOCRResult(domain.OCRPreview, *ui.Bitmap) {}
+func (recordingTranslationUI) showOCRFailure(domain.Failure)            {}
 func (recordingTranslationUI) resetTranslationSize()            {}
 func (recordingTranslationUI) startTranslationResizeAnimation() {}
 
@@ -526,5 +528,162 @@ func TestScreenshotOCRPredecodesBitmapBeforeTaskDone(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for OCR result")
+	}
+}
+
+type ocrPhaseTestUI struct {
+	recordingTranslationUI
+	model   *preview.Model
+	pending chan *ui.Bitmap
+	results chan domain.OCRPreview
+	failed  chan domain.Failure
+	shown   chan string
+}
+
+func (u *ocrPhaseTestUI) updateTranslation(fn func()) { fn() }
+func (u *ocrPhaseTestUI) showOCRPending(img domain.Image, bitmap *ui.Bitmap) {
+	_ = u.model.BeginOCRPreviewWithBitmap(img, bitmap)
+	u.pending <- bitmap
+}
+func (u *ocrPhaseTestUI) showOCRResult(res domain.OCRPreview, bitmap *ui.Bitmap) {
+	_ = u.model.SetOCRPreviewWithBitmap(res, bitmap)
+	u.results <- res
+}
+func (u *ocrPhaseTestUI) showOCRFailure(failure domain.Failure) {
+	u.model.FailOCRPreview(failure)
+	u.failed <- failure
+}
+func (u *ocrPhaseTestUI) showTranslation() {
+	phase := ""
+	if u.model.Task != nil {
+		phase = u.model.Task.Phase
+	}
+	u.shown <- phase
+}
+
+type gatedOCRCapture struct {
+	pngBytes []byte
+	release  chan struct{}
+	err      error
+}
+
+func (c gatedOCRCapture) Run(
+	ctx context.Context,
+	_ domain.ServiceInstance,
+	onRecognize func(domain.Image),
+) (domain.OCRResult, error) {
+	img := domain.Image{PNG: c.pngBytes, Width: 2, Height: 2}
+	if onRecognize != nil {
+		onRecognize(img)
+	}
+	select {
+	case <-c.release:
+		if c.err != nil {
+			return domain.OCRResult{}, c.err
+		}
+		return domain.OCRResult{Image: img, Text: "Hello"}, nil
+	case <-ctx.Done():
+		return domain.OCRResult{}, ctx.Err()
+	}
+}
+
+func TestScreenshotOCRShowsPendingBeforeRecognitionFinishesAndHandlesFailure(t *testing.T) {
+	ocrService := domain.ServiceInstance{ID: "ocr", ProviderID: domain.ProviderVolcengineOCR, Enabled: true}
+	model := preview.NewModel()
+	uiStub := &ocrPhaseTestUI{
+		model:   model,
+		pending: make(chan *ui.Bitmap, 1),
+		results: make(chan domain.OCRPreview, 1),
+		failed:  make(chan domain.Failure, 1),
+		shown:   make(chan string, 4),
+	}
+	release := make(chan struct{})
+	controller := newTranslationController(
+		model,
+		uiStub,
+		func() string { return "" },
+		workflow.Ports{
+			Options: func() workflow.QueryOptions {
+				return workflow.QueryOptions{OCRService: &ocrService}
+			},
+			Capture: gatedOCRCapture{
+				pngBytes: trayIconPNG,
+				release:  release,
+				err:      domain.NewFailureError("ocr_no_text", "截图中没有识别到文字", false),
+			},
+		},
+	)
+	t.Cleanup(controller.Close)
+
+	controller.OpenScreenshotOCR()
+
+	select {
+	case bitmap := <-uiStub.pending:
+		if bitmap == nil || !model.IsOCRRecognizing() {
+			t.Fatal("expected pending OCR window while recognition is in flight")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for pending OCR preview")
+	}
+
+	close(release)
+	select {
+	case failure := <-uiStub.failed:
+		if failure.Code != "ocr_no_text" {
+			t.Fatalf("failure = %+v, want ocr_no_text", failure)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OCR failure presentation")
+	}
+}
+
+func TestScreenshotTranslateShowsWindowDuringOCRPhase(t *testing.T) {
+	ocrService := domain.ServiceInstance{ID: "ocr", ProviderID: domain.ProviderVolcengineOCR, Enabled: true}
+	model := preview.NewModel()
+	uiStub := &ocrPhaseTestUI{
+		model:   model,
+		pending: make(chan *ui.Bitmap, 1),
+		results: make(chan domain.OCRPreview, 1),
+		failed:  make(chan domain.Failure, 1),
+		shown:   make(chan string, 4),
+	}
+	release := make(chan struct{})
+	translator := recordingTranslator{requests: make(chan domain.TranslateRequest, 1)}
+	controller := newTranslationController(
+		model,
+		uiStub,
+		func() string { return "" },
+		workflow.Ports{
+			Options: func() workflow.QueryOptions {
+				return workflow.QueryOptions{
+					OCRService: &ocrService,
+					Services:   []domain.ServiceInstance{{ID: "deepl", Enabled: true}},
+				}
+			},
+			Capture:     gatedOCRCapture{pngBytes: trayIconPNG, release: release},
+			Translators: func(domain.ServiceInstance) (workflow.Translator, error) { return translator, nil },
+		},
+	)
+	t.Cleanup(controller.Close)
+
+	controller.OpenScreenshotTranslation()
+
+	select {
+	case phase := <-uiStub.shown:
+		if phase != "ocr" || !model.IsScreenshotRecognizing() {
+			t.Fatalf("first showTranslation phase = %q, recognizing = %v; want ocr", phase, model.IsScreenshotRecognizing())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for translation window during OCR phase")
+	}
+
+	close(release)
+	select {
+	case req := <-translator.requests:
+		if req.Text != "Hello" {
+			t.Fatalf("translated text = %q, want Hello", req.Text)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for translation after OCR")
 	}
 }
