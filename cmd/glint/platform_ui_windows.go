@@ -8,6 +8,8 @@ func configureApplicationChrome() {}
 
 func usesApplicationMenu() bool { return false }
 
+func reloadsShortcutsOnSessionRecovery() bool { return true }
+
 func applySettingsWindowChrome(options *mygo.WindowOptions) {
 	options.TitleBarStyle = mygo.TitleBarHidden
 }

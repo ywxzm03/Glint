@@ -18,7 +18,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const settingsMenuShortcut = "CmdOrCtrl+,"
+const (
+	settingsMenuShortcut  = "CmdOrCtrl+,"
+	shortcutRecoveryDelay = 500 * time.Millisecond
+)
 
 //go:embed tray_icon.png
 var trayIconPNG []byte
@@ -54,23 +57,27 @@ type windowHost struct {
 	localeSynced              bool
 	localeUnsub               func()
 
-	shortcutChords   []string
-	shortcutCapture  bool
-	shortcutMu       sync.Mutex
-	shortcutTimer    *time.Timer
-	shortcutSeq      uint64
-	menuSettings     *mygo.MenuItem
-	menuCheckUpdates *mygo.MenuItem
-	menuInput        *mygo.MenuItem
-	menuSelection    *mygo.MenuItem
-	menuScreenshot   *mygo.MenuItem
-	menuOCR          *mygo.MenuItem
-	traySettings     *mygo.MenuItem
-	trayCheckUpdates *mygo.MenuItem
-	trayInput        *mygo.MenuItem
-	traySelection    *mygo.MenuItem
-	trayScreenshot   *mygo.MenuItem
-	trayOCR          *mygo.MenuItem
+	shortcutChords         []string
+	shortcutCapture        bool
+	shortcutMu             sync.Mutex
+	shortcutTimer          *time.Timer
+	shortcutSeq            uint64
+	shortcutRecoveryDelay  time.Duration
+	shortcutReloadTimer    *time.Timer
+	shortcutReloadSeq      uint64
+	shortcutRecoveryUnsubs []func()
+	menuSettings           *mygo.MenuItem
+	menuCheckUpdates       *mygo.MenuItem
+	menuInput              *mygo.MenuItem
+	menuSelection          *mygo.MenuItem
+	menuScreenshot         *mygo.MenuItem
+	menuOCR                *mygo.MenuItem
+	traySettings           *mygo.MenuItem
+	trayCheckUpdates       *mygo.MenuItem
+	trayInput              *mygo.MenuItem
+	traySelection          *mygo.MenuItem
+	trayScreenshot         *mygo.MenuItem
+	trayOCR                *mygo.MenuItem
 
 	resizeMu          sync.Mutex
 	resizeAnimator    *preview.WindowHeightAnimator
@@ -155,6 +162,7 @@ func (h *windowHost) install(
 	}
 	h.installTray()
 	h.registerShortcuts()
+	h.installShortcutRecovery()
 	h.finishSettingsInstallation(h.presentSettings)
 }
 
@@ -537,12 +545,67 @@ func (h *windowHost) unregisterShortcuts() {
 
 func (h *windowHost) setShortcutCapture(active bool) {
 	h.shortcutCapture = active
+	h.stopShortcutRecovery()
 	if active {
 		h.unregisterShortcuts()
 		return
 	}
 	h.stopShortcutCommit()
 	h.reloadShortcuts()
+}
+
+func (h *windowHost) installShortcutRecovery() {
+	if !reloadsShortcutsOnSessionRecovery() {
+		return
+	}
+	h.shortcutRecoveryUnsubs = []func(){
+		mygo.Power.OnResume(h.scheduleShortcutRecovery),
+		mygo.Power.OnUnlockScreen(h.scheduleShortcutRecovery),
+		mygo.Screen.OnDisplaysChanged(h.scheduleShortcutRecovery),
+	}
+	h.scheduleShortcutRecovery()
+}
+
+func (h *windowHost) scheduleShortcutRecovery() {
+	if h.stopping || h.controller == nil {
+		return
+	}
+	delay := h.shortcutRecoveryDelay
+	if delay <= 0 {
+		delay = shortcutRecoveryDelay
+	}
+	h.shortcutMu.Lock()
+	if h.shortcutReloadTimer != nil {
+		h.shortcutReloadTimer.Stop()
+	}
+	h.shortcutReloadSeq++
+	sequence := h.shortcutReloadSeq
+	h.shortcutReloadTimer = time.AfterFunc(delay, func() {
+		h.shortcutMu.Lock()
+		if sequence != h.shortcutReloadSeq {
+			h.shortcutMu.Unlock()
+			return
+		}
+		h.shortcutReloadTimer = nil
+		h.shortcutMu.Unlock()
+		h.dispatchMain(func() {
+			if h.stopping || h.shortcutCapture || h.controller == nil {
+				return
+			}
+			h.reloadShortcuts()
+		})
+	})
+	h.shortcutMu.Unlock()
+}
+
+func (h *windowHost) stopShortcutRecovery() {
+	h.shortcutMu.Lock()
+	h.shortcutReloadSeq++
+	if h.shortcutReloadTimer != nil {
+		h.shortcutReloadTimer.Stop()
+		h.shortcutReloadTimer = nil
+	}
+	h.shortcutMu.Unlock()
 }
 
 func (h *windowHost) cancelSettingsShortcutCapture() {
@@ -993,6 +1056,11 @@ func (h *windowHost) stopInteractions() {
 		h.localeUnsub()
 		h.localeUnsub = nil
 	}
+	for _, unsub := range h.shortcutRecoveryUnsubs {
+		unsub()
+	}
+	h.shortcutRecoveryUnsubs = nil
+	h.stopShortcutRecovery()
 	h.unregisterShortcuts()
 	h.stopShortcutCommit()
 	h.stopTranslationResize()

@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"glint/internal/i18n"
 	"glint/internal/preview"
@@ -224,5 +225,81 @@ func TestWindowHostStopShortcutCaptureOnSettingsCleanup(t *testing.T) {
 	}
 	if model.Section != preview.SectionServices {
 		t.Fatalf("model.Section = %v, want SectionServices preserved", model.Section)
+	}
+}
+
+func TestWindowHostDebouncesShortcutRecovery(t *testing.T) {
+	registrar := &fakeShortcutRegistrar{}
+	mainTasks := make(chan func(), 4)
+	host := &windowHost{
+		model:                 preview.NewModel(),
+		controller:            fakeTranslationActions{},
+		hotkeys:               func() settings.Hotkeys { return settings.Hotkeys{Input: "Alt+A", Selection: "Alt+D"} },
+		shortcuts:             registrar,
+		shortcutRecoveryDelay: 15 * time.Millisecond,
+		runOnMain:             func(fn func()) { mainTasks <- fn },
+	}
+	host.registerShortcuts()
+	registrar.registered = nil
+	registrar.unregistered = nil
+
+	host.scheduleShortcutRecovery()
+	host.scheduleShortcutRecovery()
+	host.scheduleShortcutRecovery()
+
+	select {
+	case task := <-mainTasks:
+		task()
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for shortcut recovery")
+	}
+
+	want := []string{"Alt+D", "Alt+A"}
+	if !slices.Equal(registrar.unregistered, want) {
+		t.Fatalf("unregistered shortcuts = %q, want %q", registrar.unregistered, want)
+	}
+	if !slices.Equal(registrar.registered, want) {
+		t.Fatalf("reloaded shortcuts = %q, want %q", registrar.registered, want)
+	}
+	select {
+	case <-mainTasks:
+		t.Fatal("burst recovery events scheduled more than one reload")
+	case <-time.After(40 * time.Millisecond):
+	}
+}
+
+func TestWindowHostCancelsShortcutRecoveryOnCaptureAndStop(t *testing.T) {
+	registrar := &fakeShortcutRegistrar{}
+	mainTasks := make(chan func(), 4)
+	unsubscribed := 0
+	host := &windowHost{
+		model:                  preview.NewModel(),
+		controller:             fakeTranslationActions{},
+		hotkeys:                func() settings.Hotkeys { return settings.Hotkeys{Input: "Alt+A"} },
+		shortcuts:              registrar,
+		shortcutRecoveryDelay:  15 * time.Millisecond,
+		shortcutRecoveryUnsubs: []func(){func() { unsubscribed++ }, func() { unsubscribed++ }},
+		runOnMain:              func(fn func()) { mainTasks <- fn },
+	}
+	host.registerShortcuts()
+
+	host.scheduleShortcutRecovery()
+	host.setShortcutCapture(true)
+	select {
+	case <-mainTasks:
+		t.Fatal("shortcut recovery fired while shortcut capture was active")
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	host.setShortcutCapture(false)
+	host.scheduleShortcutRecovery()
+	host.stopInteractions()
+	if unsubscribed != 2 {
+		t.Fatalf("unsubscribed recovery listeners = %d, want 2", unsubscribed)
+	}
+	select {
+	case <-mainTasks:
+		t.Fatal("shortcut recovery fired after stopInteractions")
+	case <-time.After(40 * time.Millisecond):
 	}
 }
