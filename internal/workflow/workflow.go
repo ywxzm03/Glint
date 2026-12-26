@@ -437,6 +437,7 @@ func (c *Coordinator) serviceDone(
 			}
 			if partial := t.partials[service.ID]; partial != nil {
 				result.PartialText = partial.String()
+				delete(t.partials, service.ID)
 			}
 			snapshot.Results[i] = result
 			t.pendingEvents++
@@ -523,6 +524,7 @@ func (c *Coordinator) maybeFinishTranslation(t *task) {
 	}
 	t.snapshot.State = state
 	t.snapshot.Phase = "done"
+	t.partials = nil
 	snapshot := cloneTaskSnapshot(t)
 	c.mu.Unlock()
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})

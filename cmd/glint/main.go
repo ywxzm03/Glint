@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,6 +58,7 @@ type appWindow struct {
 }
 
 func main() {
+	configureMemoryTuning()
 	renderDir := flag.String("render-preview", "", "write static preview images to this directory")
 	flag.Parse()
 	if *renderDir != "" {
@@ -115,6 +117,12 @@ func main() {
 	mygo.App.OnBeforeQuit(a.beforeQuit)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func configureMemoryTuning() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
 	}
 }
 

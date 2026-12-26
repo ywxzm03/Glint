@@ -21,11 +21,26 @@ const (
 )
 
 type shareableContentPrefetch struct {
-	mu        sync.Mutex
-	closed    bool
-	inFlight  chan struct{}
-	content   objc.ID
-	fetchedAt time.Time
+	mu          sync.Mutex
+	closed      bool
+	inFlight    chan struct{}
+	content     objc.ID
+	fetchedAt   time.Time
+	expiryTimer *time.Timer
+	expirySeq   uint64
+}
+
+func (p *shareableContentPrefetch) clearContentLocked() {
+	if p.expiryTimer != nil {
+		p.expiryTimer.Stop()
+		p.expiryTimer = nil
+	}
+	p.expirySeq++
+	if p.content != 0 {
+		darwinAPI.cfRelease(p.content)
+		p.content = 0
+		p.fetchedAt = time.Time{}
+	}
 }
 
 func (p *shareableContentPrefetch) start() {
@@ -41,11 +56,7 @@ func (p *shareableContentPrefetch) start() {
 		p.mu.Unlock()
 		return
 	}
-	if p.content != 0 {
-		darwinAPI.cfRelease(p.content)
-		p.content = 0
-		p.fetchedAt = time.Time{}
-	}
+	p.clearContentLocked()
 	done := make(chan struct{})
 	p.inFlight = done
 	p.mu.Unlock()
@@ -59,6 +70,15 @@ func (p *shareableContentPrefetch) start() {
 			} else {
 				p.content = content
 				p.fetchedAt = time.Now()
+				p.expirySeq++
+				seq := p.expirySeq
+				p.expiryTimer = time.AfterFunc(shareableContentTTL, func() {
+					p.mu.Lock()
+					if p.expirySeq == seq {
+						p.clearContentLocked()
+					}
+					p.mu.Unlock()
+				})
 			}
 		}
 		p.inFlight = nil
@@ -73,14 +93,15 @@ func (p *shareableContentPrefetch) acquire(ctx context.Context) (objc.ID, bool, 
 		content := p.content
 		p.content = 0
 		p.fetchedAt = time.Time{}
+		if p.expiryTimer != nil {
+			p.expiryTimer.Stop()
+			p.expiryTimer = nil
+		}
+		p.expirySeq++
 		p.mu.Unlock()
 		return content, true, nil
 	}
-	if p.content != 0 {
-		darwinAPI.cfRelease(p.content)
-		p.content = 0
-		p.fetchedAt = time.Time{}
-	}
+	p.clearContentLocked()
 	wait := p.inFlight
 	p.mu.Unlock()
 
@@ -95,6 +116,11 @@ func (p *shareableContentPrefetch) acquire(ctx context.Context) (objc.ID, bool, 
 			content := p.content
 			p.content = 0
 			p.fetchedAt = time.Time{}
+			if p.expiryTimer != nil {
+				p.expiryTimer.Stop()
+				p.expiryTimer = nil
+			}
+			p.expirySeq++
 			p.mu.Unlock()
 			return content, true, nil
 		}
@@ -108,11 +134,7 @@ func (p *shareableContentPrefetch) acquire(ctx context.Context) (objc.ID, bool, 
 func (p *shareableContentPrefetch) close() {
 	p.mu.Lock()
 	p.closed = true
-	if p.content != 0 {
-		darwinAPI.cfRelease(p.content)
-		p.content = 0
-		p.fetchedAt = time.Time{}
-	}
+	p.clearContentLocked()
 	p.mu.Unlock()
 }
 

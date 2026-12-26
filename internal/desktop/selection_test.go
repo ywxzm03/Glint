@@ -121,8 +121,18 @@ func TestSelectionOverlayDestroysWindowPerRequest(t *testing.T) {
 
 	<-presented
 	reqID := activeRequestID(overlay)
-	overlay.pointerDownFor(reqID, 10, 20)
-	overlay.pointerMoveFor(reqID, 110, 120)
+	if overlay.pointerMoveFor(reqID, 5, 5) {
+		t.Fatal("hover pointer move before drag should not request repaint")
+	}
+	if !overlay.pointerDownFor(reqID, 10, 20) {
+		t.Fatal("pointerDownFor should request repaint")
+	}
+	if overlay.pointerMoveFor(reqID, 10, 20) {
+		t.Fatal("duplicate pointer position should not request repaint")
+	}
+	if !overlay.pointerMoveFor(reqID, 110, 120) {
+		t.Fatal("pointerMoveFor during drag should request repaint")
+	}
 	overlay.pointerUpFor(reqID, 110, 120)
 
 	res := <-done

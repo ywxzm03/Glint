@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"log"
 	"math"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -19,8 +20,10 @@ import (
 )
 
 const (
-	settingsMenuShortcut  = "CmdOrCtrl+,"
-	shortcutRecoveryDelay = 500 * time.Millisecond
+	settingsMenuShortcut   = "CmdOrCtrl+,"
+	shortcutRecoveryDelay  = 500 * time.Millisecond
+	defaultTranslationTTL  = 60 * time.Second
+	defaultMemoryTrimDelay = 1500 * time.Millisecond
 )
 
 //go:embed tray_icon.png
@@ -86,6 +89,15 @@ type windowHost struct {
 	resizeHeight      int
 	resizeFrameHeight int
 	resizeOrigin      windowResizeOrigin
+
+	memoryMu             sync.Mutex
+	translationIdleTTL   time.Duration
+	translationIdleTimer *time.Timer
+	translationIdleSeq   uint64
+	memoryTrimDelay      time.Duration
+	memoryTrimTimer      *time.Timer
+	memoryTrimSeq        uint64
+	trimMemory           func()
 }
 
 var _ translationUI = (*windowHost)(nil)
@@ -108,9 +120,10 @@ func (o *windowResizeOrigin) Reset() {
 
 func newWindowHost(model *preview.Model) *windowHost {
 	return &windowHost{
-		model:     model,
-		shortcuts: globalhotkey.New(),
-		runOnMain: mygo.RunOnMain,
+		model:      model,
+		shortcuts:  globalhotkey.New(),
+		runOnMain:  mygo.RunOnMain,
+		trimMemory: debug.FreeOSMemory,
 	}
 }
 
@@ -232,6 +245,27 @@ func (h *windowHost) destroySettingsWindow(w *mygo.Window) {
 			}
 		})
 	}
+	h.scheduleMemoryTrim()
+}
+
+func (h *windowHost) destroyTranslationWindow(w *mygo.Window) {
+	if w == nil || h.translationWindow != w {
+		return
+	}
+	h.stopTranslationResize()
+	h.cancelTranslationIdleDestroy()
+	h.model.SetTranslationVisible(false)
+	h.model.OnPinChange = nil
+	h.translationWindow = nil
+	if !w.IsDestroyed() {
+		w.Hide()
+		h.dispatchMain(func() {
+			if !w.IsDestroyed() {
+				w.Destroy()
+			}
+		})
+	}
+	h.scheduleMemoryTrim()
 }
 
 func (h *windowHost) ensureTranslationWindow() *mygo.Window {
@@ -356,6 +390,7 @@ func (h *windowHost) dismissOCRWindow(w *mygo.Window) {
 			}
 		})
 	}
+	h.scheduleMemoryTrim()
 }
 
 func (h *windowHost) renderTranslation() {
@@ -796,6 +831,7 @@ func (h *windowHost) finishSettingsInstallation(show func()) {
 }
 
 func (h *windowHost) presentSettings() {
+	h.cancelMemoryTrim()
 	h.hideTranslation()
 	w := h.ensureSettingsWindow()
 	if w == nil {
@@ -809,6 +845,8 @@ func (h *windowHost) presentSettings() {
 }
 
 func (h *windowHost) showTranslation() {
+	h.cancelTranslationIdleDestroy()
+	h.cancelMemoryTrim()
 	w := h.ensureTranslationWindow()
 	if w == nil {
 		return
@@ -838,10 +876,11 @@ func (h *windowHost) showTranslation() {
 }
 
 func (h *windowHost) hideSettings() {
-	h.cancelSettingsShortcutCapture()
-	if h.settingsWindow != nil && !h.settingsWindow.IsDestroyed() {
-		h.settingsWindow.Hide()
+	if h.settingsWindow != nil {
+		h.destroySettingsWindow(h.settingsWindow)
+		return
 	}
+	h.cancelSettingsShortcutCapture()
 }
 
 func (h *windowHost) hideTranslation() {
@@ -850,6 +889,7 @@ func (h *windowHost) hideTranslation() {
 	h.model.SetTranslationVisible(false)
 	if h.translationWindow != nil && !h.translationWindow.IsDestroyed() {
 		h.translationWindow.Hide()
+		h.scheduleTranslationIdleDestroy()
 	}
 }
 
@@ -903,6 +943,7 @@ func (h *windowHost) showOCRResult(result domain.OCRPreview, bitmap *ui.Bitmap) 
 	if h.stopping {
 		return
 	}
+	h.cancelMemoryTrim()
 	if err := h.model.SetOCRPreviewWithBitmap(result, bitmap); err != nil {
 		log.Printf("display OCR result: %v", err)
 		return
@@ -1046,8 +1087,96 @@ func (h *windowHost) closeTray() {
 	}
 }
 
+func (h *windowHost) scheduleTranslationIdleDestroy() {
+	if h.stopping {
+		return
+	}
+	ttl := h.translationIdleTTL
+	if ttl <= 0 {
+		ttl = defaultTranslationTTL
+	}
+	h.memoryMu.Lock()
+	if h.translationIdleTimer != nil {
+		h.translationIdleTimer.Stop()
+	}
+	h.translationIdleSeq++
+	seq := h.translationIdleSeq
+	h.translationIdleTimer = time.AfterFunc(ttl, func() {
+		h.memoryMu.Lock()
+		if seq != h.translationIdleSeq {
+			h.memoryMu.Unlock()
+			return
+		}
+		h.translationIdleTimer = nil
+		h.memoryMu.Unlock()
+		h.dispatchMain(func() {
+			w := h.translationWindow
+			if h.stopping || w == nil || w.IsDestroyed() || w.IsVisible() {
+				return
+			}
+			h.destroyTranslationWindow(w)
+		})
+	})
+	h.memoryMu.Unlock()
+}
+
+func (h *windowHost) cancelTranslationIdleDestroy() {
+	h.memoryMu.Lock()
+	h.translationIdleSeq++
+	if h.translationIdleTimer != nil {
+		h.translationIdleTimer.Stop()
+		h.translationIdleTimer = nil
+	}
+	h.memoryMu.Unlock()
+}
+
+func (h *windowHost) scheduleMemoryTrim() {
+	if h.stopping {
+		return
+	}
+	delay := h.memoryTrimDelay
+	if delay <= 0 {
+		delay = defaultMemoryTrimDelay
+	}
+	trim := h.trimMemory
+	if trim == nil {
+		trim = debug.FreeOSMemory
+	}
+	h.memoryMu.Lock()
+	if h.memoryTrimTimer != nil {
+		h.memoryTrimTimer.Stop()
+	}
+	h.memoryTrimSeq++
+	seq := h.memoryTrimSeq
+	h.memoryTrimTimer = time.AfterFunc(delay, func() {
+		h.memoryMu.Lock()
+		if seq != h.memoryTrimSeq {
+			h.memoryMu.Unlock()
+			return
+		}
+		h.memoryTrimTimer = nil
+		h.memoryMu.Unlock()
+		if !h.stopping {
+			trim()
+		}
+	})
+	h.memoryMu.Unlock()
+}
+
+func (h *windowHost) cancelMemoryTrim() {
+	h.memoryMu.Lock()
+	h.memoryTrimSeq++
+	if h.memoryTrimTimer != nil {
+		h.memoryTrimTimer.Stop()
+		h.memoryTrimTimer = nil
+	}
+	h.memoryMu.Unlock()
+}
+
 func (h *windowHost) stopInteractions() {
 	h.stopping = true
+	h.cancelTranslationIdleDestroy()
+	h.cancelMemoryTrim()
 	if h.themeUnsub != nil {
 		h.themeUnsub()
 		h.themeUnsub = nil

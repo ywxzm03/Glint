@@ -83,6 +83,12 @@ func (s *StreamingText) advanceSettled(now time.Time) {
 		s.settledPrefix.WriteString(s.parts[s.settledCount].text)
 		s.settledCount++
 	}
+	if s.settledCount > 0 && s.settledCount == len(s.parts) {
+		s.parts = nil
+		s.settledCount = 0
+		s.visibleCache = s.settledPrefix.String()
+		s.visibleCount = 0
+	}
 }
 
 func (s *StreamingText) VisibleText(now time.Time) string {

@@ -26,6 +26,9 @@ func TestStreamingTextKeepsRapidDeltasWithoutLossOrDuplication(t *testing.T) {
 	if !stream.Settled(start.Add(time.Second)) {
 		t.Fatal("stream should settle after the final word fade")
 	}
+	if len(stream.parts) != 0 {
+		t.Fatalf("settled stream retained %d parts, want 0", len(stream.parts))
+	}
 }
 
 func TestStreamingTextAppendsDeltasLikeFullTargetUpdates(t *testing.T) {

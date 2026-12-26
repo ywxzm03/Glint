@@ -2,6 +2,7 @@ package preview
 
 import (
 	_ "embed"
+	"sync"
 
 	"glint/internal/domain"
 
@@ -51,25 +52,29 @@ var (
 	deeplIconPNG []byte
 )
 
-var glintAppIcon = mustPreviewBitmap(glintAppIconPNG)
+var (
+	previewBitmapMu sync.Mutex
+	glintAppBitmap  *ui.Bitmap
+	providerBitmaps = map[domain.ProviderID]*ui.Bitmap{}
+)
 
-var providerBitmapsByID = map[domain.ProviderID]*ui.Bitmap{
-	domain.ProviderZhipu:         mustPreviewBitmap(zhipuIconPNG),
-	domain.ProviderOpenAI:        mustPreviewBitmap(openAIIconPNG),
-	domain.ProviderSiliconFlow:   mustPreviewBitmap(siliconFlowIconPNG),
-	domain.ProviderVolcengineOCR: mustPreviewBitmap(volcengineOCRIconPNG),
-	domain.ProviderDeepL:         mustPreviewBitmap(deeplIconPNG),
+var providerPNGByID = map[domain.ProviderID][]byte{
+	domain.ProviderZhipu:         zhipuIconPNG,
+	domain.ProviderOpenAI:        openAIIconPNG,
+	domain.ProviderSiliconFlow:   siliconFlowIconPNG,
+	domain.ProviderVolcengineOCR: volcengineOCRIconPNG,
+	domain.ProviderDeepL:         deeplIconPNG,
 }
 
-var providerBitmapsByName = map[string]*ui.Bitmap{
-	"智谱翻译":            providerBitmapsByID[domain.ProviderZhipu],
-	"Zhipu Translate": providerBitmapsByID[domain.ProviderZhipu],
-	"OpenAI":          providerBitmapsByID[domain.ProviderOpenAI],
-	"硅基流动":            providerBitmapsByID[domain.ProviderSiliconFlow],
-	"SiliconFlow":     providerBitmapsByID[domain.ProviderSiliconFlow],
-	"火山 OCR":          providerBitmapsByID[domain.ProviderVolcengineOCR],
-	"Volcengine OCR":  providerBitmapsByID[domain.ProviderVolcengineOCR],
-	"DeepL":           providerBitmapsByID[domain.ProviderDeepL],
+var providerIDByName = map[string]domain.ProviderID{
+	"智谱翻译":            domain.ProviderZhipu,
+	"Zhipu Translate": domain.ProviderZhipu,
+	"OpenAI":          domain.ProviderOpenAI,
+	"硅基流动":            domain.ProviderSiliconFlow,
+	"SiliconFlow":     domain.ProviderSiliconFlow,
+	"火山 OCR":          domain.ProviderVolcengineOCR,
+	"Volcengine OCR":  domain.ProviderVolcengineOCR,
+	"DeepL":           domain.ProviderDeepL,
 }
 
 func mustPreviewBitmap(data []byte) *ui.Bitmap {
@@ -80,11 +85,31 @@ func mustPreviewBitmap(data []byte) *ui.Bitmap {
 	return bitmap
 }
 
+func previewAppIcon() *ui.Bitmap {
+	previewBitmapMu.Lock()
+	defer previewBitmapMu.Unlock()
+	if glintAppBitmap == nil {
+		glintAppBitmap = mustPreviewBitmap(glintAppIconPNG)
+	}
+	return glintAppBitmap
+}
+
 func previewProviderIcon(providerID domain.ProviderID, name string) *ui.Bitmap {
-	if bitmap := providerBitmapsByID[providerID]; bitmap != nil {
+	if providerID == "" {
+		providerID = providerIDByName[name]
+	}
+	data, ok := providerPNGByID[providerID]
+	if !ok {
+		return nil
+	}
+	previewBitmapMu.Lock()
+	defer previewBitmapMu.Unlock()
+	if bitmap := providerBitmaps[providerID]; bitmap != nil {
 		return bitmap
 	}
-	return providerBitmapsByName[name]
+	bitmap := mustPreviewBitmap(data)
+	providerBitmaps[providerID] = bitmap
+	return bitmap
 }
 
 var defaultProviderIcon = shapeIcon(`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>`)
@@ -100,7 +125,7 @@ func providerMark(d design, providerID domain.ProviderID, name string, size floa
 	}
 	if name == "Glint" {
 		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Image(previewAppIcon()).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		return
 	}

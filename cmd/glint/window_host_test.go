@@ -303,3 +303,34 @@ func TestWindowHostCancelsShortcutRecoveryOnCaptureAndStop(t *testing.T) {
 	case <-time.After(40 * time.Millisecond):
 	}
 }
+
+func TestWindowHostDebouncesAndCancelsMemoryTrim(t *testing.T) {
+	trimmed := make(chan struct{}, 4)
+	host := &windowHost{
+		model:           preview.NewModel(),
+		memoryTrimDelay: 15 * time.Millisecond,
+		trimMemory:      func() { trimmed <- struct{}{} },
+	}
+
+	host.scheduleMemoryTrim()
+	host.scheduleMemoryTrim()
+	host.scheduleMemoryTrim()
+	select {
+	case <-trimmed:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for memory trim")
+	}
+	select {
+	case <-trimmed:
+		t.Fatal("burst memory trims executed more than once")
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	host.scheduleMemoryTrim()
+	host.cancelMemoryTrim()
+	select {
+	case <-trimmed:
+		t.Fatal("cancelled memory trim still executed")
+	case <-time.After(40 * time.Millisecond):
+	}
+}

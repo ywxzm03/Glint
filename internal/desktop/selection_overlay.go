@@ -277,17 +277,20 @@ func (o *SelectionOverlay) view(requestID uint64) {
 		if ev.Button != 0 {
 			return
 		}
+		changed := false
 		switch ev.Kind {
 		case ui.PointerPress:
-			o.pointerDownFor(requestID, ev.X, ev.Y)
+			changed = o.pointerDownFor(requestID, ev.X, ev.Y)
 		case ui.PointerMove:
-			o.pointerMoveFor(requestID, ev.X, ev.Y)
+			changed = o.pointerMoveFor(requestID, ev.X, ev.Y)
 		case ui.PointerRelease:
-			o.pointerUpFor(requestID, ev.X, ev.Y)
+			changed = o.pointerUpFor(requestID, ev.X, ev.Y)
 		case ui.PointerCancel:
 			o.finishFor(requestID, selectionResult{err: ErrSelectionCancelled})
 		}
-		box.Repaint()
+		if changed {
+			box.Repaint()
+		}
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		o.mu.Lock()
@@ -398,32 +401,38 @@ func drawSelectionBadge(p *ui.Painter, viewport, sel ui.Rect, label string) {
 	})
 }
 
-func (o *SelectionOverlay) pointerDownFor(id uint64, x, y float32) {
+func (o *SelectionOverlay) pointerDownFor(id uint64, x, y float32) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.request == nil || o.request.id != id {
-		return
+		return false
 	}
 	point := mygo.Point{X: int(x), Y: int(y)}
 	o.request.state.dragging = true
 	o.request.state.start = point
 	o.request.state.end = point
+	return true
 }
 
-func (o *SelectionOverlay) pointerMoveFor(id uint64, x, y float32) {
+func (o *SelectionOverlay) pointerMoveFor(id uint64, x, y float32) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.request == nil || o.request.id != id || !o.request.state.dragging {
-		return
+		return false
 	}
-	o.request.state.end = mygo.Point{X: int(x), Y: int(y)}
+	point := mygo.Point{X: int(x), Y: int(y)}
+	if o.request.state.end == point {
+		return false
+	}
+	o.request.state.end = point
+	return true
 }
 
-func (o *SelectionOverlay) pointerUpFor(id uint64, x, y float32) {
+func (o *SelectionOverlay) pointerUpFor(id uint64, x, y float32) bool {
 	o.mu.Lock()
 	if o.request == nil || o.request.id != id || !o.request.state.dragging {
 		o.mu.Unlock()
-		return
+		return false
 	}
 	o.request.state.end = mygo.Point{X: int(x), Y: int(y)}
 	state := o.request.state
@@ -438,7 +447,7 @@ func (o *SelectionOverlay) pointerUpFor(id uint64, x, y float32) {
 	})
 	if local.Width <= 1 || local.Height <= 1 {
 		o.finishFor(id, selectionResult{err: errors.New("selected region is empty")})
-		return
+		return false
 	}
 	content := state.content
 	if content.Width <= 0 || content.Height <= 0 {
@@ -452,6 +461,7 @@ func (o *SelectionOverlay) pointerUpFor(id uint64, x, y float32) {
 		Width:     float64(local.Width),
 		Height:    float64(local.Height),
 	}})
+	return false
 }
 
 func selectionRegion(

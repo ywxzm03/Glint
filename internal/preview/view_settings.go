@@ -302,7 +302,7 @@ func (m *Model) aboutPage(d design) {
 		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
 			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
 		applyCardElevation(emblem, d).Children(func() {
-			ui.Image(glintAppIcon).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Image(previewAppIcon()).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
