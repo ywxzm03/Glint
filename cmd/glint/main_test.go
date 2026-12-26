@@ -144,7 +144,12 @@ func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 		if err := tester.Click(choice.button); err != nil {
 			t.Fatal(err)
 		}
-		menu := tester.Menu()
+		var menu []string
+		for _, node := range tester.Access().Nodes {
+			if node.Role == ui.RoleMenuItem {
+				menu = append(menu, node.Label)
+			}
+		}
 		if len(menu) != choice.wantCount || menu[len(menu)-1] != "阿拉伯语  Arabic" {
 			t.Fatalf("%s menu = %q, want %d supported language entries", choice.button, menu, choice.wantCount)
 		}
@@ -161,7 +166,13 @@ func TestInputTranslationUsesTheLanguagesSelectedInTheWindow(t *testing.T) {
 		if menu[traditionalIndex] != "中文繁体  Traditional Chinese" {
 			t.Fatalf("%s menu = %q, want 中文繁体 in the supported language list", choice.button, menu)
 		}
-		if err := tester.ChooseMenuItem(choice.language); err != nil {
+		for range len(menu) {
+			if tester.Focused(choice.language) {
+				break
+			}
+			tester.Key(0, ui.KeyDown)
+		}
+		if err := tester.Click(choice.language); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -15,8 +15,75 @@ const (
 	copyFeedbackDuration = 1400 * time.Millisecond
 )
 
-var buttonMotion = ui.Animate(&ui.Transition{Animation: colorHoverAnim, Colors: true, Shadow: true})
-var buttonPressMotion = ui.Animate(&ui.Transition{Animation: pressScaleAnim, Colors: true, Pose: true})
+var (
+	buttonMotion      = ui.Animate(&ui.Transition{Animation: colorHoverAnim, Colors: true, Shadow: true})
+	buttonPressMotion = ui.Animate(&ui.Transition{Animation: pressScaleAnim, Colors: true, Pose: true})
+
+	menuPanelEnterFromTop = s.Of(
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.06}},
+			Pose:      true,
+			Opacity:   true,
+		}),
+		s.Enter(s.Y(-4), s.Scale(0.97), s.Opacity(0)),
+		s.Exit(s.Y(-3), s.Scale(0.98), s.Opacity(0)),
+	)
+	menuPanelEnterFromBottom = s.Of(
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.06}},
+			Pose:      true,
+			Opacity:   true,
+		}),
+		s.Enter(s.Y(4), s.Scale(0.97), s.Opacity(0)),
+		s.Exit(s.Y(3), s.Scale(0.98), s.Opacity(0)),
+	)
+)
+
+func styleGlintMenuPanel(panel ui.Element, d design, minWidth, maxWidth, maxHeight float32, side ui.Side) ui.Element {
+	shadow := s.RGBA(0, 0, 0, 0.45)
+	if !d.dark {
+		shadow = s.RGBA(0, 0, 0, 0.14)
+	}
+	transition := menuPanelEnterFromTop
+	if side == ui.SideTop {
+		transition = menuPanelEnterFromBottom
+	}
+	scrollbar := translationScrollbarStyle(d)
+	scrollbar.TrackWidth = 6
+	scrollbar.ThumbWidth = 2.5
+	return panel.FocusRing(false).ScrollbarStyle(scrollbar).
+		Style(s.MinWidth(minWidth), s.MaxWidth(maxWidth), s.MaxHeight(maxHeight), s.Padding(4), s.Gap(2), s.Radius(10),
+			s.Overflow(s.Scroll), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+			s.Shadow(
+				s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
+				s.BoxShadow{Y: 10, Blur: 26, Spread: -6, Color: shadow},
+			),
+			transition)
+}
+
+func styleGlintMenuItem(item ui.Element, d design, height float32, selected bool) ui.Element {
+	itemHover, itemPressed := d.surfaceActive, d.borderStrong
+	if !d.dark {
+		itemHover, itemPressed = d.surfaceHover, d.surfaceActive
+	}
+	ink := d.secondary
+	if selected {
+		ink = d.text
+	}
+	return item.FocusRing(false).Style(
+		s.Width(s.Fill), s.Height(height), s.Padding(0, 10, 0, 8), s.Gap(8), s.Radius(6),
+		s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(ink),
+		s.Hover(s.Background(itemHover), s.TextColor(d.text)),
+		s.Focused(s.Background(itemHover), s.TextColor(d.text)),
+		s.Pressed(s.Background(itemPressed), s.TextColor(d.text)),
+		s.Disabled(s.TextColor(d.muted.Alpha(0.5))),
+		buttonMotion,
+	)
+}
+
+func glintMenuCheckIcon(d design) {
+	ui.Icon(iconCheck).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(d.primary))
+}
 
 func applyCardElevation(el ui.Element, d design) ui.Element {
 	highlight := s.BoxShadow{Y: 1, Color: d.highlight, Inset: true}

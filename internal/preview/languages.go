@@ -85,7 +85,7 @@ func (m *Model) languageBar(d design) {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(3), s.Gap(4), s.Align(s.Center),
 			s.Radius(8), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
 		applyCardElevation(bar, d).Children(func() {
-			languageButton(d, "source-language", func() string { return choice.Get().Source }, t.SourceLabel, t.AutoDetect, english, func(code string) {
+			languageButton(d, "source-language", func() string { return choice.Get().Source }, t.SourceLabel, t.AutoDetect, english, s.Start, func(code string) {
 				languages := choice.Peek()
 				if languages.Source == code {
 					return
@@ -116,7 +116,7 @@ func (m *Model) languageBar(d design) {
 				ui.Icon(iconSwap).Style(s.Width(13.5), s.Height(13.5), s.Rotate(angle),
 					ui.Animate(&ui.Transition{Animation: swapSpringAnim, Pose: true}))
 			})
-			languageButton(d, "target-language", func() string { return choice.Get().Target }, t.TargetLabel, "", english, func(code string) {
+			languageButton(d, "target-language", func() string { return choice.Get().Target }, t.TargetLabel, "", english, s.End, func(code string) {
 				languages := choice.Peek()
 				if languages.Target == code {
 					return
@@ -131,12 +131,15 @@ func (m *Model) languageBar(d design) {
 	})
 }
 
-func languageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, choose func(string)) {
-	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(24), s.Basis(0),
+func languageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, align s.Alignment, choose func(string)) {
+	open := ui.NewSignal(false)
+	menu := ui.MenuBase(open)
+	menu.Trigger.Key(key).Label(accessibleLabel).Style(s.Height(24), s.Basis(0),
 		s.Grow(1), s.Padding(0, 8), s.Gap(4), s.Justify(s.Center), s.Align(s.Center), s.Radius(5.5),
 		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
-	button.Children(func() {
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)),
+		s.When(open, s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
+	menu.Trigger.Children(func() {
 		ui.Text(func() string {
 			current := code()
 			if autoLabel != "" && current == automaticLanguage {
@@ -146,15 +149,19 @@ func languageButton(d design, key string, code func() string, accessibleLabel, a
 		}).Style(s.FontSize(12), s.FontWeight(530))
 		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted.Mix(d.secondary, 0.35)), s.Rotate(90))
 	})
-	attachLanguageMenu(button, code, autoLabel, english, choose)
+	attachLanguageMenu(menu, d, key, accessibleLabel, code, autoLabel, english,
+		ui.Placement{Side: ui.SideBottom, Align: align, Offset: 6, EdgeMargin: 8}, choose)
 }
 
 func compactLanguageButton(d design, key string, code func() string, accessibleLabel, autoLabel string, english bool, choose func(string)) {
-	button := ui.ButtonBase().Key(key).Label(accessibleLabel).Style(s.Height(s.Fill),
+	open := ui.NewSignal(false)
+	menu := ui.MenuBase(open)
+	menu.Trigger.Key(key).Label(accessibleLabel).Style(s.Height(s.Fill),
 		s.Padding(0, 7), s.Gap(3), s.Justify(s.Center), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.TextColor(d.secondary), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
-	button.Children(func() {
+		s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text)),
+		s.When(open, s.Background(d.surfaceActive), s.TextColor(d.text)), buttonMotion)
+	menu.Trigger.Children(func() {
 		ui.Text(func() string {
 			current := code()
 			if autoLabel != "" && current == automaticLanguage {
@@ -164,25 +171,66 @@ func compactLanguageButton(d design, key string, code func() string, accessibleL
 		}).Style(s.FontSize(12), s.FontWeight(520), s.SingleLine(true))
 		ui.Icon(iconChevron).Style(s.Width(10), s.Height(10), s.TextColor(d.muted), s.Rotate(90))
 	})
-	attachLanguageMenu(button, code, autoLabel, english, choose)
+	attachLanguageMenu(menu, d, key, accessibleLabel, code, autoLabel, english,
+		ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6, EdgeMargin: 10}, choose)
 }
 
-func attachLanguageMenu(button ui.Element, code func() string, autoLabel string, english bool, choose func(string)) {
-	button.Menu(func(menu *ui.Menu) {
+func attachLanguageMenu(
+	menu *ui.MenuParts,
+	d design,
+	key string,
+	accessibleLabel string,
+	code func() string,
+	autoLabel string,
+	english bool,
+	place ui.Placement,
+	choose func(string),
+) {
+	menu.Popup(func(panel ui.Element) {
+		styleGlintMenuPanel(panel, d, 196, 248, 240, place.Side).Key(key + "-menu").Label(accessibleLabel)
 		current := code()
 		if autoLabel != "" {
-			menu.Item(autoLabel).ID(automaticLanguage).Checked(current == automaticLanguage).OnClick(func() {
-				choose(automaticLanguage)
+			selected := current == automaticLanguage
+			weight := s.Weight(500)
+			if selected {
+				weight = 560
+			}
+			item := styleGlintMenuItem(menu.Item(), d, 28, selected).
+				Key(key + "-option-" + automaticLanguage).Label(autoLabel).Checked(selected).
+				OnClick(func() { choose(automaticLanguage) })
+			item.Children(func() {
+				ui.Text(autoLabel).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("..."),
+					s.FontSize(12), s.FontWeight(weight))
+				if selected {
+					glintMenuCheckIcon(d)
+				}
 			})
 		}
 		for _, language := range translationLanguages {
-			label := language.label + "  " + language.english
+			primary, secondary := language.label, language.english
 			if english {
-				label = language.english + "  " + language.label
+				primary, secondary = language.english, language.label
 			}
-			menu.Item(label).ID(language.code).Checked(current == language.code).OnClick(func() {
-				choose(language.code)
+			label := primary + "  " + secondary
+			langCode := language.code
+			selected := current == langCode
+			weight := s.Weight(500)
+			if selected {
+				weight = 560
+			}
+			item := styleGlintMenuItem(menu.Item(), d, 28, selected).
+				Key(key + "-option-" + langCode).Label(label).Checked(selected).
+				OnClick(func() { choose(langCode) })
+			item.Children(func() {
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(primary).Style(s.NoShrink(true), s.SingleLine(true), s.FontSize(12), s.FontWeight(weight))
+					ui.Text(secondary).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("..."),
+						s.FontSize(11), s.TextColor(d.muted))
+				})
+				if selected {
+					glintMenuCheckIcon(d)
+				}
 			})
 		}
-	})
+	}, place)
 }

@@ -157,12 +157,16 @@ func (m *Model) ocrTranslateButton(d design, text func() string) {
 
 func (m *Model) ocrProviderButton(d design) {
 	t := m.messages()
-	button := ui.ButtonBase().Key("ocr-translation-provider").Label(t.OCRTranslationProvider).
+	open := ui.NewSignal(false)
+	menu := ui.MenuBase(open)
+	menu.Trigger.Key("ocr-translation-provider").Label(t.OCRTranslationProvider).
 		Style(s.Width(28), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
 			s.Cursor(s.CursorPointer), s.TextColor(d.secondary),
 			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)),
-			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.94)), buttonPressMotion)
-	button.Children(func() {
+			s.Pressed(s.Background(d.surfaceActive), s.TextColor(d.text), s.Scale(0.94)),
+			s.When(open, s.Background(d.surfaceActive), s.TextColor(d.text)),
+			buttonPressMotion)
+	menu.Trigger.Children(func() {
 		ui.DynamicOn(m.configView.Get, func(uint64) {
 			if service, ok := m.Config.OCRTranslationService(); ok {
 				providerMark(d, service.ProviderID, service.Name, 18)
@@ -171,17 +175,26 @@ func (m *Model) ocrProviderButton(d design) {
 			}
 		})
 	})
-	button.Menu(func(menu *ui.Menu) {
+
+	menu.Popup(func(panel ui.Element) {
+		styleGlintMenuPanel(panel, d, 168, 228, 220, ui.SideTop).
+			Key("ocr-translation-provider-menu").Label(t.OCRTranslationProvider)
+
 		services := m.enabledTranslationServices()
 		if len(services) == 0 {
-			item := menu.Item(t.AddService)
+			item := styleGlintMenuItem(menu.Item(), d, 30, false).
+				Key("ocr-provider-add-service").Label(t.AddService).Disabled(m.OnOpenSettings == nil)
 			if m.OnOpenSettings != nil {
 				item.OnClick(func() { m.openSettings(SectionServices) })
-			} else {
-				item.Disabled(true)
 			}
+			item.Children(func() {
+				ui.Icon(iconAdd).Style(s.Width(14), s.Height(14), s.NoShrink(true))
+				ui.Text(t.AddService).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("..."),
+					s.FontSize(12), s.FontWeight(520))
+			})
 			return
 		}
+
 		names := make(map[string]int, len(services))
 		for _, service := range services {
 			names[service.Name]++
@@ -192,11 +205,26 @@ func (m *Model) ocrProviderButton(d design) {
 				label = fmt.Sprintf("%s (%d)", label, i+1)
 			}
 			id := service.ID
-			menu.Item(label).ID(id).Checked(id == m.Config.OCRTranslationServiceID).OnClick(func() {
-				m.selectOCRTranslationService(id)
+			selected := id == m.Config.OCRTranslationServiceID
+			weight := s.Weight(500)
+			if selected {
+				weight = 560
+			}
+			item := styleGlintMenuItem(menu.Item(), d, 30, selected).
+				Key("ocr-provider-option-"+id).Label(label).Checked(selected).
+				OnClick(func() {
+					m.selectOCRTranslationService(id)
+				})
+			item.Children(func() {
+				providerMark(d, service.ProviderID, service.Name, 16)
+				ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("..."),
+					s.FontSize(12), s.FontWeight(weight))
+				if selected {
+					glintMenuCheckIcon(d)
+				}
 			})
 		}
-	})
+	}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6, EdgeMargin: 10})
 }
 
 func (m *Model) ocrTranslationStatus(d design) {

@@ -400,8 +400,19 @@ func TestOCRTranslationProviderLivesInOCRWindow(t *testing.T) {
 	if requests != 0 || !ocrTester.HasText("请先选择翻译服务") {
 		t.Fatalf("without a selected provider: requests=%d", requests)
 	}
-	model.selectOCRTranslationService("openai")
-	ocrTester.Frame()
+	if err := ocrTester.Click("翻译供应商"); err != nil {
+		t.Fatal(err)
+	}
+	menuNode, ok := ocrTester.AccessByRole(ui.RoleMenu, "翻译供应商")
+	if !ok {
+		t.Fatal("clicking the provider button should open the in-window provider menu")
+	}
+	if menuNode.Bounds.Y+menuNode.Bounds.H > providerBounds.Y {
+		t.Fatalf("provider menu = %+v, trigger = %+v; want the menu above the bottom toolbar button", menuNode.Bounds, providerBounds)
+	}
+	if err := ocrTester.Click("OpenAI"); err != nil {
+		t.Fatal(err)
+	}
 	if savedID != "openai" || requests != 1 {
 		t.Fatalf("after selecting provider: savedID=%q requests=%d", savedID, requests)
 	}
