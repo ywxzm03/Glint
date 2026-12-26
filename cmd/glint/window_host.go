@@ -899,11 +899,11 @@ func (h *windowHost) updateSettings(update func()) {
 	h.dispatchMain(update)
 }
 
-func (h *windowHost) showOCRResult(result domain.OCRPreview) {
+func (h *windowHost) showOCRResult(result domain.OCRPreview, bitmap *ui.Bitmap) {
 	if h.stopping {
 		return
 	}
-	if err := h.model.SetOCRPreview(result); err != nil {
+	if err := h.model.SetOCRPreviewWithBitmap(result, bitmap); err != nil {
 		log.Printf("display OCR result: %v", err)
 		return
 	}

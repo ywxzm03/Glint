@@ -76,6 +76,10 @@ func (s *System) CopySelection(ctx context.Context, pid int32) (string, error) {
 	return text, mapError(err)
 }
 
+func (s *System) PrepareCapture(ctx context.Context) {
+	s.native.PrepareCapture(ctx)
+}
+
 func (s *System) CaptureRegion(
 	ctx context.Context,
 	region domain.Region,

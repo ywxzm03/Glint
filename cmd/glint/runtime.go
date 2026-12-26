@@ -7,6 +7,7 @@ import (
 	"glint/internal/capture"
 	"glint/internal/domain"
 	"glint/internal/providers/catalog"
+	"glint/internal/providers/httpclient"
 	"glint/internal/settings"
 	"glint/internal/speech"
 	"glint/internal/workflow"
@@ -42,7 +43,7 @@ func newRuntime(profileDir string) (*runtimeServices, error) {
 	}
 	return newRuntimeWithPlatform(
 		platform,
-		&http.Client{Timeout: 60 * time.Second},
+		httpclient.NewClient(60*time.Second),
 	), nil
 }
 
@@ -85,6 +86,12 @@ func queryOptions(cfg settings.Config) workflow.QueryOptions {
 				selected := service
 				options.OCRService = &selected
 			}
+		}
+	}
+	if cfg.OCRAutoTranslate {
+		if service, ok := cfg.OCRTranslationService(); ok {
+			selected := service
+			options.OCRTranslationService = &selected
 		}
 	}
 	return options

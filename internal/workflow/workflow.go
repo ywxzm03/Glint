@@ -22,6 +22,7 @@ type QueryOptions struct {
 	DefaultTarget             string
 	KeepTranslationParagraphs bool
 	OCRService                *domain.ServiceInstance
+	OCRTranslationService     *domain.ServiceInstance
 	KeepOCRParagraphs         bool
 	OCRAutoCopy               bool
 	ReleaseCredentials        func()
@@ -40,7 +41,7 @@ type CapturePipeline interface {
 	Run(
 		ctx context.Context,
 		service domain.ServiceInstance,
-		onRecognize func(),
+		onRecognize func(domain.Image),
 	) (domain.OCRResult, error)
 }
 
@@ -72,6 +73,7 @@ type Ports struct {
 	Translators TranslatorFactory
 	Detector    LanguageDetector
 	Output      OCROutput
+	Warmup      func(ctx context.Context, options QueryOptions, action domain.Action)
 }
 
 type Config struct {
@@ -234,10 +236,13 @@ func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
 		c.failTask(t, "ocr_unavailable", "请先选择一个可用的 OCR 服务", false)
 		return
 	}
+	if c.config.Warmup != nil {
+		c.config.Warmup(t.ctx, t.options, t.snapshot.Action)
+	}
 	result, err := c.config.Capture.Run(
 		t.ctx,
 		*t.options.OCRService,
-		func() { c.setPhase(t, "ocr") },
+		func(img domain.Image) { c.setOCRPhase(t, ocrOnly, img) },
 	)
 	if err != nil {
 		c.failTaskFromError(t, err)
@@ -523,13 +528,17 @@ func (c *Coordinator) maybeFinishTranslation(t *task) {
 	c.emit(domain.Event{Ref: t.ref, Kind: "task_done", Task: &snapshot})
 }
 
-func (c *Coordinator) setPhase(t *task, phase string) {
+func (c *Coordinator) setOCRPhase(t *task, ocrOnly bool, image domain.Image) {
 	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
-		snapshot.Phase = phase
+		snapshot.Phase = "ocr"
 	}) {
 		return
 	}
-	c.emitPhase(t, phase)
+	event := domain.Event{Ref: t.ref, Kind: "phase", Phase: "ocr"}
+	if ocrOnly && len(image.PNG) > 0 {
+		event.OCRPreview = &domain.OCRPreview{Image: image}
+	}
+	c.emit(event)
 }
 
 func (c *Coordinator) emitPhase(t *task, phase string) {

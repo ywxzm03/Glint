@@ -23,18 +23,22 @@ func TestPipelineUsesOnlySelectedRecognizer(t *testing.T) {
 			return selected, nil
 		},
 	}
+	var recognizedImage domain.Image
 	recognized := false
 
 	result, err := pipeline.Run(
 		context.Background(),
 		domain.ServiceInstance{ID: "ocr-1", ProviderID: domain.ProviderVolcengineOCR, Enabled: true},
-		func() { recognized = true },
+		func(img domain.Image) {
+			recognized = true
+			recognizedImage = img
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Text != "Hello\n世界" || !recognized {
-		t.Fatalf("result = %+v recognized=%v", result, recognized)
+	if result.Text != "Hello\n世界" || !recognized || recognizedImage.Width != 640 || string(recognizedImage.PNG) != "png" {
+		t.Fatalf("result = %+v recognized=%v recognizedImage=%+v", result, recognized, recognizedImage)
 	}
 	if string(result.Image.PNG) != "png" || result.Image.Width != 640 || result.Image.Height != 480 {
 		t.Fatalf("result image = %+v", result.Image)

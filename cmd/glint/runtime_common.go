@@ -18,6 +18,7 @@ import (
 	"glint/internal/domain"
 	"glint/internal/i18n"
 	"glint/internal/providers/catalog"
+	"glint/internal/providers/httpclient"
 	"glint/internal/providers/ocr"
 	"glint/internal/providers/translate"
 	"glint/internal/settings"
@@ -50,11 +51,13 @@ type screenCaptureBackend interface {
 }
 
 func newRuntimeWithPlatform(platform platformServices, client *http.Client) *runtimeServices {
+	credentials := settings.NewCachedCredentialStore(platform.Credentials)
+	warmer := httpclient.NewWarmer(client)
 	output := newMyGoOutput()
 	capturePipeline := &capture.Pipeline{
 		Area: platform.Capture,
 		Recognizer: func(providerID domain.ProviderID) (capture.Recognizer, error) {
-			return newOCRRecognizer(providerID, platform.Credentials, client)
+			return newOCRRecognizer(providerID, credentials, client)
 		},
 	}
 	return &runtimeServices{
@@ -67,14 +70,17 @@ func newRuntimeWithPlatform(platform platformServices, client *http.Client) *run
 					return nil, err
 				}
 				return credentialTranslator{
-					credentials: platform.Credentials,
+					credentials: credentials,
 					adapter:     adapter,
 				}, nil
 			},
 			Detector: platform.Detector,
 			Output:   output,
+			Warmup: func(ctx context.Context, options workflow.QueryOptions, action domain.Action) {
+				warmupScreenshotServices(ctx, warmer, credentials, options, action)
+			},
 		},
-		Credentials:     platform.Credentials,
+		Credentials:     credentials,
 		Speech:          platform.Speech,
 		HTTPClient:      client,
 		selectionTarget: platform.Selection.Target,
@@ -92,6 +98,59 @@ func newRuntimeWithPlatform(platform platformServices, client *http.Client) *run
 				return platform.Lifecycle.Close()
 			},
 		},
+	}
+}
+
+func warmupScreenshotServices(
+	ctx context.Context,
+	warmer *httpclient.Warmer,
+	credentials settings.CredentialStore,
+	options workflow.QueryOptions,
+	action domain.Action,
+) {
+	urls := make([]string, 0, len(options.Services)+2)
+	secretRefs := make([]string, 0, len(options.Services)+2)
+	if options.OCRService != nil && options.OCRService.Enabled {
+		if u := ocr.EndpointURL(*options.OCRService); u != "" {
+			urls = append(urls, u)
+		}
+		if options.OCRService.SecretRef != "" {
+			secretRefs = append(secretRefs, options.OCRService.SecretRef)
+		}
+	}
+	switch action {
+	case domain.ScreenshotTranslate:
+		for _, service := range options.Services {
+			if !service.Enabled {
+				continue
+			}
+			if u := translate.EndpointURL(service); u != "" {
+				urls = append(urls, u)
+			}
+			if service.SecretRef != "" {
+				secretRefs = append(secretRefs, service.SecretRef)
+			}
+		}
+	case domain.ScreenshotOCR:
+		if options.OCRTranslationService != nil && options.OCRTranslationService.Enabled {
+			if u := translate.EndpointURL(*options.OCRTranslationService); u != "" {
+				urls = append(urls, u)
+			}
+			if options.OCRTranslationService.SecretRef != "" {
+				secretRefs = append(secretRefs, options.OCRTranslationService.SecretRef)
+			}
+		}
+	}
+	warmer.Prewarm(ctx, urls...)
+	if credentials != nil && len(secretRefs) > 0 {
+		go func() {
+			for _, ref := range secretRefs {
+				if ctx.Err() != nil {
+					return
+				}
+				_, _ = credentials.ReadCredential(ctx, ref)
+			}
+		}()
 	}
 }
 

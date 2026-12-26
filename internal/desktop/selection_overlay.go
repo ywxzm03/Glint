@@ -48,11 +48,13 @@ type selectionResult struct {
 }
 
 // SelectionOverlay presents one display-sized native region selector per request
-// and destroys the window before returning the selected region.
+// and destroys the window asynchronously after hiding while serializing reuse
+// so full-screen GPU surfaces are never retained or overlapped.
 type SelectionOverlay struct {
 	present         func(overlayWindow)
 	displayAtCursor func() mygo.Display
 	newWindow       func(mygo.WindowOptions) overlayWindow
+	runOnMain       func(func())
 	serial          chan struct{}
 
 	mu      sync.Mutex
@@ -75,6 +77,7 @@ func NewSelectionOverlay(present func(*mygo.Window)) *SelectionOverlay {
 		func(opts mygo.WindowOptions) overlayWindow {
 			return mygo.NewWindow(opts)
 		},
+		mygo.RunOnMain,
 	)
 }
 
@@ -82,19 +85,38 @@ func newSelectionOverlayWithHooks(
 	present func(overlayWindow),
 	displayAtCursor func() mygo.Display,
 	newWindow func(mygo.WindowOptions) overlayWindow,
+	runOnMain func(func()),
 ) *SelectionOverlay {
+	if runOnMain == nil {
+		runOnMain = func(fn func()) { fn() }
+	}
 	serial := make(chan struct{}, 1)
 	serial <- struct{}{}
 	return &SelectionOverlay{
 		present:         present,
 		displayAtCursor: displayAtCursor,
 		newWindow:       newWindow,
+		runOnMain:       runOnMain,
 		serial:          serial,
 	}
 }
 
-// SelectRegion creates a selector window on the display under the pointer and
-// destroys it before returning so full-screen GPU surfaces are never retained.
+// Close cancels any active selection and waits for any pending overlay window
+// destruction to complete.
+func (o *SelectionOverlay) Close() {
+	o.mu.Lock()
+	if o.request != nil {
+		o.request.cancel()
+	}
+	o.mu.Unlock()
+	<-o.serial
+	o.serial <- struct{}{}
+}
+
+// SelectRegion creates a selector window on the display under the pointer in a
+// single main-thread batch, hides it immediately upon completion, and destroys
+// the hidden window off the capture critical path while keeping subsequent
+// selections serialized behind destruction.
 func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, error) {
 	// Cancel any in-flight selection so it releases the serialization token promptly.
 	o.mu.Lock()
@@ -108,84 +130,121 @@ func (o *SelectionOverlay) SelectRegion(ctx context.Context) (domain.Region, err
 	case <-ctx.Done():
 		return domain.Region{}, ctx.Err()
 	}
-	defer func() { o.serial <- struct{}{} }()
+	releaseSerial := true
+	defer func() {
+		if releaseSerial {
+			o.serial <- struct{}{}
+		}
+	}()
 
 	if err := ctx.Err(); err != nil {
 		return domain.Region{}, err
 	}
 
-	display := o.displayAtCursor()
-	if display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
-		return domain.Region{}, errors.New("no display available")
-	}
-
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	o.mu.Lock()
-	o.nextID++
-	req := &selectionRequest{
-		id:      o.nextID,
-		display: display,
-		result:  make(chan selectionResult, 1),
-		cancel:  cancel,
-		state:   selectionState{display: display},
-	}
-	o.request = req
-	o.mu.Unlock()
+	var (
+		display     mygo.Display
+		req         *selectionRequest
+		win         overlayWindow
+		stillActive bool
+		openErr     error
+	)
 
-	origin := mygo.Point{X: display.Bounds.X, Y: display.Bounds.Y}
-	win := o.newWindow(mygo.WindowOptions{
-		Title:             i18n.Current().OverlayTitle,
-		Position:          &origin,
-		Width:             display.Bounds.Width,
-		Height:            display.Bounds.Height,
-		UseContentSize:    true,
-		Hidden:            true,
-		Frameless:         true,
-		Transparent:       true,
-		BackgroundColor:   "transparent",
-		Panel:             true,
-		AlwaysOnTop:       true,
-		DisableResize:     true,
-		DisableMove:       true,
-		DisableMinimize:   true,
-		DisableMaximize:   true,
-		DisableFullScreen: true,
-		DisableShadow:     true,
-		Content:           ui.View(func() { o.view(req.id) }),
+	// Batch display lookup, window creation, bounds check, and presentation into
+	// one main-thread turn to avoid multi-hop latency after pressing the hotkey.
+	o.runOnMain(func() {
+		if err := requestCtx.Err(); err != nil {
+			openErr = err
+			return
+		}
+		display = o.displayAtCursor()
+		if display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
+			openErr = errors.New("no display available")
+			return
+		}
+
+		o.mu.Lock()
+		o.nextID++
+		req = &selectionRequest{
+			id:      o.nextID,
+			display: display,
+			result:  make(chan selectionResult, 1),
+			cancel:  cancel,
+			state:   selectionState{display: display},
+		}
+		o.request = req
+		o.mu.Unlock()
+
+		origin := mygo.Point{X: display.Bounds.X, Y: display.Bounds.Y}
+		win = o.newWindow(mygo.WindowOptions{
+			Title:             i18n.Current().OverlayTitle,
+			Position:          &origin,
+			Width:             display.Bounds.Width,
+			Height:            display.Bounds.Height,
+			UseContentSize:    true,
+			Hidden:            true,
+			Frameless:         true,
+			Transparent:       true,
+			BackgroundColor:   "transparent",
+			Panel:             true,
+			AlwaysOnTop:       true,
+			DisableResize:     true,
+			DisableMove:       true,
+			DisableMinimize:   true,
+			DisableMaximize:   true,
+			DisableFullScreen: true,
+			DisableShadow:     true,
+			Content:           ui.View(func() { o.view(req.id) }),
+		})
+
+		o.mu.Lock()
+		req.window = win
+		stillActive = o.request == req
+		o.mu.Unlock()
+
+		if !stillActive || requestCtx.Err() != nil {
+			o.clearRequest(req.id)
+			win.Destroy()
+			win = nil
+			if requestCtx.Err() != nil {
+				openErr = requestCtx.Err()
+			} else {
+				openErr = ErrSelectionCancelled
+			}
+			return
+		}
+
+		win.OnClose(func(e *mygo.CloseEvent) {
+			e.PreventDefault()
+			o.finishFor(req.id, selectionResult{err: ErrSelectionCancelled})
+		})
+		if win.ContentBounds() != display.Bounds {
+			win.SetContentBounds(display.Bounds)
+		}
+		o.present(win)
+		content := win.ContentBounds()
+
+		o.mu.Lock()
+		if o.request == req {
+			req.state.content = content
+		}
+		o.mu.Unlock()
 	})
 
-	o.mu.Lock()
-	req.window = win
-	stillActive := o.request == req
-	o.mu.Unlock()
+	if openErr != nil {
+		return domain.Region{}, openErr
+	}
 
 	defer func() {
 		o.clearRequest(req.id)
-		win.Destroy()
+		releaseSerial = false
+		go func(w overlayWindow) {
+			defer func() { o.serial <- struct{}{} }()
+			w.Destroy()
+		}(win)
 	}()
-
-	if !stillActive || requestCtx.Err() != nil {
-		if requestCtx.Err() != nil {
-			return domain.Region{}, requestCtx.Err()
-		}
-		return domain.Region{}, ErrSelectionCancelled
-	}
-
-	win.OnClose(func(e *mygo.CloseEvent) {
-		e.PreventDefault()
-		o.finishFor(req.id, selectionResult{err: ErrSelectionCancelled})
-	})
-	win.SetContentBounds(display.Bounds)
-	o.present(win)
-	content := win.ContentBounds()
-
-	o.mu.Lock()
-	if o.request == req {
-		req.state.content = content
-	}
-	o.mu.Unlock()
 
 	stop := context.AfterFunc(requestCtx, func() {
 		o.cancelRequest(req.id)

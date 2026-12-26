@@ -199,7 +199,7 @@ func testFirstOCRWindowFrame(app *appWindow) {
 		})
 	})
 	host.install(fakeTranslationActions{}, func() settings.Hotkeys { return model.Config.Hotkeys })
-	host.showOCRResult(result)
+	host.showOCRResult(result, nil)
 }
 
 func checkFirstOCRFrame(w *mygo.Window) error {

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"sync"
 	"time"
 
 	"glint/internal/domain"
 	"glint/internal/preview"
 	"glint/internal/workflow"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type translationUI interface {
@@ -17,9 +20,15 @@ type translationUI interface {
 	pinOCRResult()
 	retainOCRForTranslation()
 	showTranslation()
-	showOCRResult(domain.OCRPreview)
+	showOCRResult(domain.OCRPreview, *ui.Bitmap)
 	resetTranslationSize()
 	startTranslationResizeAnimation()
+}
+
+type ocrBitmapPredecode struct {
+	ref    domain.TaskRef
+	done   chan struct{}
+	bitmap *ui.Bitmap
 }
 
 type translationController struct {
@@ -28,6 +37,9 @@ type translationController struct {
 	selectionTarget  func() string
 	workflow         *workflow.Coordinator
 	selectionFromOCR bool
+
+	ocrDecodeMu sync.Mutex
+	ocrDecode   *ocrBitmapPredecode
 }
 
 var _ translationActions = (*translationController)(nil)
@@ -52,6 +64,7 @@ func newTranslationController(
 }
 
 func (c *translationController) Close() {
+	c.clearOCRBitmapDecode()
 	c.workflow.Close()
 }
 
@@ -88,14 +101,15 @@ func (c *translationController) OpenScreenshotOCR() {
 
 func (c *translationController) startScreenshot(action domain.Action) {
 	c.selectionFromOCR = false
+	c.clearOCRBitmapDecode()
 	c.ui.hideSettings()
 	c.ui.hideTranslation()
 	if action == domain.ScreenshotOCR {
 		c.model.ClearOCRResult()
 		c.ui.hideOCRResult()
+	} else {
+		c.model.PrepareExternalTranslation()
 	}
-	c.model.PrepareExternalTranslation()
-	c.ui.resetTranslationSize()
 	c.begin(workflow.BeginCommand{Intent: domain.Intent{Action: action}})
 }
 
@@ -117,15 +131,71 @@ func (c *translationController) SubmitInput(text string) {
 }
 
 func (c *translationController) Cancel() {
+	c.clearOCRBitmapDecode()
 	c.workflow.Cancel()
+}
+
+func (c *translationController) startOCRBitmapDecode(ref domain.TaskRef, pngBytes []byte) {
+	job := &ocrBitmapPredecode{
+		ref:  ref,
+		done: make(chan struct{}),
+	}
+	c.ocrDecodeMu.Lock()
+	c.ocrDecode = job
+	c.ocrDecodeMu.Unlock()
+	go func() {
+		defer close(job.done)
+		if bitmap, err := preview.DecodeOCRPreviewBitmap(pngBytes); err == nil {
+			job.bitmap = bitmap
+		}
+	}()
+}
+
+func (c *translationController) takeOCRBitmap(ref domain.TaskRef) *ui.Bitmap {
+	c.ocrDecodeMu.Lock()
+	job := c.ocrDecode
+	if job != nil && job.ref == ref {
+		c.ocrDecode = nil
+	} else {
+		job = nil
+	}
+	c.ocrDecodeMu.Unlock()
+	if job == nil {
+		return nil
+	}
+	<-job.done
+	return job.bitmap
+}
+
+func (c *translationController) clearOCRBitmapDecode() {
+	c.ocrDecodeMu.Lock()
+	c.ocrDecode = nil
+	c.ocrDecodeMu.Unlock()
 }
 
 func (c *translationController) handleEvent(event domain.Event) {
 	switch event.Kind {
-	case "phase", "delta", "service_done", "task_done":
+	case "phase":
+		if event.Phase == "ocr" && event.OCRPreview != nil && len(event.OCRPreview.Image.PNG) > 0 {
+			c.startOCRBitmapDecode(event.Ref, event.OCRPreview.Image.PNG)
+		}
+		if event.Phase == "selection" || event.Phase == "ocr" {
+			return
+		}
+	case "delta", "service_done", "task_done":
 	default:
 		return
 	}
+
+	var predecoded *ui.Bitmap
+	if event.Kind == "task_done" {
+		if event.OCRPreview != nil && len(event.OCRPreview.Image.PNG) > 0 {
+			predecoded = c.takeOCRBitmap(event.Ref)
+		} else {
+			c.clearOCRBitmapDecode()
+		}
+	}
+
 	c.ui.updateTranslation(func() {
 		now := time.Now()
 		if c.model.Task != nil && c.model.Task.Ref == event.Ref {
@@ -156,7 +226,7 @@ func (c *translationController) handleEvent(event domain.Event) {
 			c.model.SetDraft(task.SourceText)
 		}
 		if shouldPresentOCRResult(event, task) {
-			c.ui.showOCRResult(*event.OCRPreview)
+			c.ui.showOCRResult(*event.OCRPreview, predecoded)
 		}
 		c.ui.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {

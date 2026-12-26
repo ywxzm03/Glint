@@ -109,6 +109,8 @@ func (f *fakeNative) CopySelection(context.Context, int32) (string, error) {
 	return "", f.copyErr
 }
 
+func (f *fakeNative) PrepareCapture(context.Context) {}
+
 func (f *fakeNative) CaptureRegion(_ context.Context, region macos.Region) (macos.Image, error) {
 	f.region = region
 	return macos.Image{PNG: []byte("png"), Width: 600, Height: 400, CaptureScale: 0.5}, nil

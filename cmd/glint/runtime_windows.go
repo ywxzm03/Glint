@@ -43,6 +43,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 		Lifecycle: lifecycleFuncs{
 			start: func() {},
 			close: func() error {
+				selector.Close()
 				return nil
 			},
 		},

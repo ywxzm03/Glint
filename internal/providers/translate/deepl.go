@@ -23,7 +23,7 @@ type DeepLAdapter struct {
 func NewDeepLAdapter(client *http.Client) *DeepLAdapter {
 	return &DeepLAdapter{
 		client:   httpclient.NoRedirect(client),
-		endpoint: "https://api-free.deepl.com/v2/translate",
+		endpoint: defaultDeepLEndpoint,
 	}
 }
 

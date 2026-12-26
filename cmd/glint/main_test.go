@@ -73,7 +73,7 @@ func (recordingTranslationUI) ocrWindowFocused() bool           { return false }
 func (recordingTranslationUI) pinOCRResult()                    {}
 func (recordingTranslationUI) retainOCRForTranslation()         {}
 func (recordingTranslationUI) showTranslation()                 {}
-func (recordingTranslationUI) showOCRResult(domain.OCRPreview)  {}
+func (recordingTranslationUI) showOCRResult(domain.OCRPreview, *ui.Bitmap) {}
 func (recordingTranslationUI) resetTranslationSize()            {}
 func (recordingTranslationUI) startTranslationResizeAnimation() {}
 
@@ -470,5 +470,61 @@ func TestSelectionTranslationFromOCRWindowPreservesOrPinsOCR(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type ocrBitmapTestUI struct {
+	recordingTranslationUI
+	bitmaps chan *ui.Bitmap
+}
+
+func (u *ocrBitmapTestUI) updateTranslation(fn func()) { fn() }
+func (u *ocrBitmapTestUI) showOCRResult(_ domain.OCRPreview, bitmap *ui.Bitmap) {
+	u.bitmaps <- bitmap
+}
+
+type phasedOCRCapture struct {
+	pngBytes []byte
+}
+
+func (c phasedOCRCapture) Run(
+	_ context.Context,
+	_ domain.ServiceInstance,
+	onRecognize func(domain.Image),
+) (domain.OCRResult, error) {
+	img := domain.Image{PNG: c.pngBytes, Width: 2, Height: 2}
+	if onRecognize != nil {
+		onRecognize(img)
+	}
+	return domain.OCRResult{Image: img, Text: "Hello"}, nil
+}
+
+func TestScreenshotOCRPredecodesBitmapBeforeTaskDone(t *testing.T) {
+	model := preview.NewModel()
+	uiStub := &ocrBitmapTestUI{bitmaps: make(chan *ui.Bitmap, 1)}
+	ocrService := domain.ServiceInstance{ID: "ocr", ProviderID: domain.ProviderVolcengineOCR, Enabled: true}
+	pngBytes := trayIconPNG
+	controller := newTranslationController(
+		model,
+		uiStub,
+		func() string { return "" },
+		workflow.Ports{
+			Options: func() workflow.QueryOptions {
+				return workflow.QueryOptions{OCRService: &ocrService}
+			},
+			Capture: phasedOCRCapture{pngBytes: pngBytes},
+		},
+	)
+	t.Cleanup(controller.Close)
+
+	controller.OpenScreenshotOCR()
+
+	select {
+	case bitmap := <-uiStub.bitmaps:
+		if bitmap == nil {
+			t.Fatal("expected predecoded OCR bitmap on task_done")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OCR result")
 	}
 }

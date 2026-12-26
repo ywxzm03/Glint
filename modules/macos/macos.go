@@ -36,6 +36,7 @@ type MacOS interface {
 	FrontmostPID() int32
 	ReadSelection(ctx context.Context, pid int32) (string, error)
 	CopySelection(ctx context.Context, pid int32) (string, error)
+	PrepareCapture(ctx context.Context)
 	CaptureRegion(ctx context.Context, region Region) (Image, error)
 	DetectLanguage(ctx context.Context, text string) (string, error)
 	Speak(ctx context.Context, text string, language string) iter.Seq2[bool, error]

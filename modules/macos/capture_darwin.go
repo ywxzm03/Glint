@@ -17,7 +17,104 @@ const (
 	cvPixelFormat32BGRA   = uint32(0x42475241)
 	scFrameStatusComplete = int64(0)
 	scStreamOutputScreen  = int64(0)
+	shareableContentTTL   = 15 * time.Second
 )
+
+type shareableContentPrefetch struct {
+	mu        sync.Mutex
+	closed    bool
+	inFlight  chan struct{}
+	content   objc.ID
+	fetchedAt time.Time
+}
+
+func (p *shareableContentPrefetch) start() {
+	if !darwinAPI.cgPreflightScreen() {
+		return
+	}
+	p.mu.Lock()
+	if p.closed || p.inFlight != nil {
+		p.mu.Unlock()
+		return
+	}
+	if p.content != 0 && time.Since(p.fetchedAt) < shareableContentTTL {
+		p.mu.Unlock()
+		return
+	}
+	if p.content != 0 {
+		darwinAPI.cfRelease(p.content)
+		p.content = 0
+		p.fetchedAt = time.Time{}
+	}
+	done := make(chan struct{})
+	p.inFlight = done
+	p.mu.Unlock()
+
+	go func() {
+		content, err := shareableContent(context.Background())
+		p.mu.Lock()
+		if err == nil && content != 0 {
+			if p.closed {
+				darwinAPI.cfRelease(content)
+			} else {
+				p.content = content
+				p.fetchedAt = time.Now()
+			}
+		}
+		p.inFlight = nil
+		close(done)
+		p.mu.Unlock()
+	}()
+}
+
+func (p *shareableContentPrefetch) acquire(ctx context.Context) (objc.ID, bool, error) {
+	p.mu.Lock()
+	if p.content != 0 && time.Since(p.fetchedAt) < shareableContentTTL {
+		content := p.content
+		p.content = 0
+		p.fetchedAt = time.Time{}
+		p.mu.Unlock()
+		return content, true, nil
+	}
+	if p.content != 0 {
+		darwinAPI.cfRelease(p.content)
+		p.content = 0
+		p.fetchedAt = time.Time{}
+	}
+	wait := p.inFlight
+	p.mu.Unlock()
+
+	if wait != nil {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return 0, false, ErrCaptureCancelled
+		}
+		p.mu.Lock()
+		if p.content != 0 && time.Since(p.fetchedAt) < shareableContentTTL {
+			content := p.content
+			p.content = 0
+			p.fetchedAt = time.Time{}
+			p.mu.Unlock()
+			return content, true, nil
+		}
+		p.mu.Unlock()
+	}
+
+	content, err := shareableContent(ctx)
+	return content, false, err
+}
+
+func (p *shareableContentPrefetch) close() {
+	p.mu.Lock()
+	p.closed = true
+	if p.content != 0 {
+		darwinAPI.cfRelease(p.content)
+		p.content = 0
+		p.fetchedAt = time.Time{}
+	}
+	p.mu.Unlock()
+}
 
 var (
 	captureClassOnce sync.Once
@@ -28,7 +125,11 @@ var (
 	}{tasks: map[objc.ID]*streamCapture{}}
 )
 
-func (*nativeMacOS) CaptureRegion(ctx context.Context, region Region) (Image, error) {
+func (m *nativeMacOS) PrepareCapture(context.Context) {
+	m.captureCache.start()
+}
+
+func (m *nativeMacOS) CaptureRegion(ctx context.Context, region Region) (Image, error) {
 	if err := ctx.Err(); err != nil {
 		return Image{}, ErrCaptureCancelled
 	}
@@ -36,12 +137,26 @@ func (*nativeMacOS) CaptureRegion(ctx context.Context, region Region) (Image, er
 		return Image{}, ErrPermissionDenied
 	}
 
-	content, err := shareableContent(ctx)
+	content, fromCache, err := m.captureCache.acquire(ctx)
 	if err != nil {
 		return Image{}, err
 	}
-	defer darwinAPI.cfRelease(content)
+	img, err := captureRegionWithContent(ctx, content, region)
+	darwinAPI.cfRelease(content)
+	if err == nil || !fromCache || ctx.Err() != nil {
+		return img, err
+	}
 
+	// Retry once with a fresh shareable content snapshot if a prefetched snapshot became stale.
+	fresh, err := shareableContent(ctx)
+	if err != nil {
+		return Image{}, err
+	}
+	defer darwinAPI.cfRelease(fresh)
+	return captureRegionWithContent(ctx, fresh, region)
+}
+
+func captureRegionWithContent(ctx context.Context, content objc.ID, region Region) (Image, error) {
 	display := findDisplay(content, region.DisplayID)
 	if display == 0 {
 		return Image{}, ErrCaptureFailed

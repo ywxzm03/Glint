@@ -33,7 +33,7 @@ type Pipeline struct {
 func (p *Pipeline) Run(
 	ctx context.Context,
 	service domain.ServiceInstance,
-	onRecognize func(),
+	onRecognize func(domain.Image),
 ) (domain.OCRResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.OCRResult{}, err
@@ -85,7 +85,7 @@ func (p *Pipeline) Run(
 		return domain.OCRResult{}, err
 	}
 	if onRecognize != nil {
-		onRecognize()
+		onRecognize(image)
 	}
 	if err := ctx.Err(); err != nil {
 		return domain.OCRResult{}, err

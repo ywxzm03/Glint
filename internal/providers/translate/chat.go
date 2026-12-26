@@ -22,11 +22,36 @@ type EmitFunc func(string)
 
 const (
 	defaultChatEndpoint  = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+	defaultDeepLEndpoint = "https://api-free.deepl.com/v2/translate"
 	maxJSONResponseBytes = 4 * 1024 * 1024
 	maxSSELineBytes      = 2 * 1024 * 1024
 	maxSSEEventBytes     = 2 * 1024 * 1024
 	maxStreamOutputBytes = 2 * 1024 * 1024
 )
+
+// EndpointURL returns the API endpoint URL for a translation service instance.
+func EndpointURL(service domain.ServiceInstance) string {
+	switch service.ProviderID {
+	case domain.ProviderDeepL:
+		return defaultDeepLEndpoint
+	case domain.ProviderZhipu:
+		return defaultChatEndpoint
+	case domain.ProviderSiliconFlow:
+		return siliconFlowBaseURL + "/chat/completions"
+	case domain.ProviderOpenAI:
+		protocol, err := openAIProtocol(service.Options[domain.FieldProtocol])
+		if err != nil {
+			return ""
+		}
+		endpoint, err := openAIEndpoint(service.Options[domain.FieldBaseURL], protocol)
+		if err != nil {
+			return ""
+		}
+		return endpoint
+	default:
+		return ""
+	}
+}
 
 type Adapter interface {
 	Translate(

@@ -31,12 +31,21 @@ import (
 )
 
 const (
+	volcengineEndpoint     = "https://visual.volcengineapi.com"
 	volcengineMinImageEdge = 256
 	volcengineMaxImageEdge = 2048
 	volcengineMaxFormBytes = 8 * 1024 * 1024
 	volcengineWarnScale    = 0.5
 	volcengineMaxRespBytes = 4 * 1024 * 1024
 )
+
+// EndpointURL returns the base API URL for an OCR service instance.
+func EndpointURL(service domain.ServiceInstance) string {
+	if service.ProviderID == domain.ProviderVolcengineOCR {
+		return volcengineEndpoint
+	}
+	return ""
+}
 
 type Adapter interface {
 	CaptureBudget() domain.CaptureBudget
@@ -65,7 +74,7 @@ type VolcengineOCRAdapter struct {
 func NewVolcengineOCRAdapter(client *http.Client) *VolcengineOCRAdapter {
 	return &VolcengineOCRAdapter{
 		client:   httpclient.NoRedirect(client),
-		endpoint: "https://visual.volcengineapi.com",
+		endpoint: volcengineEndpoint,
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -241,14 +250,17 @@ func prepareVolcengineImage(source domain.Image) (preparedVolcengineImage, error
 	canvasWidth := max(volcengineMinImageEdge, targetWidth)
 	canvasHeight := max(volcengineMinImageEdge, targetHeight)
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasWidth, canvasHeight))
-	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
 	offsetX := (canvasWidth - targetWidth) / 2
 	offsetY := (canvasHeight - targetHeight) / 2
 	targetRect := image.Rect(offsetX, offsetY, offsetX+targetWidth, offsetY+targetHeight)
-	xdraw.CatmullRom.Scale(canvas, targetRect, decoded, decoded.Bounds(), draw.Over, nil)
+	if offsetX > 0 || offsetY > 0 || targetWidth < canvasWidth || targetHeight < canvasHeight {
+		fillWhitePadding(canvas, targetRect)
+	}
+	xdraw.BiLinear.Scale(canvas, targetRect, decoded, decoded.Bounds(), draw.Src, nil)
 
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, canvas); err != nil {
+	fastEncoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := fastEncoder.Encode(&encoded, canvas); err != nil {
 		return preparedVolcengineImage{}, fmt.Errorf("encode normalized Volcengine image: %w", err)
 	}
 	return preparedVolcengineImage{
@@ -262,6 +274,23 @@ func prepareVolcengineImage(source domain.Image) (preparedVolcengineImage, error
 		contentWidth:  targetWidth,
 		contentHeight: targetHeight,
 	}, nil
+}
+
+func fillWhitePadding(canvas *image.NRGBA, content image.Rectangle) {
+	white := &image.Uniform{C: color.White}
+	bounds := canvas.Bounds()
+	if content.Min.Y > bounds.Min.Y {
+		draw.Draw(canvas, image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Max.X, content.Min.Y), white, image.Point{}, draw.Src)
+	}
+	if content.Max.Y < bounds.Max.Y {
+		draw.Draw(canvas, image.Rect(bounds.Min.X, content.Max.Y, bounds.Max.X, bounds.Max.Y), white, image.Point{}, draw.Src)
+	}
+	if content.Min.X > bounds.Min.X {
+		draw.Draw(canvas, image.Rect(bounds.Min.X, content.Min.Y, content.Min.X, content.Max.Y), white, image.Point{}, draw.Src)
+	}
+	if content.Max.X < bounds.Max.X {
+		draw.Draw(canvas, image.Rect(content.Max.X, content.Min.Y, bounds.Max.X, content.Max.Y), white, image.Point{}, draw.Src)
+	}
 }
 
 type volcengineResponse struct {

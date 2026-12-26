@@ -15,10 +15,23 @@ const (
 	ocrSpeakKey       = "ocr-result-speak"
 )
 
+// DecodeOCRPreviewBitmap decodes and scales captured PNG bytes for the OCR
+// preview panel. It is pure CPU work and safe to call off the main thread.
+func DecodeOCRPreviewBitmap(pngBytes []byte) (*ui.Bitmap, error) {
+	return ui.DecodeBitmapScaled(pngBytes, ocrPreviewMaxSide)
+}
+
 func (m *Model) SetOCRPreview(preview domain.OCRPreview) error {
-	bitmap, err := ui.DecodeBitmapScaled(preview.Image.PNG, ocrPreviewMaxSide)
-	if err != nil {
-		return err
+	return m.SetOCRPreviewWithBitmap(preview, nil)
+}
+
+func (m *Model) SetOCRPreviewWithBitmap(preview domain.OCRPreview, bitmap *ui.Bitmap) error {
+	if bitmap == nil {
+		var err error
+		bitmap, err = DecodeOCRPreviewBitmap(preview.Image.PNG)
+		if err != nil {
+			return err
+		}
 	}
 	m.ocrResultImage = bitmap
 	m.ocrResultImageWidth = preview.Image.Width

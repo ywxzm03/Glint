@@ -110,6 +110,7 @@ func TestSelectionOverlayDestroysWindowPerRequest(t *testing.T) {
 			createdOpts = append(createdOpts, opts)
 			return w
 		},
+		nil,
 	)
 
 	done := make(chan selectionResult, 1)
@@ -131,6 +132,7 @@ func TestSelectionOverlayDestroysWindowPerRequest(t *testing.T) {
 	if res.region.DisplayID != "7" || res.region.X != 10 || res.region.Y != 20 || res.region.Width != 100 || res.region.Height != 100 {
 		t.Fatalf("region = %+v", res.region)
 	}
+	overlay.Close()
 	if len(created) != 1 || created[0].hidden != 1 || created[0].destroyed != 1 {
 		t.Fatalf("window lifecycle = %+v", created)
 	}
@@ -152,6 +154,7 @@ func TestSelectionOverlayDestroysWindowOnContextCancel(t *testing.T) {
 			win = &fakeOverlayWindow{bounds: display.Bounds}
 			return win
 		},
+		nil,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,6 +170,7 @@ func TestSelectionOverlayDestroysWindowOnContextCancel(t *testing.T) {
 	if err := <-errs; !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
+	overlay.Close()
 	if win == nil || win.destroyed != 1 {
 		t.Fatalf("window not destroyed on cancel: %+v", win)
 	}
@@ -209,6 +213,7 @@ func TestSelectionOverlaySerializesRapidRequests(t *testing.T) {
 			_ = idx
 			return w
 		},
+		nil,
 	)
 
 	firstErr := make(chan error, 1)
@@ -242,6 +247,7 @@ func TestSelectionOverlaySerializesRapidRequests(t *testing.T) {
 	if res.err != nil {
 		t.Fatalf("second error = %v", res.err)
 	}
+	overlay.Close()
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -254,6 +260,60 @@ func TestSelectionOverlaySerializesRapidRequests(t *testing.T) {
 		if events[i] != wantOrder[i] {
 			t.Fatalf("events = %v, want %v", events, wantOrder)
 		}
+	}
+}
+
+func TestSelectionOverlayBatchesOpenAndReturnsBeforeAsyncDestroy(t *testing.T) {
+	display := mygo.Display{ID: 1, Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1440, Height: 900}}
+	presented := make(chan struct{}, 1)
+	releaseDestroy := make(chan struct{})
+	mainCalls := 0
+	var win *fakeOverlayWindow
+
+	overlay := newSelectionOverlayWithHooks(
+		func(overlayWindow) { presented <- struct{}{} },
+		func() mygo.Display { return display },
+		func(mygo.WindowOptions) overlayWindow {
+			win = &fakeOverlayWindow{
+				bounds: display.Bounds,
+				onDestroy: func() {
+					<-releaseDestroy
+				},
+			}
+			return win
+		},
+		func(fn func()) {
+			mainCalls++
+			fn()
+		},
+	)
+
+	done := make(chan selectionResult, 1)
+	go func() {
+		region, err := overlay.SelectRegion(context.Background())
+		done <- selectionResult{region: region, err: err}
+	}()
+
+	<-presented
+	reqID := activeRequestID(overlay)
+	overlay.pointerDownFor(reqID, 10, 10)
+	overlay.pointerUpFor(reqID, 60, 60)
+
+	select {
+	case res := <-done:
+		if res.err != nil {
+			t.Fatalf("select error = %v", res.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("SelectRegion blocked waiting for async Destroy")
+	}
+	if mainCalls != 1 {
+		t.Fatalf("runOnMain calls = %d, want 1", mainCalls)
+	}
+	close(releaseDestroy)
+	overlay.Close()
+	if win.destroyed != 1 {
+		t.Fatalf("destroyed = %d, want 1", win.destroyed)
 	}
 }
 

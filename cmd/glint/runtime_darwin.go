@@ -35,6 +35,7 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 	}
 	selector := desktop.NewSelectionOverlay(presentSelectionOverlay)
 	selection := pidSelectionReader{system: system}
+	warmCtx, warmCancel := context.WithCancel(context.Background())
 	return platformServices{
 		Credentials: system,
 		Selection:   selection,
@@ -45,8 +46,18 @@ func newPlatformServices(profileDir string) (platformServices, error) {
 		Detector: languageDetector{system: system},
 		Speech:   system,
 		Lifecycle: lifecycleFuncs{
-			start: func() {},
-			close: system.Close,
+			start: func() {
+				go func() {
+					// Pre-warm TCC screen-capture XPC and NaturalLanguage model off the main thread.
+					_ = system.ScreenCaptureGranted()
+					_, _ = system.DetectLanguage(warmCtx, "hello")
+				}()
+			},
+			close: func() error {
+				warmCancel()
+				selector.Close()
+				return system.Close()
+			},
 		},
 	}, nil
 }
@@ -55,10 +66,11 @@ type darwinCaptureBackend struct {
 	system *darwin.System
 }
 
-func (b darwinCaptureBackend) PrepareCapture(context.Context) error {
+func (b darwinCaptureBackend) PrepareCapture(ctx context.Context) error {
 	if !b.system.ScreenCaptureGranted() && !b.system.RequestScreenCapture() {
 		return domain.ErrPermissionDenied
 	}
+	b.system.PrepareCapture(ctx)
 	return nil
 }
 

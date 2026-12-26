@@ -5,7 +5,8 @@ package macos
 import "github.com/ebitengine/purego/objc"
 
 type nativeMacOS struct {
-	speech speechPlayer
+	speech       speechPlayer
+	captureCache shareableContentPrefetch
 }
 
 func NewMacOS() (MacOS, error) {
@@ -54,6 +55,7 @@ func (*nativeMacOS) FrontmostPID() int32 {
 }
 
 func (m *nativeMacOS) Close() error {
+	m.captureCache.close()
 	m.speech.stop()
 	return nil
 }

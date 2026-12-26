@@ -887,11 +887,14 @@ type fakeCapture struct {
 }
 
 func (f *fakeCapture) Run(
-	context.Context,
-	domain.ServiceInstance,
-	func(),
+	_ context.Context,
+	_ domain.ServiceInstance,
+	onRecognize func(domain.Image),
 ) (domain.OCRResult, error) {
 	f.calls++
+	if onRecognize != nil && f.err == nil {
+		onRecognize(f.image)
+	}
 	return domain.OCRResult{
 		Image:      f.image,
 		Text:       f.text,
@@ -907,7 +910,7 @@ type blockingCapture struct {
 func (f *blockingCapture) Run(
 	ctx context.Context,
 	_ domain.ServiceInstance,
-	_ func(),
+	_ func(domain.Image),
 ) (domain.OCRResult, error) {
 	close(f.started)
 	select {
@@ -915,6 +918,69 @@ func (f *blockingCapture) Run(
 		return domain.OCRResult{Text: "stale"}, nil
 	case <-ctx.Done():
 		return domain.OCRResult{}, ctx.Err()
+	}
+}
+
+func TestScreenshotWarmupRunsBeforeCaptureAndAttachesOCRImageOnlyForOCR(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		action         domain.Action
+		wantPhaseImage bool
+	}{
+		{name: "screenshot OCR", action: domain.ScreenshotOCR, wantPhaseImage: true},
+		{name: "screenshot translate", action: domain.ScreenshotTranslate, wantPhaseImage: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			warmed := make(chan domain.Action, 1)
+			ocrPhase := make(chan domain.Event, 1)
+			done := make(chan domain.Event, 1)
+			capture := &fakeCapture{
+				text:  "Recognized",
+				image: domain.Image{PNG: []byte("png"), Width: 320, Height: 240},
+			}
+			ocrService := domain.ServiceInstance{ID: "ocr", ProviderID: domain.ProviderVolcengineOCR, Enabled: true}
+			coordinator := New(Config{
+				Ports: Ports{
+					Options: func() QueryOptions {
+						return QueryOptions{
+							DefaultTarget: "zh-Hans",
+							OCRService:    &ocrService,
+							Services:      []domain.ServiceInstance{{ID: "deepl", ProviderID: domain.ProviderDeepL, Enabled: true}},
+						}
+					},
+					Capture: capture,
+					Translators: func(domain.ServiceInstance) (Translator, error) {
+						return &fakeTranslator{results: map[string]result{"deepl": {translation: domain.Translation{Text: "已识别", Target: "zh-Hans"}}}}, nil
+					},
+					Warmup: func(_ context.Context, _ QueryOptions, action domain.Action) {
+						if capture.calls != 0 {
+							t.Errorf("Warmup called after Capture.Run started")
+						}
+						warmed <- action
+					},
+				},
+				Emit: func(event domain.Event) {
+					if event.Kind == "phase" && event.Phase == "ocr" {
+						ocrPhase <- event
+					}
+					if event.Kind == "task_done" {
+						done <- event
+					}
+				},
+			})
+			t.Cleanup(coordinator.Close)
+
+			coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: tc.action}})
+			if got := <-warmed; got != tc.action {
+				t.Fatalf("warmed action = %v, want %v", got, tc.action)
+			}
+			phaseEvent := <-ocrPhase
+			hasPhaseImage := phaseEvent.OCRPreview != nil && len(phaseEvent.OCRPreview.Image.PNG) > 0
+			if hasPhaseImage != tc.wantPhaseImage {
+				t.Fatalf("ocr phase image present = %v, want %v", hasPhaseImage, tc.wantPhaseImage)
+			}
+			waitTask(t, done)
+		})
 	}
 }
 
