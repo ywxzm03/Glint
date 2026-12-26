@@ -1,7 +1,9 @@
 package preview
 
 import (
+	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"glint/internal/domain"
@@ -13,6 +15,7 @@ import (
 const (
 	ocrPreviewMaxSide = 1024
 	ocrSpeakKey       = "ocr-result-speak"
+	shimmerCycle      = 1400 * time.Millisecond
 )
 
 // DecodeOCRPreviewBitmap decodes and scales captured PNG bytes for the OCR
@@ -129,11 +132,26 @@ func (m *Model) SetOCRResultPinned(pinned bool) {
 
 func (m *Model) OCRResultView() {
 	m.themedView(func(d design) {
-		ui.DynamicOn(m.ocrView.Get, func(uint64) { m.ocrResultContent(d) })
+		c := ui.Current()
+		now := ui.NewSignal(c.Now())
+		frames := ui.OnFrame(func(frame ui.Frame) bool {
+			now.Set(frame.Now)
+			return m.ocrRecognizing
+		})
+		ui.Watch(m.ocrView.Get, func(uint64, uint64) {
+			if m.ocrRecognizing {
+				now.Set(c.Now())
+				frames.Start()
+			}
+		})
+		if m.ocrRecognizing {
+			frames.Start()
+		}
+		ui.DynamicOn(m.ocrView.Get, func(uint64) { m.ocrResultContent(d, now) })
 	})
 }
 
-func (m *Model) ocrResultContent(d design) {
+func (m *Model) ocrResultContent(d design, now *ui.Signal[time.Time]) {
 	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 12, 12), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(translationHeaderHeight), s.NoShrink(true), s.Align(s.Center)).DragWindow().Children(func() {
@@ -186,11 +204,7 @@ func (m *Model) ocrResultContent(d design) {
 				case m.ocrRecognizing:
 					ui.Column().Key("ocr-result-recognizing").
 						Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(14, 14, 10, 14)).Children(func() {
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Spinner().Label(t.OCRRecognizing).Style(s.Width(13), s.Height(13), s.TextColor(d.muted))
-							ui.Text(t.OCRRecognizing).Role(ui.RoleStatus).
-								Style(s.FontSize(13), s.FixedLineHeight(21), s.TextColor(d.muted))
-						})
+						recognizingShimmerText(d, t.OCRRecognizing, 21, now)
 					})
 				case m.ocrError != nil:
 					failure := *m.ocrError
@@ -309,4 +323,57 @@ func ocrBlockBounds(box ui.Rect, width, height int, block domain.UnitRect) ui.Re
 		W: float32(right-left) * imageBounds.W,
 		H: float32(bottom-top) * imageBounds.H,
 	}
+}
+
+func cycleProgress(now time.Time, period time.Duration) float64 {
+	offset := now.UnixNano() % int64(period)
+	if offset < 0 {
+		offset += int64(period)
+	}
+	return float64(offset) / float64(period)
+}
+
+func lerpColor(from, to s.Color, t float64) s.Color {
+	t = max(0, min(1, t))
+	mix := func(a, b uint8) uint8 {
+		return uint8(math.Round(float64(a) + (float64(b)-float64(a))*t))
+	}
+	alpha := (float64(from.A) + (float64(to.A)-float64(from.A))*t) / 255
+	return s.RGBA(mix(from.R, to.R), mix(from.G, to.G), mix(from.B, to.B), float32(alpha))
+}
+
+func recognizingShimmerText(d design, text string, lineHeight float32, now *ui.Signal[time.Time]) {
+	runes := []rune(text)
+	base := d.muted.Alpha(0.72)
+	highlight := d.text
+	if d.dark {
+		highlight = s.RGB(255, 255, 255)
+	}
+	ui.Spans(func() []ui.Span {
+		progress := cycleProgress(now.Get(), shimmerCycle)
+		const pad = 0.45
+		const width = 0.38
+		head := -pad + progress*(1+2*pad)
+		spans := make([]ui.Span, len(runes))
+		denom := float64(max(1, len(runes)-1))
+		for i, r := range runes {
+			pos := float64(i) / denom
+			dist := math.Abs(pos - head)
+			glow := 0.0
+			if dist < width {
+				wave := 0.5 + 0.5*math.Cos(math.Pi*dist/width)
+				glow = math.Pow(wave, 1.35)
+			}
+			spans[i] = ui.Span{
+				Text:  string(r),
+				Style: s.TextColor(lerpColor(base, highlight, glow)),
+			}
+		}
+		return spans
+	}).Role(ui.RoleStatus).Label(text).Style(
+		s.FontSize(13),
+		s.FontWeight(650),
+		s.Italic(true),
+		s.FixedLineHeight(lineHeight),
+	)
 }

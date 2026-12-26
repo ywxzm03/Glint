@@ -48,7 +48,7 @@ func (m *Model) TranslationView() {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(translationTopPadding, 12, translationBottomPadding, 12)).Children(func() {
 			m.translationHeader(d)
-			m.translationComposer(d)
+			m.translationComposer(d, now)
 			m.languageBar(d)
 			ui.DynamicOn(m.translationContent, func(content translationContent) {
 				switch content {
@@ -80,6 +80,9 @@ func (m *Model) translationContent() translationContent {
 func (m *Model) translationAnimating(now time.Time) bool {
 	if !m.translationVisible {
 		return false
+	}
+	if m.IsScreenshotRecognizing() {
+		return true
 	}
 	if m.StreamingActive(now) {
 		return true
@@ -118,7 +121,7 @@ func (m *Model) IsScreenshotRecognizing() bool {
 		m.Task.Phase == "ocr"
 }
 
-func (m *Model) translationComposer(d design) {
+func (m *Model) translationComposer(d design, now *ui.Signal[time.Time]) {
 	focus := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	composer := ui.Column().Key("translation-input-shell").Label("translation-input-shell").
@@ -138,11 +141,7 @@ func (m *Model) translationComposer(d design) {
 				t := m.messages()
 				ui.Column().Key("translation-ocr-recognizing").
 					Style(s.Width(s.Fill), s.Height(composerMinLines*composerLineHeight)).Children(func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Spinner().Label(t.OCRRecognizing).Style(s.Width(13), s.Height(13), s.TextColor(d.muted))
-						ui.Text(t.OCRRecognizing).Role(ui.RoleStatus).
-							Style(s.FontSize(13), s.FixedLineHeight(composerLineHeight), s.TextColor(d.muted))
-					})
+					recognizingShimmerText(d, t.OCRRecognizing, composerLineHeight, now)
 				})
 				return
 			}
