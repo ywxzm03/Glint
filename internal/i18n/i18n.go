@@ -751,8 +751,6 @@ func (m Messages) FailureMessage(code, fallback string) string {
 		return "Enter text to translate"
 	case "selection_unavailable":
 		return "Could not read current selection"
-	case "no_selection":
-		return "No readable text selected"
 	case "selection_cancelled":
 		return "Selection cancelled"
 	case "capture_failed":

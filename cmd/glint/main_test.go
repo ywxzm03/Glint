@@ -413,10 +413,56 @@ func (u *ocrSelectionTestUI) pinOCRResult()               { u.events <- "pin" }
 func (u *ocrSelectionTestUI) retainOCRForTranslation()    { u.events <- "retain" }
 func (u *ocrSelectionTestUI) showTranslation()            { u.events <- "show" }
 
-type staticSelectionReader struct{ text string }
+type staticSelectionReader struct {
+	text string
+	err  error
+}
 
 func (r staticSelectionReader) ReadSelection(context.Context, string) (string, error) {
-	return r.text, nil
+	return r.text, r.err
+}
+
+func TestSelectionWithoutTextOpensCleanInputWindow(t *testing.T) {
+	model := preview.NewModel()
+	cfg := model.Config
+	cfg.OCRPinOnSelectionTranslate = true
+	model.SetConfig(cfg)
+	model.Draft = "stale text"
+	uiStub := &ocrSelectionTestUI{
+		ocrFocused: true,
+		events:     make(chan string, 4),
+	}
+	controller := newTranslationController(
+		model,
+		uiStub,
+		func() string { return "42" },
+		workflow.Ports{
+			Selection: staticSelectionReader{err: domain.ErrNoSelection},
+		},
+	)
+	t.Cleanup(controller.Close)
+
+	controller.OpenSelection()
+
+	select {
+	case ev := <-uiStub.events:
+		if ev != "show" {
+			t.Fatalf("first UI event = %q, want show without OCR pin/retain", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for translation window to show")
+	}
+	select {
+	case extra := <-uiStub.events:
+		t.Fatalf("unexpected extra UI event = %q", extra)
+	case <-time.After(40 * time.Millisecond):
+	}
+	if model.Draft != "" {
+		t.Fatalf("draft = %q, want empty", model.Draft)
+	}
+	if model.Task == nil || model.Task.Phase != "draft" || model.Task.Error != nil || len(model.Task.Results) != 0 {
+		t.Fatalf("task = %+v, want clean draft task without error", model.Task)
+	}
 }
 
 func TestSelectionTranslationFromOCRWindowPreservesOrPinsOCR(t *testing.T) {

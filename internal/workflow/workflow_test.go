@@ -984,6 +984,84 @@ func TestScreenshotWarmupRunsBeforeCaptureAndAttachesOCRImageOnlyForOCR(t *testi
 	}
 }
 
+type fakeSelectionReader struct {
+	text string
+	err  error
+}
+
+func (r fakeSelectionReader) ReadSelection(context.Context, string) (string, error) {
+	return r.text, r.err
+}
+
+func TestSelectionWithoutReadableTextEntersDraftPhase(t *testing.T) {
+	cases := []struct {
+		name   string
+		reader fakeSelectionReader
+	}{
+		{name: "no selection error", reader: fakeSelectionReader{err: domain.ErrNoSelection}},
+		{name: "whitespace only selection", reader: fakeSelectionReader{text: "  \n\t  "}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			draftPhase := make(chan domain.Event, 1)
+			done := make(chan domain.Event, 1)
+			coordinator := New(Config{
+				Ports: Ports{
+					Selection: tc.reader,
+				},
+				Emit: func(event domain.Event) {
+					if event.Kind == "phase" && event.Phase == "draft" {
+						draftPhase <- event
+					}
+					if event.Kind == "task_done" {
+						done <- event
+					}
+				},
+			})
+			t.Cleanup(coordinator.Close)
+
+			coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.SelectionTranslate}})
+			select {
+			case <-draftPhase:
+			case <-time.After(time.Second):
+				t.Fatal("selection without readable text did not enter draft phase")
+			}
+			select {
+			case event := <-done:
+				t.Fatalf("selection draft fallback completed unexpectedly: %+v", event)
+			case <-time.After(40 * time.Millisecond):
+			}
+			snapshot := coordinator.Snapshot()
+			if snapshot == nil || snapshot.State != "running" || snapshot.Phase != "draft" ||
+				snapshot.Error != nil || len(snapshot.Results) != 0 || snapshot.SourceText != "" {
+				t.Fatalf("snapshot = %+v, want clean draft task", snapshot)
+			}
+		})
+	}
+}
+
+func TestSelectionPermissionErrorStillFailsTask(t *testing.T) {
+	done := make(chan domain.Event, 1)
+	coordinator := New(Config{
+		Ports: Ports{
+			Selection: fakeSelectionReader{err: domain.ErrPermissionDenied},
+		},
+		Emit: func(event domain.Event) {
+			if event.Kind == "task_done" {
+				done <- event
+			}
+		},
+	})
+	t.Cleanup(coordinator.Close)
+
+	coordinator.Begin(BeginCommand{Intent: domain.Intent{Action: domain.SelectionTranslate}})
+	event := waitTask(t, done)
+	if event.Task == nil || event.Task.State != "failed" ||
+		event.Task.Error == nil || event.Task.Error.Code != "permission_denied" {
+		t.Fatalf("task = %+v, want permission_denied failure", event.Task)
+	}
+}
+
 type fakeOutput struct {
 	clipboardCalls int
 	clipboardText  string

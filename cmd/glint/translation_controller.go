@@ -254,13 +254,16 @@ func (c *translationController) handleEvent(event domain.Event) {
 		c.ui.startTranslationResizeAnimation()
 		if task.Action == domain.SelectionTranslate || task.Action == domain.ScreenshotTranslate {
 			if event.Phase == "translate" ||
+				(task.Action == domain.SelectionTranslate && event.Phase == "draft") ||
 				(task.Action == domain.ScreenshotTranslate && event.Phase == "ocr" && task.State == "running") ||
 				event.Kind == "task_done" && len(task.Results) == 0 && task.Error != nil {
 				if task.Action == domain.SelectionTranslate && c.selectionFromOCR {
-					if event.Phase == "translate" && c.model.Config.OCRPinOnSelectionTranslate {
-						c.ui.pinOCRResult()
-					} else {
-						c.ui.retainOCRForTranslation()
+					if event.Phase != "draft" {
+						if event.Phase == "translate" && c.model.Config.OCRPinOnSelectionTranslate {
+							c.ui.pinOCRResult()
+						} else {
+							c.ui.retainOCRForTranslation()
+						}
 					}
 					c.selectionFromOCR = false
 				}

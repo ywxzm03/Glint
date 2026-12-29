@@ -201,10 +201,19 @@ func (c *Coordinator) prepare(t *task, command BeginCommand) {
 		}
 		text, err := c.config.Selection.ReadSelection(t.ctx, command.SelectionTarget)
 		if err != nil {
+			if errors.Is(err, domain.ErrNoSelection) {
+				c.enterDraftPhase(t)
+				return
+			}
 			c.failTaskFromError(t, err)
 			return
 		}
-		c.prepareText(t, text)
+		text = textutil.FormatText(text, t.options.KeepTranslationParagraphs)
+		if text == "" {
+			c.enterDraftPhase(t)
+			return
+		}
+		c.prepareFormattedText(t, text)
 	case domain.ScreenshotTranslate:
 		if !hasTranslations(t.options.Services) {
 			c.failTask(t, "no_translation_service", "请先启用一个翻译服务", false)
@@ -224,11 +233,26 @@ func (c *Coordinator) prepareText(t *task, text string) {
 		c.failTask(t, "empty_input", "请输入需要翻译的文字", false)
 		return
 	}
+	c.prepareFormattedText(t, text)
+}
+
+func (c *Coordinator) prepareFormattedText(t *task, text string) {
 	if !hasTranslations(t.options.Services) {
 		c.failTask(t, "no_translation_service", "请先启用一个翻译服务", false)
 		return
 	}
 	c.translate(t, text)
+}
+
+// enterDraftPhase switches a selection task with no readable text into the input draft state.
+func (c *Coordinator) enterDraftPhase(t *task) {
+	if !c.mutate(t, func(snapshot *domain.TaskSnapshot) {
+		snapshot.Phase = "draft"
+		snapshot.SourceText = ""
+	}) {
+		return
+	}
+	c.emitPhase(t, "draft")
 }
 
 func (c *Coordinator) prepareScreenshot(t *task, ocrOnly bool) {
@@ -715,8 +739,6 @@ func failureFromError(err error) domain.Failure {
 		return domain.Failure{Code: "permission_denied", Message: "请在系统设置中授予权限", Retryable: false}
 	case errors.Is(err, ErrSelectionCanceled):
 		return domain.Failure{Code: "selection_cancelled", Message: "已取消取词"}
-	case errors.Is(err, domain.ErrNoSelection):
-		return domain.Failure{Code: "no_selection", Message: "当前没有可读取的选区", Retryable: false}
 	case errors.Is(err, domain.ErrCaptureFailed):
 		return domain.Failure{Code: "capture_failed", Message: "没有取得完整截图", Retryable: true}
 	case errors.Is(err, domain.ErrOCRNoText):
