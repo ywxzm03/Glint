@@ -82,6 +82,12 @@ func (m *Model) serviceForm(
 	form := ui.Column().Key("service-editor-form").Label(t.ServiceFormLabel).
 		Style(s.Width(s.Fill), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius), s.Overflow(s.Clip))
 	applyCardElevation(form, d).Children(func() {
+		if len(definition.Fields) == 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 14), s.Align(s.Center)).Children(func() {
+				ui.Text(t.NoServiceConfigNeeded).Style(s.FontSize(13), s.TextColor(d.secondary))
+			})
+			return
+		}
 		for index, field := range definition.Fields {
 			if index > 0 {
 				settingsRowDivider(d)

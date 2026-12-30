@@ -125,6 +125,9 @@ func (s *Store) saveUnlocked(items []domain.Favorite) error {
 func cloneFavorite(src domain.Favorite) domain.Favorite {
 	dst := src
 	dst.Translations = slices.Clone(src.Translations)
+	for i := range dst.Translations {
+		dst.Translations[i].Dictionary = dst.Translations[i].Dictionary.Clone()
+	}
 	return dst
 }
 

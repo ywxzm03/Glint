@@ -17,6 +17,7 @@ func TestCatalogContainsInitialServiceSet(t *testing.T) {
 		domain.ProviderOpenAI,
 		domain.ProviderSiliconFlow,
 		domain.ProviderVolcengineOCR,
+		domain.ProviderYoudao,
 		domain.ProviderZhipu,
 	}
 	if !reflect.DeepEqual(ids, want) {
@@ -37,6 +38,7 @@ func TestInitialProviderDefinitionsExposeRequiredFields(t *testing.T) {
 		domain.ProviderDeepL:         {domain.FieldAPIKey},
 		domain.ProviderOpenAI:        {domain.FieldBaseURL, domain.FieldAPIKey, domain.FieldProtocol, domain.FieldModel},
 		domain.ProviderSiliconFlow:   {domain.FieldAPIKey, domain.FieldModel},
+		domain.ProviderYoudao:        nil,
 		domain.ProviderZhipu:         {domain.FieldModel, domain.FieldAPIKey},
 		domain.ProviderVolcengineOCR: {domain.FieldAccessKey, domain.FieldSecretKey, domain.FieldMode},
 	}
@@ -114,6 +116,30 @@ func TestSiliconFlowKeepsItsEndpointInternalAndSupportsModelDiscovery(t *testing
 	}
 	if SupportsModelDiscovery(domain.ProviderDeepL) {
 		t.Fatal("DeepL should not support model discovery")
+	}
+}
+
+func TestYoudaoHasNoSecretsAndPinsFirstInTranslationOrder(t *testing.T) {
+	if HasSecretFields(domain.ProviderYoudao) {
+		t.Fatal("Youdao should not require stored credentials")
+	}
+	if RequiresSetup(domain.ProviderYoudao) {
+		t.Fatal("Youdao should not require setup before saving")
+	}
+	if !HasSecretFields(domain.ProviderDeepL) || !RequiresSetup(domain.ProviderDeepL) {
+		t.Fatal("DeepL should require stored credentials and setup")
+	}
+
+	input := []domain.ServiceInstance{
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Enabled: true},
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Enabled: true},
+		{ID: "youdao", ProviderID: domain.ProviderYoudao, Enabled: true},
+	}
+	ordered := OrderTranslationServices(input)
+	want := []string{"youdao", "zhipu", "deepl"}
+	got := []string{ordered[0].ID, ordered[1].ID, ordered[2].ID}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ordered service ids = %v, want %v", got, want)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"glint/internal/domain"
 	"glint/internal/i18n"
 	"glint/internal/settings"
+	"glint/internal/textutil"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -94,6 +95,7 @@ type Model struct {
 	systemLocale     string
 	Task             *domain.TaskSnapshot
 	OnSubmit         func(string)
+	OnLookupWord     func(string)
 	OnSpeak          func(text, language string, started func(), finished func(error))
 	OnOpenSettings   func(Section)
 	OnAddFavorite    func(domain.Favorite) ([]domain.Favorite, error)
@@ -137,6 +139,7 @@ type Model struct {
 	localeView    *ui.Signal[string]
 	sectionView   *ui.Signal[Section]
 	draftView     *ui.Signal[string]
+	languagesView *ui.Signal[uint64]
 	resultsView   *ui.Signal[uint64]
 	configView    *ui.Signal[uint64]
 	serviceView   *ui.Signal[uint64]
@@ -216,6 +219,7 @@ func NewModel() *Model {
 		localeView:             ui.NewSignal(i18n.LangZH),
 		sectionView:            ui.NewSignal(SectionGeneral),
 		draftView:              ui.NewSignal(""),
+		languagesView:          ui.NewSignal(uint64(0)),
 		resultsView:            ui.NewSignal(uint64(0)),
 		speechView:             ui.NewSignal(speechPlayback{}),
 		configView:             ui.NewSignal(uint64(0)),
@@ -400,6 +404,64 @@ func (m *Model) PrepareExternalTranslation() {
 	m.prepareFreshTranslation()
 }
 
+// PrepareLookup resets the translation pane for a word jumped to from a dictionary link
+// and adjusts the language pair so English/Chinese lookups translate cleanly.
+func (m *Model) PrepareLookup(word string) {
+	trimmed := strings.TrimSpace(word)
+	m.ShowDemo = false
+	m.ResetTask()
+	m.composerHeight = 0
+	m.composerScrollActivity = scrollActivity{}
+	m.SetDraft(trimmed)
+
+	current := m.TranslationLanguages()
+	next := domain.LanguageChoice{Source: automaticLanguage, Target: current.Target}
+	detected := textutil.DetectScriptLanguage(trimmed)
+	switch {
+	case strings.HasPrefix(detected, "zh-") && strings.HasPrefix(next.Target, "zh-"):
+		next.Target = defaultSwapFallback
+	case detected == "" && next.Target == "en" && isASCIIWordText(trimmed):
+		if m.Config.DefaultTarget != "" && m.Config.DefaultTarget != "en" && m.Config.DefaultTarget != automaticLanguage {
+			next.Target = m.Config.DefaultTarget
+		} else {
+			next.Target = "zh-Hans"
+		}
+	}
+	m.languages = next
+	if m.languagesView != nil {
+		m.languagesView.Update(nextRevision)
+	}
+	if m.favoritesView != nil {
+		m.favoritesView.Update(nextRevision)
+	}
+}
+
+func (m *Model) lookupWord(word string) {
+	trimmed := strings.TrimSpace(word)
+	if trimmed == "" {
+		return
+	}
+	if m.OnLookupWord != nil {
+		m.OnLookupWord(trimmed)
+		return
+	}
+	m.PrepareLookup(trimmed)
+	m.submitDraft(trimmed)
+}
+
+func isASCIIWordText(text string) bool {
+	hasLetter := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			hasLetter = true
+		} else if c > 127 {
+			return false
+		}
+	}
+	return hasLetter
+}
+
 func (m *Model) prepareFreshTranslation() {
 	m.SetDraft("")
 	m.ShowDemo = false
@@ -428,6 +490,9 @@ func (m *Model) SetTask(task *domain.TaskSnapshot, now time.Time) {
 
 	current := make(map[string]struct{}, len(task.Results))
 	for _, result := range task.Results {
+		if result.Output != nil && result.Output.Dictionary != nil {
+			continue
+		}
 		text := resultStreamTarget(result)
 		if text == "" {
 			continue
@@ -483,7 +548,9 @@ func (m *Model) ApplyServiceResult(result domain.ServiceResult, now time.Time) b
 			continue
 		}
 		m.Task.Results[index] = result
-		if target := resultStreamTarget(result); target != "" {
+		if result.Output != nil && result.Output.Dictionary != nil {
+			delete(m.streams, result.ServiceID)
+		} else if target := resultStreamTarget(result); target != "" {
 			if m.streams == nil {
 				m.streams = make(map[string]*StreamingText)
 			}
@@ -566,8 +633,7 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 			if index > 0 {
 				resultHeight += resultListGap
 			}
-			text := m.localizedResultTextAt(result, now)
-			resultHeight += m.resultCardHeight(result.ServiceID, text)
+			resultHeight += m.serviceResultCardHeight(result, now)
 		}
 		return chrome + resultHeight
 	}
@@ -579,6 +645,20 @@ func (m *Model) translationNaturalHeight(now time.Time) int {
 		return chrome + 2*resultListPaddingY + len(services)*servicePreviewHeight + (len(services)-1)*resultListGap
 	}
 	return TranslationHeight + (m.effectiveComposerHeight() - composerBaseHeight)
+}
+
+func (m *Model) serviceResultCardHeight(result domain.ServiceResult, now time.Time) int {
+	layout := m.resultLayouts[result.ServiceID]
+	if layout.collapsed {
+		return resultHeaderOnlyHeight
+	}
+	if layout.expandedHeight > 0 {
+		return int(math.Ceil(float64(layout.expandedHeight)))
+	}
+	if result.Error == nil && result.Output != nil && result.Output.Dictionary != nil {
+		return estimatedDictionaryCardHeight(result.Output.Dictionary)
+	}
+	return estimatedResultCardHeight(m.localizedResultTextAt(result, now))
 }
 
 func (m *Model) resultCardHeight(id, text string) int {

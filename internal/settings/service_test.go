@@ -134,13 +134,14 @@ func TestManagerSaveServicePersistsRotatedCredentialAndNotifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Services) != 1 || saved.Services[0].SecretRef == "" {
+	savedService := serviceByID(saved.Services, "deepl")
+	if savedService.ID != "deepl" || savedService.SecretRef == "" {
 		t.Fatalf("saved services = %+v", saved.Services)
 	}
 	if notified.Revision != saved.Revision {
 		t.Fatalf("notified revision = %d, want %d", notified.Revision, saved.Revision)
 	}
-	ref := saved.Services[0].SecretRef
+	ref := savedService.SecretRef
 	if got := credentials.credential(ref, domain.FieldAPIKey); got != "secret" {
 		t.Fatalf("stored credential = %q", got)
 	}
@@ -148,8 +149,8 @@ func TestManagerSaveServicePersistsRotatedCredentialAndNotifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if persisted.Services[0].SecretRef != ref {
-		t.Fatalf("persisted credential ref = %q, want %q", persisted.Services[0].SecretRef, ref)
+	if persistedRef := serviceByID(persisted.Services, "deepl").SecretRef; persistedRef != ref {
+		t.Fatalf("persisted credential ref = %q, want %q", persistedRef, ref)
 	}
 }
 
@@ -168,7 +169,7 @@ func TestManagerSavePreferencesRejectsServiceMutation(t *testing.T) {
 	if _, err := manager.SavePreferences(cfg); err == nil {
 		t.Fatal("preferences unexpectedly modified services")
 	}
-	if services := manager.Current().Services; len(services) != 0 {
+	if services := manager.Current().Services; !sameServices(services, initial.Services) {
 		t.Fatalf("preference failure changed services: %+v", services)
 	}
 }
@@ -322,7 +323,7 @@ func TestManagerSaveServiceRejectsUnknownSecretReference(t *testing.T) {
 	if err == nil {
 		t.Fatal("unreferenced credential ref should be rejected without secret values")
 	}
-	if services := manager.Current().Services; len(services) != 0 {
+	if services := manager.Current().Services; !sameServices(services, initial.Services) {
 		t.Fatalf("services saved with stale secret ref: %+v", services)
 	}
 }
@@ -361,7 +362,7 @@ func TestManagerCredentialSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded := newTestManager(t, reopened, loaded, credentials)
-	values, err := reloaded.LoadServiceSecrets(context.Background(), loaded.Services[0])
+	values, err := reloaded.LoadServiceSecrets(context.Background(), serviceByID(loaded.Services, "zhipu"))
 	if err != nil {
 		t.Fatal(err)
 	}

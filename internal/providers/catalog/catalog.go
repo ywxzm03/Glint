@@ -36,6 +36,9 @@ var definitions = map[domain.ProviderID]domain.ProviderDefinition{
 			{Key: domain.FieldModel, Label: "模型", Kind: domain.ProviderFieldText, Required: true},
 		},
 	},
+	domain.ProviderYoudao: {
+		ID: domain.ProviderYoudao, Name: "有道翻译", Category: domain.ProviderTranslation,
+	},
 	domain.ProviderZhipu: {
 		ID: domain.ProviderZhipu, Name: "智谱翻译", Category: domain.ProviderTranslation,
 		Fields: []domain.ProviderField{
@@ -84,4 +87,49 @@ func SupportsModelDiscovery(id domain.ProviderID) bool {
 	default:
 		return false
 	}
+}
+
+// HasSecretFields reports whether the provider requires stored credentials.
+func HasSecretFields(id domain.ProviderID) bool {
+	definition, ok := definitions[id]
+	if !ok {
+		return false
+	}
+	for _, field := range definition.Fields {
+		if field.Secret {
+			return true
+		}
+	}
+	return false
+}
+
+// RequiresSetup reports whether adding a provider instance needs user input before saving.
+func RequiresSetup(id domain.ProviderID) bool {
+	definition, ok := definitions[id]
+	if !ok {
+		return false
+	}
+	for _, field := range definition.Fields {
+		if field.Required || field.Secret {
+			return true
+		}
+	}
+	return false
+}
+
+// OrderTranslationServices pins Youdao services to the top while preserving the
+// relative order of all remaining services.
+func OrderTranslationServices(services []domain.ServiceInstance) []domain.ServiceInstance {
+	ordered := make([]domain.ServiceInstance, 0, len(services))
+	for _, service := range services {
+		if service.ProviderID == domain.ProviderYoudao {
+			ordered = append(ordered, service)
+		}
+	}
+	for _, service := range services {
+		if service.ProviderID != domain.ProviderYoudao {
+			ordered = append(ordered, service)
+		}
+	}
+	return ordered
 }

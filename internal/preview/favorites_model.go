@@ -16,6 +16,9 @@ func (m *Model) SetFavorites(items []domain.Favorite) {
 	cloned := make([]domain.Favorite, len(items))
 	for i, item := range items {
 		item.Translations = slices.Clone(item.Translations)
+		for j := range item.Translations {
+			item.Translations[j].Dictionary = item.Translations[j].Dictionary.Clone()
+		}
 		cloned[i] = item
 	}
 	m.Favorites = cloned
@@ -110,6 +113,7 @@ func (m *Model) buildCurrentFavorite(draft string, now time.Time) (domain.Favori
 				ServiceName: result.ServiceName,
 				Text:        result.Output.Text,
 				Target:      cmp.Or(result.Output.Target, targetLang),
+				Dictionary:  result.Output.Dictionary.Clone(),
 			})
 		}
 	} else if m.ShowDemo {

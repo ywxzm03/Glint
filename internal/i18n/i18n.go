@@ -174,6 +174,10 @@ type Messages struct {
 	ValidationTimedOut      string
 	ServiceFormLabel        string
 	ServiceActionsLabel     string
+	NoServiceConfigNeeded   string
+	DictPhrases             string
+	DictPhoneticUK          string
+	DictPhoneticUS          string
 	LoadingSecrets          string
 	SecretsReadFailed       string
 	SecretsIncomplete       string
@@ -347,6 +351,10 @@ var zhMessages = Messages{
 	ValidationTimedOut:      "验证超时",
 	ServiceFormLabel:        "服务配置表单",
 	ServiceActionsLabel:     "服务操作",
+	NoServiceConfigNeeded:   "无需配置密钥，可直接验证或使用",
+	DictPhrases:             "相关短语",
+	DictPhoneticUK:          "英",
+	DictPhoneticUS:          "美",
 	LoadingSecrets:          "正在读取服务密钥…",
 	SecretsReadFailed:       "无法读取服务密钥，请重新输入",
 	SecretsIncomplete:       "无法读取完整服务密钥，请重新输入",
@@ -516,6 +524,10 @@ var enMessages = Messages{
 	ValidationTimedOut:      "Verification timed out",
 	ServiceFormLabel:        "Service configuration form",
 	ServiceActionsLabel:     "Service actions",
+	NoServiceConfigNeeded:   "No credentials required. Ready to use.",
+	DictPhrases:             "Phrases",
+	DictPhoneticUK:          "UK",
+	DictPhoneticUS:          "US",
 	LoadingSecrets:          "Loading credentials…",
 	SecretsReadFailed:       "Could not read credentials. Please enter them again.",
 	SecretsIncomplete:       "Stored credentials are incomplete. Please enter them again.",
@@ -775,6 +787,8 @@ func (m Messages) FailureMessage(code, fallback string) string {
 		return "Unsupported action"
 	case "operation_failed":
 		return "Operation failed"
+	case "unsupported_language":
+		return "Language not supported by this provider"
 	default:
 		if fallback != "" {
 			return fallback
@@ -794,6 +808,8 @@ func (m Messages) ProviderName(providerID, fallback string) string {
 		return "Zhipu Translate"
 	case "volcengine-ocr":
 		return "Volcengine OCR"
+	case "youdao":
+		return "Youdao Translate"
 	default:
 		return fallback
 	}

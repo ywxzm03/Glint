@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"testing"
 
 	"glint/internal/domain"
+	"glint/internal/providers/translate"
 	"glint/internal/settings"
 	"glint/internal/workflow"
 )
@@ -63,5 +65,54 @@ func TestRuntimeSelectionTargetUsesExplicitFrontmostCapability(t *testing.T) {
 
 	if got := runtime.SelectionTarget(); got != "4242" {
 		t.Fatalf("selection target = %q, want 4242", got)
+	}
+}
+
+func TestQueryOptionsPinsYoudaoFirstRegardlessOfSettingsOrder(t *testing.T) {
+	options := queryOptions(settings.Config{
+		Services: []domain.ServiceInstance{
+			{ID: "deepl", ProviderID: domain.ProviderDeepL, Enabled: true},
+			{ID: "zhipu", ProviderID: domain.ProviderZhipu, Enabled: true},
+			{ID: "youdao", ProviderID: domain.ProviderYoudao, Enabled: true},
+		},
+	})
+
+	if len(options.Services) != 3 ||
+		options.Services[0].ID != "youdao" ||
+		options.Services[1].ID != "deepl" ||
+		options.Services[2].ID != "zhipu" {
+		t.Fatalf("ordered services = %+v, want [youdao deepl zhipu]", options.Services)
+	}
+}
+
+type stubAdapter struct {
+	called bool
+}
+
+func (s *stubAdapter) Translate(
+	_ context.Context,
+	_ domain.TranslateRequest,
+	_ domain.ServiceInstance,
+	_ domain.CredentialValues,
+	_ translate.EmitFunc,
+) (domain.Translation, error) {
+	s.called = true
+	return domain.Translation{Text: "你好"}, nil
+}
+
+func TestCredentialTranslatorSkipsCredentialStoreForYoudao(t *testing.T) {
+	adapter := &stubAdapter{}
+	translator := credentialTranslator{adapter: adapter}
+	result, err := translator.Translate(
+		context.Background(),
+		domain.TranslateRequest{Text: "hello", Source: "en", Target: "zh-Hans"},
+		domain.ServiceInstance{ID: "youdao", ProviderID: domain.ProviderYoudao, Enabled: true},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !adapter.called || result.Text != "你好" {
+		t.Fatalf("called=%v result=%+v", adapter.called, result)
 	}
 }

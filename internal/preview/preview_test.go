@@ -1853,7 +1853,16 @@ func TestServiceEditorOmitsNameEndpointAndPromptFields(t *testing.T) {
 		t.Run(string(definition.ID), func(t *testing.T) {
 			model := NewModel()
 			model.Section = SectionServices
-			model.beginNewService(definition)
+			if !catalog.RequiresSetup(definition.ID) {
+				model.beginService(domain.ServiceInstance{
+					ID:         string(definition.ID),
+					ProviderID: definition.ID,
+					Name:       definition.Name,
+					Enabled:    true,
+				})
+			} else {
+				model.beginNewService(definition)
+			}
 			tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 			for _, label := range []string{"服务名称", "接口地址", "翻译提示词"} {
 				if tester.HasText(label) {
@@ -2057,6 +2066,7 @@ func TestTranslationTaskRendersServiceResults(t *testing.T) {
 
 func TestEmptyTranslationDraftKeepsEmptyState(t *testing.T) {
 	model := NewModel()
+	model.Config.Services = nil
 	model.Task = &domain.TaskSnapshot{
 		Action: domain.InputTranslate,
 		State:  "running",
@@ -2068,6 +2078,129 @@ func TestEmptyTranslationDraftKeepsEmptyState(t *testing.T) {
 	}
 	if tester.HasText("正在翻译…") {
 		t.Fatal("empty translation draft rendered a pending result")
+	}
+}
+
+func TestYoudaoPinnedFirstInTranslationWindowWhileSettingsKeepsOrder(t *testing.T) {
+	model := NewModel()
+	model.Config.Services = []domain.ServiceInstance{
+		{ID: "deepl", ProviderID: domain.ProviderDeepL, Name: "DeepL", Enabled: true},
+		{ID: "zhipu", ProviderID: domain.ProviderZhipu, Name: "智谱翻译", Enabled: true},
+		{ID: "youdao", ProviderID: domain.ProviderYoudao, Name: "有道翻译", Enabled: true},
+	}
+
+	settingsList := model.servicesByCategory(domain.ProviderTranslation)
+	if len(settingsList) != 3 || settingsList[0].ID != "deepl" || settingsList[1].ID != "zhipu" || settingsList[2].ID != "youdao" {
+		t.Fatalf("settings order = %+v, want [deepl zhipu youdao]", settingsList)
+	}
+
+	translationList := model.orderedTranslationServices()
+	if len(translationList) != 3 || translationList[0].ID != "youdao" || translationList[1].ID != "deepl" || translationList[2].ID != "zhipu" {
+		t.Fatalf("translation preview order = %+v, want [youdao deepl zhipu]", translationList)
+	}
+}
+
+func TestAddYoudaoSavesDirectlyWithoutOpeningEditor(t *testing.T) {
+	model := NewModel()
+	model.Config.Services = nil
+	installServiceCommands(model)
+	definition, ok := catalog.Definition(domain.ProviderYoudao)
+	if !ok {
+		t.Fatal("missing Youdao definition")
+	}
+
+	model.addingService.Set(true)
+	model.beginNewService(definition)
+
+	if model.ServiceDraft != nil {
+		t.Fatalf("Youdao should not open service editor, got draft %+v", model.ServiceDraft)
+	}
+	if model.addingService.Peek() {
+		t.Fatal("add service dialog should close immediately")
+	}
+	if len(model.Config.Services) != 1 || model.Config.Services[0].ProviderID != domain.ProviderYoudao {
+		t.Fatalf("services = %+v", model.Config.Services)
+	}
+}
+
+func TestYoudaoDictionaryCardRendersSectionsAndLinks(t *testing.T) {
+	model := NewModel()
+	var spokenText, spokenLang, jumpedWord string
+	model.OnSpeak = func(text, language string, _ func(), _ func(error)) {
+		spokenText = text
+		spokenLang = language
+	}
+	model.OnLookupWord = func(word string) {
+		jumpedWord = word
+	}
+	model.Task = &domain.TaskSnapshot{
+		Ref:        domain.NewTaskRef("dict-1"),
+		Action:     domain.InputTranslate,
+		State:      "succeeded",
+		Phase:      "done",
+		SourceText: "bus",
+		Source:     "en",
+		Target:     "zh-Hans",
+		Results: []domain.ServiceResult{{
+			ServiceID:   "youdao",
+			ServiceName: "有道翻译",
+			State:       "succeeded",
+			Output: &domain.Translation{
+				Text:   "英 /bʌs/\nn. 公共汽车",
+				Source: "en",
+				Target: "zh-Hans",
+				Format: "plain",
+				Dictionary: &domain.DictionaryEntry{
+					Word: "bus",
+					Phonetics: []domain.DictionaryPhonetic{
+						{Label: "UK", Value: "bʌs", Language: "en-GB"},
+						{Label: "US", Value: "bʌs", Language: "en-US"},
+					},
+					Parts: []domain.DictionaryPart{
+						{Part: "n.", Means: []string{"公共汽车；总线"}},
+					},
+					Exchanges: []domain.DictionaryExchange{
+						{Name: "复数", Words: []string{"buses", "busses"}},
+					},
+					Phrases: []domain.DictionaryPhrase{
+						{Word: "Bus Stop", Means: []string{"巴士站", "公共汽车站"}},
+					},
+				},
+			},
+		}},
+	}
+
+	tester := ui.NewTesterWith(
+		model.TranslationView,
+		TranslationWidth,
+		TranslationMaxHeight,
+		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}},
+	)
+	for _, want := range []string{"/bʌs/", "n.", "公共汽车；总线", "复数", "buses", "相关短语", "Bus Stop"} {
+		if !tester.HasText(want) {
+			t.Fatalf("rich dictionary card missing %q", want)
+		}
+	}
+
+	if err := tester.Click("英 /bʌs/"); err != nil {
+		t.Fatal(err)
+	}
+	if spokenText != "bus" || spokenLang != "en-GB" {
+		t.Fatalf("phonetic speech = (%q, %q), want (bus, en-GB)", spokenText, spokenLang)
+	}
+
+	if err := tester.Click("buses"); err != nil {
+		t.Fatal(err)
+	}
+	if jumpedWord != "buses" {
+		t.Fatalf("exchange link lookup = %q, want buses", jumpedWord)
+	}
+
+	if err := tester.Click("Bus Stop"); err != nil {
+		t.Fatal(err)
+	}
+	if jumpedWord != "Bus Stop" {
+		t.Fatalf("phrase link lookup = %q, want Bus Stop", jumpedWord)
 	}
 }
 
@@ -2168,10 +2301,10 @@ func TestServiceEditorAddsConfiguredInstance(t *testing.T) {
 	model.beginNewService(definition)
 	model.saveService()
 
-	if len(model.Config.Services) != 1 {
+	if len(model.Config.Services) != 2 {
 		t.Fatalf("services = %+v", model.Config.Services)
 	}
-	added := model.Config.Services[0]
+	added := model.Config.Services[len(model.Config.Services)-1]
 	if added.ProviderID != domain.ProviderDeepL || !added.Enabled {
 		t.Fatalf("added service = %+v", added)
 	}
@@ -2383,7 +2516,16 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 		t.Run(string(definition.ID), func(t *testing.T) {
 			model := NewModel()
 			model.Section = SectionServices
-			model.beginNewService(definition)
+			if !catalog.RequiresSetup(definition.ID) {
+				model.beginService(domain.ServiceInstance{
+					ID:         string(definition.ID),
+					ProviderID: definition.ID,
+					Name:       definition.Name,
+					Enabled:    true,
+				})
+			} else {
+				model.beginNewService(definition)
+			}
 			tester := ui.NewTester(model.SettingsView, 620, 440)
 			save, hasSave := tester.AccessByRole(ui.RoleButton, "保存")
 			verify, hasVerify := tester.AccessByRole(ui.RoleButton, "验证")
@@ -2402,7 +2544,7 @@ func TestServiceEditorFieldsStayAlignedAtMinimumWindowSize(t *testing.T) {
 				switch {
 				case catalog.SupportsModelDiscovery(definition.ID) && field.Key == domain.FieldModel:
 					role = ui.RoleComboBox
-				case field.Kind == "select":
+				case field.Kind == domain.ProviderFieldSelect:
 					role = ui.RolePopUpButton
 				}
 				label, hasLabel := tester.AccessByRole(ui.RoleText, field.Label)
@@ -2511,7 +2653,8 @@ func TestServiceEditorSavesTheSelectedOCRMode(t *testing.T) {
 	if err := tester.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
-	if mode := model.Config.Services[0].Options[domain.FieldMode]; mode != "default" {
+	savedOCR := model.Config.Services[len(model.Config.Services)-1]
+	if mode := savedOCR.Options[domain.FieldMode]; mode != "default" {
 		t.Fatalf("saved OCR mode = %q, want default", mode)
 	}
 }

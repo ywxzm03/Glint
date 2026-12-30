@@ -88,6 +88,7 @@ func queryOptions(cfg settings.Config) workflow.QueryOptions {
 			}
 		}
 	}
+	options.Services = catalog.OrderTranslationServices(options.Services)
 	if cfg.OCRAutoTranslate {
 		if service, ok := cfg.OCRTranslationService(); ok {
 			selected := service

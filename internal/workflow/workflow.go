@@ -821,8 +821,7 @@ func cloneSnapshot(source *domain.TaskSnapshot) domain.TaskSnapshot {
 		clone.Results[i] = source.Results[i]
 		clone.Results[i].PartialText = strings.Clone(source.Results[i].PartialText)
 		if source.Results[i].Output != nil {
-			output := *source.Results[i].Output
-			clone.Results[i].Output = &output
+			clone.Results[i].Output = source.Results[i].Output.Clone()
 		}
 		if source.Results[i].Error != nil {
 			failure := *source.Results[i].Error
@@ -875,8 +874,7 @@ func cloneResult(source *domain.ServiceResult) *domain.ServiceResult {
 	clone := *source
 	clone.PartialText = strings.Clone(source.PartialText)
 	if source.Output != nil {
-		output := *source.Output
-		clone.Output = &output
+		clone.Output = source.Output.Clone()
 	}
 	if source.Error != nil {
 		failure := *source.Error

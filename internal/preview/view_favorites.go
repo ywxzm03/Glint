@@ -237,8 +237,12 @@ func (m *Model) favoriteTranslationCard(d design, item domain.Favorite, tr domai
 			providerMark(d, providerID, tr.ServiceName, 19)
 			ui.Text(providerName).Style(s.FontSize(12.5), s.FontWeight(560), s.TextColor(d.secondary), s.SingleLine(true))
 		})
-		ui.Text(tr.Text).Selectable().
-			Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(d.text))
+		if tr.Dictionary != nil {
+			m.dictionaryResultBody(d, "fav-"+keySuffix, tr.Dictionary)
+		} else {
+			ui.Text(tr.Text).Selectable().
+				Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(d.text))
+		}
 		m.favoriteTextActions(d, speakKey, copyKey,
 			t.SpeakTranslationLabel(providerName), t.PlayingTranslationLabel(providerName),
 			t.CopyTranslationLabel(providerName), t.SpeechPlaybackFailed,

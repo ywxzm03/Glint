@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +63,7 @@ func newTranslationController(
 		Emit:  controller.handleEvent,
 	})
 	model.OnSubmit = controller.SubmitInput
+	model.OnLookupWord = controller.LookupWord
 	model.OnOCRRetry = controller.OpenScreenshotOCR
 	return controller
 }
@@ -131,6 +133,21 @@ func (c *translationController) SubmitInput(text string) {
 	c.begin(workflow.BeginCommand{
 		Intent: domain.Intent{Action: domain.InputTranslate, Text: text},
 	})
+}
+
+func (c *translationController) LookupWord(text string) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return
+	}
+	c.selectionFromOCR = false
+	c.model.PrepareLookup(trimmed)
+	c.ui.resetTranslationSize()
+	c.ui.showTranslation()
+	c.begin(workflow.BeginCommand{
+		Intent: domain.Intent{Action: domain.InputTranslate, Text: trimmed},
+	})
+	c.ui.startTranslationResizeAnimation()
 }
 
 func (c *translationController) Cancel() {

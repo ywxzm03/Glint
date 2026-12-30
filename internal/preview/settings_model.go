@@ -63,6 +63,10 @@ func (m *Model) enabledTranslationServices() []domain.ServiceInstance {
 	return services
 }
 
+func (m *Model) orderedTranslationServices() []domain.ServiceInstance {
+	return catalog.OrderTranslationServices(m.enabledTranslationServices())
+}
+
 func (m *Model) beginService(service domain.ServiceInstance) {
 	defer m.serviceView.Update(nextRevision)
 	defer m.serviceStatus.Update(nextRevision)
@@ -175,7 +179,27 @@ func (m *Model) beginNewService(def domain.ProviderDefinition) {
 		}
 		service.Options[field.Key] = field.Default
 	}
+	if !catalog.RequiresSetup(def.ID) {
+		m.addConfiglessService(service)
+		return
+	}
 	m.beginService(service)
+}
+
+func (m *Model) addConfiglessService(service domain.ServiceInstance) {
+	defer m.serviceStatus.Update(nextRevision)
+	m.addingService.Set(false)
+	if m.SettingsCommands.SaveService == nil {
+		m.SettingsNotice = m.messages().ServiceSaveUnavail
+		return
+	}
+	saved, err := m.SettingsCommands.SaveService(service, nil)
+	if err != nil {
+		m.SettingsNotice = err.Error()
+		return
+	}
+	m.SetConfig(saved)
+	m.SettingsNotice = ""
 }
 
 func (m *Model) saveService() {

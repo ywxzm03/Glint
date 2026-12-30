@@ -335,7 +335,7 @@ func (m *Model) translationServicePreviews(d design) {
 	m.translationResultsScroll(d, func() {
 		ui.Dynamic(func() {
 			m.configView.Get()
-			for _, service := range m.enabledTranslationServices() {
+			for _, service := range m.orderedTranslationServices() {
 				m.servicePreviewCard(d, service)
 			}
 		})
@@ -523,20 +523,35 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 					s.When(open, s.Rotate(90)), ui.Animate(&ui.Transition{Animation: translationSpring, Pose: true}))
 			})
 		})
-		ui.Show(func() bool { return text() != "" }, func() {
+		ui.Show(func() bool {
+			value := result()
+			return (value.Error == nil && value.Output != nil && value.Output.Dictionary != nil) || text() != ""
+		}, func() {
 			parts.Panel(func(panel ui.Element) {
 				panel.Style(s.Width(s.Fill), s.Gap(4),
 					ui.Animate(&ui.Transition{Animation: translationSpring, Opacity: true, ExitDuration: -1}),
 					s.Enter(s.Opacity(0)))
-				ui.Spans(spans).Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(func() s.Color {
-					if result().Error != nil {
-						return d.errorText
+				ui.DynamicOn(func() *domain.DictionaryEntry {
+					value := result()
+					if value.Error != nil || value.Output == nil {
+						return nil
 					}
-					return d.text
-				})).Selectable()
+					return value.Output.Dictionary
+				}, func(entry *domain.DictionaryEntry) {
+					if entry != nil {
+						m.dictionaryResultBody(d, id, entry)
+						return
+					}
+					ui.Spans(spans).Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(func() s.Color {
+						if result().Error != nil {
+							return d.errorText
+						}
+						return d.text
+					})).Selectable()
+				})
 				ui.Show(func() bool {
 					speech := m.speechView.Get()
-					return speech.key == "speak-"+id && speech.failed
+					return (speech.key == "speak-"+id || strings.HasPrefix(speech.key, "speak-dict-"+id+"-")) && speech.failed
 				}, func() {
 					ui.Text(m.messages().SpeechPlaybackFailed).Role(ui.RoleStatus).
 						Style(s.FontSize(11), s.TextColor(d.errorText), s.SingleLine(true))

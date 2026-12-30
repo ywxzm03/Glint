@@ -50,6 +50,8 @@ var (
 	volcengineOCRIconPNG []byte
 	//go:embed assets/providers/deepl.png
 	deeplIconPNG []byte
+	//go:embed assets/providers/youdao.png
+	youdaoIconPNG []byte
 )
 
 var (
@@ -64,17 +66,20 @@ var providerPNGByID = map[domain.ProviderID][]byte{
 	domain.ProviderSiliconFlow:   siliconFlowIconPNG,
 	domain.ProviderVolcengineOCR: volcengineOCRIconPNG,
 	domain.ProviderDeepL:         deeplIconPNG,
+	domain.ProviderYoudao:        youdaoIconPNG,
 }
 
 var providerIDByName = map[string]domain.ProviderID{
-	"智谱翻译":            domain.ProviderZhipu,
-	"Zhipu Translate": domain.ProviderZhipu,
-	"OpenAI":          domain.ProviderOpenAI,
-	"硅基流动":            domain.ProviderSiliconFlow,
-	"SiliconFlow":     domain.ProviderSiliconFlow,
-	"火山 OCR":          domain.ProviderVolcengineOCR,
-	"Volcengine OCR":  domain.ProviderVolcengineOCR,
-	"DeepL":           domain.ProviderDeepL,
+	"智谱翻译":             domain.ProviderZhipu,
+	"Zhipu Translate":  domain.ProviderZhipu,
+	"OpenAI":           domain.ProviderOpenAI,
+	"硅基流动":             domain.ProviderSiliconFlow,
+	"SiliconFlow":      domain.ProviderSiliconFlow,
+	"火山 OCR":           domain.ProviderVolcengineOCR,
+	"Volcengine OCR":   domain.ProviderVolcengineOCR,
+	"DeepL":            domain.ProviderDeepL,
+	"有道翻译":             domain.ProviderYoudao,
+	"Youdao Translate": domain.ProviderYoudao,
 }
 
 func mustPreviewBitmap(data []byte) *ui.Bitmap {
@@ -116,9 +121,16 @@ var defaultProviderIcon = shapeIcon(`<rect x="4" y="4" width="16" height="16" rx
 
 func providerMark(d design, providerID domain.ProviderID, name string, size float32) {
 	radius := size * 0.24
+	if providerID == "" {
+		providerID = providerIDByName[name]
+	}
 
 	if bitmap := previewProviderIcon(providerID, name); bitmap != nil {
-		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.divider), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		bg := s.Hex("#FFFFFF")
+		if providerID == domain.ProviderYoudao {
+			bg = s.Transparent
+		}
+		ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(radius), s.Background(bg), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Image(bitmap).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		return

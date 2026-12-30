@@ -74,7 +74,9 @@ func (m *Model) languageBar(d design) {
 	t := m.messages()
 	english := t.IsEnglish()
 	choice := ui.NewSignal(m.TranslationLanguages())
-	ui.Watch(m.configView.Get, func(uint64, uint64) { choice.Set(m.TranslationLanguages()) })
+	ui.Watch(func() uint64 {
+		return m.configView.Get() + m.languagesView.Get()
+	}, func(uint64, uint64) { choice.Set(m.TranslationLanguages()) })
 	angle := ui.NewSignal(float32(m.swapCount) * 180)
 	update := func(languages domain.LanguageChoice) {
 		m.languages = languages

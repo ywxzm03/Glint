@@ -174,7 +174,7 @@ func (m *Model) addServiceDialog(d design) {
 	ui.DialogBase(m.addingService, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(scrim), dialogBackdropTransition)
 		panel.Role(ui.RoleDialog).Label(t.AddService).
-			Style(s.Width(420), s.Padding(18), s.Radius(14), s.Background(d.background), s.BorderWidth(1),
+			Style(s.Width(460), s.Padding(18), s.Radius(14), s.Background(d.background), s.BorderWidth(1),
 				s.BorderColor(d.borderStrong), dialogPanelTransition,
 				s.Shadow(s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
 					s.BoxShadow{Y: 18, Blur: 44, Spread: -8, Color: s.RGBA(0, 0, 0, 0.42)})).

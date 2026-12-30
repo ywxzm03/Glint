@@ -23,6 +23,7 @@ type EmitFunc func(string)
 const (
 	defaultChatEndpoint  = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 	defaultDeepLEndpoint = "https://api-free.deepl.com/v2/translate"
+	defaultYoudaoBaseURL = "https://dict.youdao.com"
 	maxJSONResponseBytes = 4 * 1024 * 1024
 	maxSSELineBytes      = 2 * 1024 * 1024
 	maxSSEEventBytes     = 2 * 1024 * 1024
@@ -34,6 +35,8 @@ func EndpointURL(service domain.ServiceInstance) string {
 	switch service.ProviderID {
 	case domain.ProviderDeepL:
 		return defaultDeepLEndpoint
+	case domain.ProviderYoudao:
+		return defaultYoudaoBaseURL
 	case domain.ProviderZhipu:
 		return defaultChatEndpoint
 	case domain.ProviderSiliconFlow:

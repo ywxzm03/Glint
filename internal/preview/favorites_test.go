@@ -173,3 +173,56 @@ func TestFavoritesSettingsPageSelectCopySpeakDelete(t *testing.T) {
 		t.Fatal("pressing Enter did not confirm deleting last favorite")
 	}
 }
+
+func TestFavoritesYoudaoDictionaryWordLinksJumpToTranslate(t *testing.T) {
+	model := NewModel()
+	model.Section = SectionFavorites
+	var lookedUp string
+	model.OnLookupWord = func(word string) {
+		lookedUp = word
+	}
+	model.SetFavorites([]domain.Favorite{{
+		ID:         "fav-youdao",
+		SourceText: "你好",
+		SourceLang: "zh-Hans",
+		TargetLang: "en",
+		Translations: []domain.FavoriteTranslation{{
+			ServiceID:   "youdao",
+			ProviderID:  domain.ProviderYoudao,
+			ServiceName: "有道翻译",
+			Text:        "[nǐ hǎo]\nhello  你好",
+			Target:      "en",
+			Dictionary: &domain.DictionaryEntry{
+				Word: "你好",
+				Phonetics: []domain.DictionaryPhonetic{
+					{Value: "nǐ hǎo", Language: "zh-Hans"},
+				},
+				Phrases: []domain.DictionaryPhrase{
+					{Word: "hello", Means: []string{"喂，你好"}},
+					{Word: "how do you do", Means: []string{"你好"}},
+				},
+			},
+		}},
+		CreatedAt: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC),
+	}})
+
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	defer tester.Close()
+
+	if !tester.HasText("hello") || !tester.HasText("how do you do") {
+		t.Fatal("favorites detail should render rich Youdao dictionary phrases")
+	}
+	if err := tester.Click("hello"); err != nil {
+		t.Fatal(err)
+	}
+	if lookedUp != "hello" {
+		t.Fatalf("favorite link lookup = %q, want hello", lookedUp)
+	}
+
+	// Clicking an English word while target language is English switches target to zh-Hans.
+	model.languages = domain.LanguageChoice{Source: "zh-Hans", Target: "en"}
+	model.PrepareLookup("hello")
+	if langs := model.TranslationLanguages(); langs.Source != "auto" || langs.Target != "zh-Hans" {
+		t.Fatalf("prepared lookup languages = %+v, want auto -> zh-Hans", langs)
+	}
+}

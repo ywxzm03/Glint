@@ -28,7 +28,11 @@ func TestDefaultConfig(t *testing.T) {
 	if !cfg.KeepTranslationParagraphs || !cfg.KeepOCRParagraphs || cfg.OCRAutoCopy || cfg.OCRAutoTranslate || cfg.OCRPinOnSelectionTranslate {
 		t.Fatal("default output settings should keep paragraphs with OCR auto-copy, auto-translate, and pin-on-selection off")
 	}
-	if cfg.OCRServiceID != "" || len(cfg.Services) != 0 {
+	if cfg.OCRServiceID != "" || len(cfg.Services) != 1 ||
+		cfg.Services[0].ID != string(domain.ProviderYoudao) ||
+		cfg.Services[0].ProviderID != domain.ProviderYoudao ||
+		cfg.Services[0].Name != "有道翻译" ||
+		!cfg.Services[0].Enabled {
 		t.Fatalf("default OCR service = %q services=%+v", cfg.OCRServiceID, cfg.Services)
 	}
 }
@@ -267,5 +271,31 @@ func TestStorePersistsLanguageAndDefaultsLegacyConfigsToSystem(t *testing.T) {
 	}
 	if saved.Language != "en" || reloaded.Language != "en" {
 		t.Fatalf("saved/reloaded language = %q / %q, want en", saved.Language, reloaded.Language)
+	}
+}
+
+func TestStoreAllowsDeletingDefaultYoudaoWithoutRevivingIt(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Services) != 1 || cfg.Services[0].ProviderID != domain.ProviderYoudao {
+		t.Fatalf("initial services = %+v", cfg.Services)
+	}
+
+	cfg.Services = []domain.ServiceInstance{}
+	if _, err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.Services) != 0 {
+		t.Fatalf("deleted Youdao revived on reload: %+v", reloaded.Services)
 	}
 }

@@ -56,7 +56,15 @@ func DefaultConfig() Config {
 			Screenshot: "Alt+S",
 			OCR:        "Alt+Shift+S",
 		},
-		Services:                   []domain.ServiceInstance{},
+		Services: []domain.ServiceInstance{
+			{
+				ID:         string(domain.ProviderYoudao),
+				ProviderID: domain.ProviderYoudao,
+				Name:       "有道翻译",
+				Enabled:    true,
+				Options:    domain.ServiceOptions{},
+			},
+		},
 		DefaultTarget:              "zh-Hans",
 		KeepTranslationParagraphs:  true,
 		Theme:                      "dark",
@@ -166,6 +174,7 @@ func decodeConfig(data []byte) (Config, error) {
 	}
 
 	cfg := DefaultConfig()
+	cfg.Services = nil
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
@@ -239,7 +248,7 @@ func migrateServiceOptions(values map[string]json.RawMessage) (bool, error) {
 		if err := json.Unmarshal(rawOptions, &options); err != nil {
 			return false, fmt.Errorf("decode service options for migration: %w", err)
 		}
-		for _, key := range []string{"endpoint", "region", "prompt"} {
+		for _, key := range []string{"endpoint", "region", "prompt", "show_collins", "show_examples"} {
 			if _, exists := options[key]; exists {
 				delete(options, key)
 				serviceChanged = true

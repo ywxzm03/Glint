@@ -232,9 +232,13 @@ func (t credentialTranslator) Translate(
 	service domain.ServiceInstance,
 	emit func(string),
 ) (domain.Translation, error) {
-	credentials, err := loadCredentials(ctx, t.credentials, service.SecretRef)
-	if err != nil {
-		return domain.Translation{}, err
+	var credentials domain.CredentialValues
+	if catalog.HasSecretFields(service.ProviderID) {
+		var err error
+		credentials, err = loadCredentials(ctx, t.credentials, service.SecretRef)
+		if err != nil {
+			return domain.Translation{}, err
+		}
 	}
 	return t.adapter.Translate(ctx, req, service, credentials, translate.EmitFunc(emit))
 }
@@ -250,6 +254,8 @@ func translationAdapter(
 		return translate.NewOpenAIAdapter(client), nil
 	case domain.ProviderSiliconFlow:
 		return translate.NewSiliconFlowAdapter(client), nil
+	case domain.ProviderYoudao:
+		return translate.NewYoudaoAdapter(client), nil
 	case domain.ProviderZhipu:
 		return translate.NewStreamingChatAdapter(client), nil
 	default:

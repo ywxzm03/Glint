@@ -11,6 +11,7 @@ const (
 	ProviderDeepL         ProviderID = "deepl"
 	ProviderOpenAI        ProviderID = "openai"
 	ProviderSiliconFlow   ProviderID = "siliconflow"
+	ProviderYoudao        ProviderID = "youdao"
 	ProviderZhipu         ProviderID = "zhipu"
 	ProviderVolcengineOCR ProviderID = "volcengine-ocr"
 )
@@ -184,11 +185,88 @@ type TranslateRequest struct {
 	Target string `json:"target"`
 }
 
+type DictionaryPhonetic struct {
+	Label    string `json:"label,omitempty"`
+	Value    string `json:"value"`
+	Language string `json:"language,omitempty"`
+}
+
+type DictionaryPart struct {
+	Part  string   `json:"part,omitempty"`
+	Means []string `json:"means"`
+}
+
+type DictionaryExchange struct {
+	Name  string   `json:"name"`
+	Words []string `json:"words"`
+}
+
+type DictionaryPhrase struct {
+	Word  string   `json:"word"`
+	Means []string `json:"means,omitempty"`
+}
+
+type DictionaryEntry struct {
+	Word      string               `json:"word,omitempty"`
+	Phonetics []DictionaryPhonetic `json:"phonetics,omitempty"`
+	Parts     []DictionaryPart     `json:"parts,omitempty"`
+	Exchanges []DictionaryExchange `json:"exchanges,omitempty"`
+	Phrases   []DictionaryPhrase   `json:"phrases,omitempty"`
+}
+
+func (e *DictionaryEntry) Clone() *DictionaryEntry {
+	if e == nil {
+		return nil
+	}
+	clone := *e
+	if len(e.Phonetics) > 0 {
+		clone.Phonetics = append([]DictionaryPhonetic(nil), e.Phonetics...)
+	}
+	if len(e.Parts) > 0 {
+		clone.Parts = make([]DictionaryPart, len(e.Parts))
+		for i, part := range e.Parts {
+			clone.Parts[i] = DictionaryPart{
+				Part:  part.Part,
+				Means: append([]string(nil), part.Means...),
+			}
+		}
+	}
+	if len(e.Exchanges) > 0 {
+		clone.Exchanges = make([]DictionaryExchange, len(e.Exchanges))
+		for i, exchange := range e.Exchanges {
+			clone.Exchanges[i] = DictionaryExchange{
+				Name:  exchange.Name,
+				Words: append([]string(nil), exchange.Words...),
+			}
+		}
+	}
+	if len(e.Phrases) > 0 {
+		clone.Phrases = make([]DictionaryPhrase, len(e.Phrases))
+		for i, phrase := range e.Phrases {
+			clone.Phrases[i] = DictionaryPhrase{
+				Word:  phrase.Word,
+				Means: append([]string(nil), phrase.Means...),
+			}
+		}
+	}
+	return &clone
+}
+
 type Translation struct {
-	Text   string `json:"text"`
-	Source string `json:"source,omitempty"`
-	Target string `json:"target"`
-	Format string `json:"format"`
+	Text       string           `json:"text"`
+	Source     string           `json:"source,omitempty"`
+	Target     string           `json:"target"`
+	Format     string           `json:"format"`
+	Dictionary *DictionaryEntry `json:"dictionary,omitempty"`
+}
+
+func (t *Translation) Clone() *Translation {
+	if t == nil {
+		return nil
+	}
+	clone := *t
+	clone.Dictionary = t.Dictionary.Clone()
+	return &clone
 }
 
 type ServiceResult struct {
@@ -226,11 +304,12 @@ type Event struct {
 }
 
 type FavoriteTranslation struct {
-	ServiceID   string     `json:"service_id"`
-	ProviderID  ProviderID `json:"provider_id,omitempty"`
-	ServiceName string     `json:"service_name"`
-	Text        string     `json:"text"`
-	Target      string     `json:"target,omitempty"`
+	ServiceID   string           `json:"service_id"`
+	ProviderID  ProviderID       `json:"provider_id,omitempty"`
+	ServiceName string           `json:"service_name"`
+	Text        string           `json:"text"`
+	Target      string           `json:"target,omitempty"`
+	Dictionary  *DictionaryEntry `json:"dictionary,omitempty"`
 }
 
 type Favorite struct {
