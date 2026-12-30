@@ -17,7 +17,7 @@ import (
 
 const (
 	SettingsWidth             = 835
-	SettingsHeight            = 585
+	SettingsHeight            = 640
 	TranslationWidth          = 416
 	TranslationHeight         = 312
 	TranslationMaxHeight      = 580

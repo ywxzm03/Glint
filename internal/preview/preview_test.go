@@ -3031,7 +3031,7 @@ func TestSettingsLanguageOptionSwitchesInterfaceBetweenSystemChineseAndEnglish(t
 	}
 }
 
-func TestSettingsGeneralPageRendersAllGroups(t *testing.T) {
+func TestSettingsGeneralPageFitsWithoutScrollbar(t *testing.T) {
 	cases := []struct {
 		name           string
 		locale         string
@@ -3086,6 +3086,10 @@ func TestSettingsGeneralPageRendersAllGroups(t *testing.T) {
 				if !tester.HasText(want) {
 					t.Fatalf("general page missing %q", want)
 				}
+			}
+			probe := ui.Point{X: SettingsWidth - 80, Y: SettingsHeight / 2}
+			if tester.SurfaceScrollsAt(probe, 24) || tester.SurfaceScrollsAt(probe, -24) {
+				t.Fatalf("general page should fit without scrolling at %dx%d", SettingsWidth, SettingsHeight)
 			}
 		})
 	}

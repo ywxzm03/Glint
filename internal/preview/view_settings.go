@@ -641,14 +641,14 @@ func (m *Model) appLanguageRow(d settingsDesign) {
 func (m *Model) translationWindowPositionRow(d settingsDesign) {
 	t := m.messages()
 	positions := [...]string{
-		settings.TranslationWindowPositionCenter,
 		settings.TranslationWindowPositionCursor,
+		settings.TranslationWindowPositionCenter,
 		settings.TranslationWindowPositionLeft,
 		settings.TranslationWindowPositionRight,
 	}
 	options := []string{
-		t.WindowPositionCenter,
 		t.WindowPositionCursor,
+		t.WindowPositionCenter,
 		t.WindowPositionLeft,
 		t.WindowPositionRight,
 	}

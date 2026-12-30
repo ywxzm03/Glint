@@ -38,12 +38,12 @@ const (
 
 func NormalizeTranslationWindowPosition(value string) string {
 	switch value {
-	case TranslationWindowPositionLeft,
-		TranslationWindowPositionRight,
-		TranslationWindowPositionCursor:
+	case TranslationWindowPositionCenter,
+		TranslationWindowPositionLeft,
+		TranslationWindowPositionRight:
 		return value
 	default:
-		return TranslationWindowPositionCenter
+		return TranslationWindowPositionCursor
 	}
 }
 
@@ -86,7 +86,7 @@ func DefaultConfig() Config {
 		},
 		DefaultTarget:              "zh-Hans",
 		KeepTranslationParagraphs:  true,
-		TranslationWindowPosition:  TranslationWindowPositionCenter,
+		TranslationWindowPosition:  TranslationWindowPositionCursor,
 		Theme:                      "dark",
 		Language:                   "system",
 		KeepOCRParagraphs:          true,
