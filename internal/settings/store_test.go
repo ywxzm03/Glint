@@ -300,7 +300,7 @@ func TestStoreAllowsDeletingDefaultYoudaoWithoutRevivingIt(t *testing.T) {
 	}
 }
 
-func TestStorePersistsTranslationWindowPositionAndDefaultsUnknownToCursor(t *testing.T) {
+func TestStorePersistsTranslationWindowPositionAndDefaultsUnknownToCenter(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(path, []byte(`{"schema_version":1,"translation_window_position":"unknown"}`), 0o600); err != nil {
@@ -314,11 +314,11 @@ func TestStorePersistsTranslationWindowPositionAndDefaultsUnknownToCursor(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.TranslationWindowPosition != TranslationWindowPositionCursor {
-		t.Fatalf("normalized position = %q, want cursor", loaded.TranslationWindowPosition)
+	if loaded.TranslationWindowPosition != TranslationWindowPositionCenter {
+		t.Fatalf("normalized position = %q, want center", loaded.TranslationWindowPosition)
 	}
 
-	loaded.TranslationWindowPosition = TranslationWindowPositionCenter
+	loaded.TranslationWindowPosition = TranslationWindowPositionCursor
 	saved, err := store.Save(loaded)
 	if err != nil {
 		t.Fatal(err)
@@ -327,8 +327,8 @@ func TestStorePersistsTranslationWindowPositionAndDefaultsUnknownToCursor(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.TranslationWindowPosition != TranslationWindowPositionCenter ||
-		reloaded.TranslationWindowPosition != TranslationWindowPositionCenter {
-		t.Fatalf("saved/reloaded position = %q / %q, want center", saved.TranslationWindowPosition, reloaded.TranslationWindowPosition)
+	if saved.TranslationWindowPosition != TranslationWindowPositionCursor ||
+		reloaded.TranslationWindowPosition != TranslationWindowPositionCursor {
+		t.Fatalf("saved/reloaded position = %q / %q, want cursor", saved.TranslationWindowPosition, reloaded.TranslationWindowPosition)
 	}
 }

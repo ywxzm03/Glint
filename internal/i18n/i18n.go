@@ -866,13 +866,13 @@ func (m Messages) ProviderFieldLabel(fieldKey, fallback string) string {
 
 func (m Messages) WindowPositionOptionLabel(position string) string {
 	switch position {
-	case "center":
-		return m.WindowPositionCenter
 	case "left":
 		return m.WindowPositionLeft
 	case "right":
 		return m.WindowPositionRight
-	default:
+	case "cursor":
 		return m.WindowPositionCursor
+	default:
+		return m.WindowPositionCenter
 	}
 }
