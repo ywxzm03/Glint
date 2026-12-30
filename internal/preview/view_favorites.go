@@ -51,7 +51,7 @@ func (m *Model) favoritesListPane(d settingsDesign) {
 		})
 
 		ui.ScrollView().Key("favorites-list-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(2, 10, 14, 10)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(2, 10, 14, 10)).Children(func() {
 				ui.Dynamic(func() {
 					m.favoritesView.Get()
 					selected, _ := m.selectedFavorite()
@@ -66,7 +66,7 @@ func (m *Model) favoritesListPane(d settingsDesign) {
 
 func (m *Model) favoriteListItem(d settingsDesign, item domain.Favorite, selected bool) {
 	attrs := []s.Attr{
-		s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Radius(10), s.Cursor(s.CursorPointer),
+		s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Radius(8), s.Cursor(s.CursorPointer),
 		s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border),
 		s.Align(s.Center), s.Justify(s.Start),
 		s.Pressed(s.Scale(0.985)), buttonPressMotion,
@@ -94,7 +94,7 @@ func (m *Model) favoriteListItem(d settingsDesign, item domain.Favorite, selecte
 			weight = 560
 		}
 		ui.Text(favoritePreviewText(item.SourceText)).Style(s.Width(s.Fill), s.MinWidth(0),
-			s.FontSize(13.5), s.FixedLineHeight(20), s.FontWeight(weight),
+			s.FontSize(12.5), s.FixedLineHeight(18), s.FontWeight(weight),
 			s.SingleLine(true), s.Ellipsis("..."), s.TextColor(ink))
 	})
 	button.OnClick(func() {
