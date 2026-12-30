@@ -29,6 +29,24 @@ type Hotkeys struct {
 	OCR        string `json:"ocr"`
 }
 
+const (
+	TranslationWindowPositionCenter = "center"
+	TranslationWindowPositionLeft   = "left"
+	TranslationWindowPositionRight  = "right"
+	TranslationWindowPositionCursor = "cursor"
+)
+
+func NormalizeTranslationWindowPosition(value string) string {
+	switch value {
+	case TranslationWindowPositionLeft,
+		TranslationWindowPositionRight,
+		TranslationWindowPositionCursor:
+		return value
+	default:
+		return TranslationWindowPositionCenter
+	}
+}
+
 type Config struct {
 	SchemaVersion                 int                      `json:"schema_version"`
 	Revision                      uint64                   `json:"revision"`
@@ -37,6 +55,7 @@ type Config struct {
 	DefaultTarget                 string                   `json:"default_target"`
 	PreferredTranslationServiceID string                   `json:"preferred_translation_service_id"`
 	KeepTranslationParagraphs     bool                     `json:"keep_translation_paragraphs"`
+	TranslationWindowPosition     string                   `json:"translation_window_position,omitempty"`
 	Theme                         string                   `json:"theme"`
 	Language                      string                   `json:"language,omitempty"`
 	OCRServiceID                  string                   `json:"ocr_service_id"`
@@ -67,6 +86,7 @@ func DefaultConfig() Config {
 		},
 		DefaultTarget:              "zh-Hans",
 		KeepTranslationParagraphs:  true,
+		TranslationWindowPosition:  TranslationWindowPositionCenter,
 		Theme:                      "dark",
 		Language:                   "system",
 		KeepOCRParagraphs:          true,
@@ -130,6 +150,7 @@ func (s *Store) Save(cfg Config) (Config, error) {
 	if err := validateServices(cfg); err != nil {
 		return Config{}, err
 	}
+	cfg.TranslationWindowPosition = NormalizeTranslationWindowPosition(cfg.TranslationWindowPosition)
 
 	cfg.Revision++
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -186,6 +207,7 @@ func decodeConfig(data []byte) (Config, error) {
 	if cfg.Language == "" {
 		cfg.Language = DefaultConfig().Language
 	}
+	cfg.TranslationWindowPosition = NormalizeTranslationWindowPosition(cfg.TranslationWindowPosition)
 	if cfg.SchemaVersion != DefaultConfig().SchemaVersion {
 		return Config{}, ErrUnsupportedSchema
 	}

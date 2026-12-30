@@ -334,3 +334,94 @@ func TestWindowHostDebouncesAndCancelsMemoryTrim(t *testing.T) {
 	case <-time.After(40 * time.Millisecond):
 	}
 }
+
+type fakeTranslationPresenter struct {
+	visible  bool
+	bounds   mygo.Rectangle
+	posX     int
+	posY     int
+	posSet   bool
+	centered bool
+	shown    bool
+}
+
+func (f *fakeTranslationPresenter) IsVisible() bool        { return f.visible }
+func (f *fakeTranslationPresenter) Center()                { f.centered = true }
+func (f *fakeTranslationPresenter) Bounds() mygo.Rectangle { return f.bounds }
+func (f *fakeTranslationPresenter) SetPosition(x, y int) {
+	f.posX = x
+	f.posY = y
+	f.posSet = true
+}
+func (f *fakeTranslationPresenter) Show() { f.shown = true }
+
+func TestPresentTranslationPositions(t *testing.T) {
+	area := mygo.Rectangle{X: 100, Y: 50, Width: 1200, Height: 800}
+	bounds := mygo.Rectangle{Width: 400, Height: 300}
+
+	tests := []struct {
+		name      string
+		position  string
+		cursor    mygo.Point
+		hasCursor bool
+		wantX     int
+		wantY     int
+	}{
+		{
+			name:     "center",
+			position: settings.TranslationWindowPositionCenter,
+			wantX:    500,
+			wantY:    300,
+		},
+		{
+			name:     "left",
+			position: settings.TranslationWindowPositionLeft,
+			wantX:    124,
+			wantY:    300,
+		},
+		{
+			name:     "right",
+			position: settings.TranslationWindowPositionRight,
+			wantX:    876,
+			wantY:    300,
+		},
+		{
+			name:      "cursor",
+			position:  settings.TranslationWindowPositionCursor,
+			cursor:    mygo.Point{X: 300, Y: 200},
+			hasCursor: true,
+			wantX:     312,
+			wantY:     216,
+		},
+		{
+			name:      "cursor clamped to work area",
+			position:  settings.TranslationWindowPositionCursor,
+			cursor:    mygo.Point{X: 1250, Y: 820},
+			hasCursor: true,
+			wantX:     900,
+			wantY:     550,
+		},
+		{
+			name:      "cursor fallback without pointer",
+			position:  settings.TranslationWindowPositionCursor,
+			hasCursor: false,
+			wantX:     500,
+			wantY:     300,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &fakeTranslationPresenter{bounds: bounds}
+			presentTranslation(w, false, tc.position, func() (mygo.Point, mygo.Rectangle, bool) {
+				return tc.cursor, area, tc.hasCursor
+			})
+			if !w.shown || !w.posSet {
+				t.Fatalf("shown=%v posSet=%v, want both true", w.shown, w.posSet)
+			}
+			if w.posX != tc.wantX || w.posY != tc.wantY {
+				t.Fatalf("position = (%d, %d), want (%d, %d)", w.posX, w.posY, tc.wantX, tc.wantY)
+			}
+		})
+	}
+}

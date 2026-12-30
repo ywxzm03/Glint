@@ -874,9 +874,12 @@ func (h *windowHost) showTranslation() {
 		anchorTranslationSurface(w)
 		w.SetContentSize(preview.TranslationWidth, height)
 	}
-	presentTranslation(w, h.model.Pinned, func() mygo.Rectangle {
-		return desktop.DisplayAtCursor().WorkArea
-	})
+	presentTranslation(
+		w,
+		h.model.Pinned,
+		h.model.Config.TranslationWindowPosition,
+		desktop.CursorContext,
+	)
 	h.resizeMu.Lock()
 	currentHeight := h.resizeHeight
 	h.resizeMu.Unlock()
@@ -1242,20 +1245,68 @@ type translationPresenter interface {
 	Show()
 }
 
-func presentTranslation(w translationPresenter, pinned bool, workArea func() mygo.Rectangle) {
+const (
+	translationWindowEdgeInset     = 24
+	translationWindowCursorOffsetX = 12
+	translationWindowCursorOffsetY = 16
+)
+
+func presentTranslation(
+	w translationPresenter,
+	pinned bool,
+	position string,
+	cursorContext func() (mygo.Point, mygo.Rectangle, bool),
+) {
 	if !pinned && !w.IsVisible() {
-		area := workArea()
+		point, area, hasCursor := cursorContext()
 		if area.Width > 0 && area.Height > 0 {
 			bounds := w.Bounds()
-			w.SetPosition(
-				area.X+max(0, (area.Width-bounds.Width)/2),
-				area.Y+max(0, (area.Height-bounds.Height)/2),
-			)
+			x, y := translationWindowOrigin(position, point, hasCursor, area, bounds)
+			w.SetPosition(x, y)
 		} else {
 			w.Center()
 		}
 	}
 	w.Show()
+}
+
+func translationWindowOrigin(
+	position string,
+	cursor mygo.Point,
+	hasCursor bool,
+	area mygo.Rectangle,
+	bounds mygo.Rectangle,
+) (int, int) {
+	maxX := area.X + max(0, area.Width-bounds.Width)
+	maxY := area.Y + max(0, area.Height-bounds.Height)
+	centerX := area.X + max(0, (area.Width-bounds.Width)/2)
+	centerY := area.Y + max(0, (area.Height-bounds.Height)/2)
+
+	switch settings.NormalizeTranslationWindowPosition(position) {
+	case settings.TranslationWindowPositionLeft:
+		return clampInt(area.X+translationWindowEdgeInset, area.X, maxX), centerY
+	case settings.TranslationWindowPositionRight:
+		return clampInt(area.X+area.Width-bounds.Width-translationWindowEdgeInset, area.X, maxX), centerY
+	case settings.TranslationWindowPositionCursor:
+		if !hasCursor {
+			return centerX, centerY
+		}
+		x := clampInt(cursor.X+translationWindowCursorOffsetX, area.X, maxX)
+		y := clampInt(cursor.Y+translationWindowCursorOffsetY, area.Y, maxY)
+		return x, y
+	default:
+		return centerX, centerY
+	}
+}
+
+func clampInt(value, minVal, maxVal int) int {
+	if value < minVal {
+		return minVal
+	}
+	if value > maxVal {
+		return maxVal
+	}
+	return value
 }
 
 func trayIcon() []byte {

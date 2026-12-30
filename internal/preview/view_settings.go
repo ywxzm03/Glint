@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"glint/internal/i18n"
+	"glint/internal/settings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -253,6 +254,8 @@ func (m *Model) generalPage(d settingsDesign) {
 
 	settingsGroup(d, t.TranslationGroup, func() {
 		m.languageRow(d)
+		settingsRowDivider(d)
+		m.translationWindowPositionRow(d)
 		settingsRowDivider(d)
 		m.configToggleRow(d, t.KeepParagraphs, &m.Config.KeepTranslationParagraphs)
 	})
@@ -620,6 +623,33 @@ func (m *Model) appLanguageRow(d settingsDesign) {
 		func() string { return t.LanguageOptionLabel(m.Config.Language) },
 		func(index int) {
 			m.Config.Language = settingsOrder[index]
+			m.savePreferences()
+		},
+	)
+}
+
+func (m *Model) translationWindowPositionRow(d settingsDesign) {
+	t := m.messages()
+	positions := [...]string{
+		settings.TranslationWindowPositionCenter,
+		settings.TranslationWindowPositionCursor,
+		settings.TranslationWindowPositionLeft,
+		settings.TranslationWindowPositionRight,
+	}
+	options := []string{
+		t.WindowPositionCenter,
+		t.WindowPositionCursor,
+		t.WindowPositionLeft,
+		t.WindowPositionRight,
+	}
+	m.selectRow(
+		d,
+		"settings-translation-window-position",
+		t.TranslationWindowPosition,
+		options,
+		func() string { return t.WindowPositionOptionLabel(m.Config.TranslationWindowPosition) },
+		func(index int) {
+			m.Config.TranslationWindowPosition = positions[index]
 			m.savePreferences()
 		},
 	)

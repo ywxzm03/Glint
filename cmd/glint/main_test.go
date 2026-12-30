@@ -13,6 +13,7 @@ import (
 
 	"glint/internal/domain"
 	"glint/internal/preview"
+	"glint/internal/settings"
 	"glint/internal/workflow"
 
 	"github.com/egoist/mygo"
@@ -365,7 +366,9 @@ func TestPresentTranslationOnCursorDisplay(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			window := &fakeTranslationWindow{visible: tt.visible, bounds: original}
-			presentTranslation(window, tt.pinned, workArea)
+			presentTranslation(window, tt.pinned, settings.TranslationWindowPositionCenter, func() (mygo.Point, mygo.Rectangle, bool) {
+				return mygo.Point{}, workArea(), false
+			})
 			want := original
 			want.X, want.Y = tt.wantX, tt.wantY
 			if window.bounds != want || window.shows != 1 {

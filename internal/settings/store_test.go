@@ -299,3 +299,36 @@ func TestStoreAllowsDeletingDefaultYoudaoWithoutRevivingIt(t *testing.T) {
 		t.Fatalf("deleted Youdao revived on reload: %+v", reloaded.Services)
 	}
 }
+
+func TestStorePersistsTranslationWindowPositionAndDefaultsUnknownToCenter(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"schema_version":1,"translation_window_position":"unknown"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TranslationWindowPosition != TranslationWindowPositionCenter {
+		t.Fatalf("normalized position = %q, want center", loaded.TranslationWindowPosition)
+	}
+
+	loaded.TranslationWindowPosition = TranslationWindowPositionCursor
+	saved, err := store.Save(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.TranslationWindowPosition != TranslationWindowPositionCursor ||
+		reloaded.TranslationWindowPosition != TranslationWindowPositionCursor {
+		t.Fatalf("saved/reloaded position = %q / %q, want cursor", saved.TranslationWindowPosition, reloaded.TranslationWindowPosition)
+	}
+}

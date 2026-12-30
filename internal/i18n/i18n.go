@@ -103,11 +103,16 @@ type Messages struct {
 	HotkeyScreenshotD string
 	HotkeyInput       string
 	HotkeyInputD      string
-	TranslationGroup  string
-	DefaultTargetLang string
-	KeepParagraphs    string
-	KeepParagraphsD   string
-	AppearanceGroup   string
+	TranslationGroup          string
+	DefaultTargetLang         string
+	KeepParagraphs            string
+	KeepParagraphsD           string
+	TranslationWindowPosition string
+	WindowPositionCenter      string
+	WindowPositionLeft        string
+	WindowPositionRight       string
+	WindowPositionCursor      string
+	AppearanceGroup           string
 	ThemeLabel        string
 	ThemeLight        string
 	ThemeDark         string
@@ -285,11 +290,16 @@ var zhMessages = Messages{
 	HotkeyScreenshotD: "框选屏幕区域并翻译",
 	HotkeyInput:       "输入翻译",
 	HotkeyInputD:      "打开输入翻译窗口",
-	TranslationGroup:  "翻译",
-	DefaultTargetLang: "默认目标语言",
-	KeepParagraphs:    "保留原文分段",
-	KeepParagraphsD:   "翻译时保留换行和段落",
-	AppearanceGroup:   "外观",
+	TranslationGroup:          "翻译",
+	DefaultTargetLang:         "默认目标语言",
+	KeepParagraphs:            "保留原文分段",
+	KeepParagraphsD:           "翻译时保留换行和段落",
+	TranslationWindowPosition: "翻译窗口位置",
+	WindowPositionCenter:      "屏幕居中",
+	WindowPositionLeft:        "屏幕左侧",
+	WindowPositionRight:       "屏幕右侧",
+	WindowPositionCursor:      "跟随鼠标",
+	AppearanceGroup:           "外观",
 	ThemeLabel:        "主题",
 	ThemeLight:        "浅色",
 	ThemeDark:         "深色",
@@ -460,11 +470,16 @@ var enMessages = Messages{
 	HotkeyScreenshotD: "Capture a screen region and translate",
 	HotkeyInput:       "Input Translate",
 	HotkeyInputD:      "Open the translation input window",
-	TranslationGroup:  "Translation",
-	DefaultTargetLang: "Default Target Language",
-	KeepParagraphs:    "Keep Line Breaks",
-	KeepParagraphsD:   "Preserve paragraphs and line breaks",
-	AppearanceGroup:   "Appearance",
+	TranslationGroup:          "Translation",
+	DefaultTargetLang:         "Default Target Language",
+	KeepParagraphs:            "Keep Line Breaks",
+	KeepParagraphsD:           "Preserve paragraphs and line breaks",
+	TranslationWindowPosition: "Translation Window Position",
+	WindowPositionCenter:      "Center",
+	WindowPositionLeft:        "Left",
+	WindowPositionRight:       "Right",
+	WindowPositionCursor:      "Follow Cursor",
+	AppearanceGroup:           "Appearance",
 	ThemeLabel:        "Theme",
 	ThemeLight:        "Light",
 	ThemeDark:         "Dark",
@@ -834,5 +849,18 @@ func (m Messages) ProviderFieldLabel(fieldKey, fallback string) string {
 		return "Recognition Mode"
 	default:
 		return fallback
+	}
+}
+
+func (m Messages) WindowPositionOptionLabel(position string) string {
+	switch position {
+	case "left":
+		return m.WindowPositionLeft
+	case "right":
+		return m.WindowPositionRight
+	case "cursor":
+		return m.WindowPositionCursor
+	default:
+		return m.WindowPositionCenter
 	}
 }
