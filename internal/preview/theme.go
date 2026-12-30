@@ -372,11 +372,15 @@ func applySettingsCardElevation(el ui.Element, d settingsDesign) ui.Element {
 	))
 }
 
-func applySettingsControlElevation(el ui.Element, d settingsDesign) ui.Element {
-	return el.Style(s.Shadow(
+func settingsControlElevation(d settingsDesign) s.Attr {
+	return s.Shadow(
 		s.BoxShadow{Y: 1, Blur: 0, Color: d.highlight, Inset: true},
 		s.BoxShadow{Y: 1, Blur: 2, Color: d.shadow},
-	))
+	)
+}
+
+func applySettingsControlElevation(el ui.Element, d settingsDesign) ui.Element {
+	return el.Style(settingsControlElevation(d))
 }
 
 func applySettingsPopoverElevation(el ui.Element, d settingsDesign) ui.Element {

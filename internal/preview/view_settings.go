@@ -23,6 +23,11 @@ var (
 	}
 	settingsNavSelectorTransition = s.Of(ui.Animate(&ui.Transition{Animation: settingsNavSelectorAnimation, Position: true}))
 	settingsNavContentTransition  = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}))
+	shortcutPillMotion            = ui.Animate(&ui.Transition{
+		Pose:      true,
+		Colors:    true,
+		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.16}},
+	})
 )
 
 const (
@@ -452,48 +457,123 @@ func (m *Model) displayVersion() string {
 
 func (m *Model) shortcutRow(d settingsDesign, target shortcutTarget, name string, chord func() string) {
 	c := ui.Current()
+	t := m.messages()
 	recording := func() bool {
 		m.shortcutView.Get()
 		return m.shortcutCapture == target
 	}
+	hasError := func() bool {
+		return recording() && m.shortcutError != ""
+	}
+	currentChord := func() string {
+		m.configView.Get()
+		return strings.TrimSpace(chord())
+	}
+	errorBg := d.errorText.Alpha(0.08)
+	if d.dark {
+		errorBg = d.errorText.Alpha(0.16)
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(settingsRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.TextColor(d.text))
-		t := m.messages()
-		button := ui.ButtonBase().Key("shortcut-capture-"+shortcutTargetName(target)).
-			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 8), s.Radius(6),
-			s.Cursor(s.CursorPointer), s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.text),
-			s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover), s.TextColor(d.text)),
-			s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)),
-			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(d.accent), s.TextColor(d.accent)),
-			buttonPressMotion)
-		applySettingsControlElevation(button, d)
-		button.OnKey(func(event ui.KeyEvent) bool { return m.CaptureShortcut(event, c.Now()) })
-		button.OnClick(func() {
-			if m.shortcutCapture != target {
+		var button ui.Element
+		button = ui.ButtonBase().
+			Key("shortcut-capture-" + shortcutTargetName(target)).
+			Label(t.SetShortcutLabel(name)).
+			FocusRing(false).
+			Style(
+				s.MinWidth(settingsSelectWidth),
+				s.Height(28),
+				s.Padding(0, 10),
+				s.Radius(7),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Cursor(s.CursorPointer),
+				s.NoShrink(true),
+				shortcutPillMotion,
+				s.Dynamic(func() s.Attr {
+					switch {
+					case hasError():
+						return s.Of(
+							s.Background(errorBg),
+							s.BorderWidth(1.5),
+							s.BorderStyle(s.Solid),
+							s.BorderColor(d.errorText),
+						)
+					case recording():
+						return s.Of(
+							s.Background(d.accentQuiet),
+							s.BorderWidth(1.5),
+							s.BorderStyle(s.Solid),
+							s.BorderColor(d.accent),
+							s.Scale(1.02),
+						)
+					case currentChord() == "":
+						return s.Of(
+							s.Background(s.Transparent),
+							s.BorderWidth(1),
+							s.BorderStyle(s.Solid),
+							s.BorderColor(d.borderStrong),
+							s.Hover(s.Background(d.controlBg), s.BorderColor(d.controlBorderHover)),
+							s.Pressed(s.Background(d.controlPressed), s.Scale(0.98)),
+						)
+					default:
+						return s.Of(
+							s.Background(d.controlBg),
+							s.BorderWidth(1),
+							s.BorderStyle(s.Solid),
+							s.BorderColor(d.borderStrong),
+							settingsControlElevation(d),
+							s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+							s.Pressed(s.Background(d.controlPressed), s.Scale(0.98)),
+						)
+					}
+				}),
+			).
+			OnKey(func(event ui.KeyEvent) bool { return m.CaptureShortcut(event, c.Now()) }).
+			OnFocus(func(in bool) {
+				if !in && m.shortcutCapture == target {
+					m.CancelShortcutCapture()
+				}
+			}).
+			OnClick(func() {
+				if m.shortcutCapture == target {
+					m.CancelShortcutCapture()
+					return
+				}
 				m.beginShortcutCapture(target)
 				button.Focus()
-			}
-		})
-		button.Children(func() {
-			ui.Text(func() string { m.configView.Get(); return m.shortcutDisplay(chord()) }).
-				Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(func() s.Color {
-					if recording() {
-						return d.accent
-					}
-					m.configView.Get()
-					if strings.TrimSpace(chord()) == "" {
-						return d.muted
-					}
-					return d.text
-				}))
-		})
-	})
-	ui.Dynamic(func() {
-		if recording() && m.shortcutError != "" {
-			ui.Box().Style(s.Width(s.Fill), s.Padding(0, 14, 10, 14)).Children(func() {
-				statusPill("shortcut-error-"+shortcutTargetName(target), m.shortcutError, d.errorText, d.errorQuiet, d.errorText)
 			})
-		}
+		button.Children(func() {
+			ui.Text(func() string {
+				if recording() {
+					if m.shortcutError != "" {
+						return m.shortcutError
+					}
+					return t.ShortcutRecording
+				}
+				return m.shortcutDisplay(currentChord())
+			}).Style(s.Dynamic(func() s.Attr {
+				color := d.text
+				weight := s.Weight(550)
+				switch {
+				case hasError():
+					color = d.errorText
+					weight = s.Weight(500)
+				case recording():
+					color = d.accent
+					weight = s.Weight(500)
+				case currentChord() == "":
+					color = d.muted
+					weight = s.Weight(400)
+				}
+				return s.Of(
+					s.FontSize(12),
+					s.FontWeight(weight),
+					s.TextColor(color),
+					s.NoWrap(true),
+				)
+			}))
+		})
 	})
 }
 

@@ -20,18 +20,16 @@ func TestGeneralAndOCRShortcutRowsCaptureFromKeyboard(t *testing.T) {
 	if err := tester.Click("设置划词翻译快捷键"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Advance(180 * time.Millisecond)
 	recordingButton, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
 	if !ok {
 		t.Fatal("selection shortcut control is missing")
 	}
-	if !tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Selection)) {
-		t.Fatal("recording should keep showing the existing shortcut")
+	if !tester.HasText("按下快捷键…") {
+		t.Fatal("recording should show recording prompt")
 	}
-	if tester.HasText("请按快捷键") {
-		t.Fatal("recording should not replace the shortcut label")
-	}
-	if recordingButton.Bounds.W > 60 {
-		t.Fatalf("recording shortcut width = %.1f, want at most 60", recordingButton.Bounds.W)
+	if recordingButton.Bounds.W < settingsSelectWidth {
+		t.Fatalf("recording shortcut width = %.1f, want at least %d", recordingButton.Bounds.W, settingsSelectWidth)
 	}
 	tester.Key(ui.Alt|ui.Shift, ui.KeyJ)
 	model.finishShortcutCaptureIfReady(time.Now().Add(shortcutCaptureDelay))
@@ -86,15 +84,16 @@ func TestShortcutCaptureRejectsDuplicateCombination(t *testing.T) {
 	if model.Config.Hotkeys.Screenshot != "Alt+S" {
 		t.Fatalf("duplicate shortcut replaced screenshot binding: %q", model.Config.Hotkeys.Screenshot)
 	}
-	if !tester.HasText("快捷键已被占用") ||
-		!tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Screenshot)) ||
-		tester.HasText("请按快捷键") {
-		t.Fatal("duplicate shortcut should keep recording without changing the label")
+	if !tester.HasText("快捷键已被占用") || tester.HasText("按下快捷键…") {
+		t.Fatal("duplicate shortcut should show conflict message inside the recording pill")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 	if model.shortcutCapture != shortcutNone {
 		t.Fatal("escape should cancel shortcut recording")
+	}
+	if !tester.HasText(model.shortcutDisplay(model.Config.Hotkeys.Screenshot)) {
+		t.Fatal("canceling shortcut recording should restore the existing shortcut")
 	}
 }
 
@@ -121,16 +120,31 @@ func TestShortcutCaptureStopsWhenLeavingSettingsPage(t *testing.T) {
 	}
 }
 
-func TestShortcutControlUsesCompactWidth(t *testing.T) {
+func TestShortcutControlAlignsWidthAndTogglesRecordingOnReclick(t *testing.T) {
 	model := NewModel()
 	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
 
-	shortcut, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
+	idle, ok := tester.AccessByRole(ui.RoleButton, "设置划词翻译快捷键")
 	if !ok {
 		t.Fatal("selection shortcut control is missing")
 	}
-	if shortcut.Bounds.W > 60 {
-		t.Fatalf("shortcut control width = %.1f, want at most 60", shortcut.Bounds.W)
+	if idle.Bounds.W != settingsSelectWidth {
+		t.Fatalf("idle shortcut control width = %.1f, want %d", idle.Bounds.W, settingsSelectWidth)
+	}
+
+	if err := tester.Click("设置划词翻译快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(180 * time.Millisecond)
+	if model.shortcutCapture != shortcutSelection || !tester.HasText("按下快捷键…") {
+		t.Fatal("clicking shortcut pill should enter recording state")
+	}
+	if err := tester.Click("设置划词翻译快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(180 * time.Millisecond)
+	if model.shortcutCapture != shortcutNone || tester.HasText("按下快捷键…") {
+		t.Fatal("clicking recording shortcut pill again should cancel recording")
 	}
 }
 

@@ -208,6 +208,7 @@ type Messages struct {
 
 	// Shortcuts
 	ShortcutUnset      string
+	ShortcutRecording  string
 	ShortcutConflict   string
 	ShortcutSaveFailed string
 
@@ -394,6 +395,7 @@ var zhMessages = Messages{
 	ModeTextBlock:           "文本块",
 
 	ShortcutUnset:      "未设置",
+	ShortcutRecording:  "按下快捷键…",
 	ShortcutConflict:   "快捷键已被占用",
 	ShortcutSaveFailed: "无法保存快捷键",
 
@@ -577,6 +579,7 @@ var enMessages = Messages{
 	ModeTextBlock:           "Text Block",
 
 	ShortcutUnset:      "Not Set",
+	ShortcutRecording:  "Press shortcut…",
 	ShortcutConflict:   "Shortcut is already in use",
 	ShortcutSaveFailed: "Could not save shortcut",
 
