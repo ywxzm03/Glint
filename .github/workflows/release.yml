@@ -170,9 +170,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          mac=(packages/*.dmg)
-          windows_amd64=(packages/*-setup-*-amd64.exe)
-          windows_arm64=(packages/*-setup-*-arm64.exe)
+          mac=(packages/*.dmg packages/*-darwin-universal.tar.gz)
+          windows_amd64=(packages/*-setup-*-amd64.exe packages/*-windows-amd64.tar.gz)
+          windows_arm64=(packages/*-setup-*-arm64.exe packages/*-windows-arm64.tar.gz)
           linux_amd64=(packages/*_amd64.deb packages/*x86_64.rpm packages/*-linux-amd64.tar.gz)
           linux_arm64=(packages/*_arm64.deb packages/*aarch64.rpm packages/*-linux-arm64.tar.gz)
           deltas=(packages/*.delta)
@@ -195,14 +195,30 @@ jobs:
             done
           }
 
-          require_assets "macOS" 1 "${mac[@]}"
-          require_assets "Windows amd64" 1 "${windows_amd64[@]}"
-          require_assets "Windows arm64" 1 "${windows_arm64[@]}"
+          require_assets "macOS" 2 "${mac[@]}"
+          require_assets "Windows amd64" 2 "${windows_amd64[@]}"
+          require_assets "Windows arm64" 2 "${windows_arm64[@]}"
           require_assets "Linux amd64" 3 "${linux_amd64[@]}"
           require_assets "Linux arm64" 3 "${linux_arm64[@]}"
           require_assets "update manifest" 5 "${manifests[@]}"
 
           payloads=("${mac[@]}" "${windows_amd64[@]}" "${windows_arm64[@]}" "${linux_amd64[@]}" "${linux_arm64[@]}" "${deltas[@]}")
+          for manifest in "${manifests[@]}"; do
+            while IFS= read -r url; do
+              asset="packages/${url##*/}"
+              found=0
+              for payload in "${payloads[@]}"; do
+                if [[ "$payload" == "$asset" ]]; then
+                  found=1
+                  break
+                fi
+              done
+              if [[ $found -ne 1 || ! -s "$asset" ]]; then
+                echo "Manifest $manifest references asset missing from release payloads: $asset" >&2
+                exit 1
+              fi
+            done < <(jq -r '.url, (.deltas // [] | .[].url)' "$manifest")
+          done
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Upload archives and deltas before manifests so clients never fetch a manifest pointing to missing files.
             gh release upload "$GITHUB_REF_NAME" "${payloads[@]}" --repo "$GITHUB_REPOSITORY" --clobber
