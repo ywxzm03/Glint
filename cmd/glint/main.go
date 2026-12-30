@@ -106,7 +106,9 @@ func main() {
 	mygo.App.WhenReady(a.ready)
 	mygo.App.OnActivate(func(bool) {
 		if a.host.isIdle() {
-			a.host.showSettings()
+			if !mygo.App.WasOpenedAtLogin() {
+		a.host.showSettings()
+	}
 		}
 	})
 	mygo.App.OnDidResignActive(func() {
@@ -296,6 +298,8 @@ func (a *appWindow) ready() {
 	}
 	a.model.SetAppVersion(mygo.App.Version())
 	a.model.SetUpdateState(a.currentUpdateState())
+	a.model.SetLaunchAtLogin(mygo.App.OpenAtLogin())
+	a.host.openAtLogin = mygo.App.OpenAtLogin
 	a.model.SettingsCommands = preview.SettingsCommands{
 		SavePreferences:       a.settingsManager.SavePreferences,
 		SaveService:           a.settingsManager.SaveService,
@@ -305,6 +309,7 @@ func (a *appWindow) ready() {
 		FetchModels:           a.startServiceModels,
 		SetShortcutEvent:      a.host.setShortcutCapture,
 		CommitShortcut:        a.host.scheduleShortcutCommit,
+		SetLaunchAtLogin:      mygo.App.SetOpenAtLogin,
 		SetAutomaticChecks:    updater.SetAutomaticChecks,
 		SetAutomaticDownloads: updater.SetAutomaticDownloads,
 		CheckForUpdates:       updater.CheckForUpdates,
@@ -324,7 +329,9 @@ func (a *appWindow) ready() {
 		a.host.showTranslation()
 		return
 	}
-	a.host.showSettings()
+	if !mygo.App.WasOpenedAtLogin() {
+		a.host.showSettings()
+	}
 }
 
 func (a *appWindow) loadSettings() (*settings.Store, settings.Config) {

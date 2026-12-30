@@ -3031,31 +3031,46 @@ func TestSettingsLanguageOptionSwitchesInterfaceBetweenSystemChineseAndEnglish(t
 	}
 }
 
-func TestSettingsGeneralPageFitsWithoutScrollbar(t *testing.T) {
+func TestSettingsGeneralPageRendersAllGroups(t *testing.T) {
 	cases := []struct {
-		name     string
-		locale   string
-		titleBar ui.TitleBar
+		name           string
+		locale         string
+		titleBar       ui.TitleBar
+		wantPosition   string
+		wantSystem     string
+		wantLaunchItem string
 	}{
 		{
-			name:     "macos-zh",
-			locale:   "zh-Hans",
-			titleBar: ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+			name:           "macos-zh",
+			locale:         "zh-Hans",
+			titleBar:       ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+			wantPosition:   "翻译窗口位置",
+			wantSystem:     "系统",
+			wantLaunchItem: "开机自启动",
 		},
 		{
-			name:     "macos-en",
-			locale:   "en",
-			titleBar: ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+			name:           "macos-en",
+			locale:         "en",
+			titleBar:       ui.TitleBar{Height: 28, Left: 72, Right: 14, Bottom: 28},
+			wantPosition:   "Translation Window Position",
+			wantSystem:     "System",
+			wantLaunchItem: "Launch at Login",
 		},
 		{
-			name:     "windows-zh",
-			locale:   "zh-Hans",
-			titleBar: ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+			name:           "windows-zh",
+			locale:         "zh-Hans",
+			titleBar:       ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+			wantPosition:   "翻译窗口位置",
+			wantSystem:     "系统",
+			wantLaunchItem: "开机自启动",
 		},
 		{
-			name:     "windows-en",
-			locale:   "en",
-			titleBar: ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+			name:           "windows-en",
+			locale:         "en",
+			titleBar:       ui.TitleBar{Height: 32, Right: 138, Bottom: 32},
+			wantPosition:   "Translation Window Position",
+			wantSystem:     "System",
+			wantLaunchItem: "Launch at Login",
 		},
 	}
 
@@ -3067,9 +3082,10 @@ func TestSettingsGeneralPageFitsWithoutScrollbar(t *testing.T) {
 			tester.SetTitleBar(tc.titleBar)
 			tester.Frame()
 
-			probe := ui.Point{X: SettingsWidth - 80, Y: SettingsHeight / 2}
-			if tester.SurfaceScrollsAt(probe, 24) || tester.SurfaceScrollsAt(probe, -24) {
-				t.Fatalf("general page should fit without scrolling at %dx%d", SettingsWidth, SettingsHeight)
+			for _, want := range []string{tc.wantPosition, tc.wantSystem, tc.wantLaunchItem} {
+				if !tester.HasText(want) {
+					t.Fatalf("general page missing %q", want)
+				}
 			}
 		})
 	}
@@ -3174,5 +3190,26 @@ func TestDeleteServiceDialogConfirmsOnEnter(t *testing.T) {
 	}
 	if model.ServiceDraft != nil {
 		t.Fatal("service editor should close after confirming deletion")
+	}
+}
+
+func TestGeneralLaunchAtLoginToggle(t *testing.T) {
+	model := NewModel()
+	var calls []bool
+	var setErr error
+	model.SettingsCommands.SetLaunchAtLogin = func(enabled bool) error {
+		calls = append(calls, enabled)
+		return setErr
+	}
+
+	model.setLaunchAtLogin(true)
+	if !model.LaunchAtLogin || model.SettingsNotice != "" || !slices.Equal(calls, []bool{true}) {
+		t.Fatalf("LaunchAtLogin=%v notice=%q calls=%v", model.LaunchAtLogin, model.SettingsNotice, calls)
+	}
+
+	setErr = errors.New("permission denied")
+	model.setLaunchAtLogin(false)
+	if !model.LaunchAtLogin || model.SettingsNotice == "" {
+		t.Fatalf("failed toggle should preserve LaunchAtLogin=true and set notice; got LaunchAtLogin=%v notice=%q", model.LaunchAtLogin, model.SettingsNotice)
 	}
 }

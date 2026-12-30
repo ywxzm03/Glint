@@ -38,10 +38,11 @@ type translationActions interface {
 }
 
 type windowHost struct {
-	model      *preview.Model
-	controller translationActions
-	hotkeys    func() settings.Hotkeys
-	shortcuts  globalhotkey.Registrar
+	model       *preview.Model
+	controller  translationActions
+	hotkeys     func() settings.Hotkeys
+	openAtLogin func() bool
+	shortcuts   globalhotkey.Registrar
 	runOnMain  func(func())
 	installed  bool
 	stopping   bool
@@ -843,6 +844,9 @@ func (h *windowHost) finishSettingsInstallation(show func()) {
 func (h *windowHost) presentSettings() {
 	h.cancelMemoryTrim()
 	h.hideTranslation()
+	if h.openAtLogin != nil {
+		h.model.SetLaunchAtLogin(h.openAtLogin())
+	}
 	w := h.ensureSettingsWindow()
 	if w == nil {
 		return

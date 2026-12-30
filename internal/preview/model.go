@@ -79,6 +79,7 @@ type SettingsCommands struct {
 	FetchModels           func(domain.ServiceInstance, domain.CredentialValues, int)
 	SetShortcutEvent      func(bool)
 	CommitShortcut        func(time.Time)
+	SetLaunchAtLogin      func(bool) error
 	SetAutomaticChecks    func(bool)
 	SetAutomaticDownloads func(bool)
 	CheckForUpdates       func()
@@ -145,9 +146,11 @@ type Model struct {
 	serviceView   *ui.Signal[uint64]
 	serviceStatus *ui.Signal[uint64]
 	shortcutView  *ui.Signal[uint64]
-	ocrView       *ui.Signal[uint64]
-	ocrPinnedView *ui.Signal[bool]
-	updateView    *ui.Signal[uint64]
+	ocrView           *ui.Signal[uint64]
+	ocrPinnedView     *ui.Signal[bool]
+	updateView        *ui.Signal[uint64]
+	launchAtLoginView *ui.Signal[uint64]
+	LaunchAtLogin     bool
 	favoritesView *ui.Signal[uint64]
 
 	Favorites               []domain.Favorite
@@ -230,6 +233,7 @@ func NewModel() *Model {
 		ocrPinnedView:          ui.NewSignal(false),
 		ocrTranslation:         ui.NewSignal(ocrTranslationState{}),
 		updateView:             ui.NewSignal(uint64(0)),
+		launchAtLoginView:      ui.NewSignal(uint64(0)),
 		favoritesView:          ui.NewSignal(uint64(0)),
 		resultsScroll:          ui.NewScrollState(),
 		serviceInputScrolls:    make(map[domain.ProviderFieldKey]*ui.ScrollState),
@@ -355,6 +359,26 @@ func (m *Model) SetAppVersion(version string) {
 func (m *Model) SetUpdateState(state UpdateState) {
 	m.UpdateState = state
 	m.updateView.Update(nextRevision)
+}
+
+func (m *Model) SetLaunchAtLogin(enabled bool) {
+	m.LaunchAtLogin = enabled
+	m.launchAtLoginView.Update(nextRevision)
+}
+
+func (m *Model) setLaunchAtLogin(enabled bool) {
+	defer m.serviceStatus.Update(nextRevision)
+	defer m.launchAtLoginView.Update(nextRevision)
+	if m.SettingsCommands.SetLaunchAtLogin == nil {
+		m.SettingsNotice = m.messages().LaunchAtLoginFailed
+		return
+	}
+	if err := m.SettingsCommands.SetLaunchAtLogin(enabled); err != nil {
+		m.SettingsNotice = m.messages().LaunchAtLoginFailed
+		return
+	}
+	m.LaunchAtLogin = enabled
+	m.SettingsNotice = ""
 }
 
 // SetSystemDark updates the resolved appearance used when Theme is "system".

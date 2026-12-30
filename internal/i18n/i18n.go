@@ -118,9 +118,12 @@ type Messages struct {
 	ThemeDark         string
 	ThemeSystem       string
 	LanguageLabel     string
-	LanguageSystem    string
-	LanguageZH        string
-	LanguageEN        string
+	LanguageSystem      string
+	LanguageZH          string
+	LanguageEN          string
+	SystemGroup         string
+	LaunchAtLogin       string
+	LaunchAtLoginFailed string
 
 	// OCR settings
 	ScreenshotOCRGroup string
@@ -305,9 +308,12 @@ var zhMessages = Messages{
 	ThemeDark:         "深色",
 	ThemeSystem:       "跟随系统",
 	LanguageLabel:     "语言",
-	LanguageSystem:    "跟随系统",
-	LanguageZH:        "简体中文",
-	LanguageEN:        "English",
+	LanguageSystem:      "跟随系统",
+	LanguageZH:          "简体中文",
+	LanguageEN:          "English",
+	SystemGroup:         "系统",
+	LaunchAtLogin:       "开机自启动",
+	LaunchAtLoginFailed: "无法更新开机自启动设置",
 
 	ScreenshotOCRGroup: "截图识别",
 	ShortcutLabel:      "快捷键",
@@ -485,9 +491,12 @@ var enMessages = Messages{
 	ThemeDark:         "Dark",
 	ThemeSystem:       "System",
 	LanguageLabel:     "Language",
-	LanguageSystem:    "Follow System",
-	LanguageZH:        "简体中文",
-	LanguageEN:        "English",
+	LanguageSystem:      "Follow System",
+	LanguageZH:          "简体中文",
+	LanguageEN:          "English",
+	SystemGroup:         "System",
+	LaunchAtLogin:       "Launch at Login",
+	LaunchAtLoginFailed: "Could not update launch at login setting",
 
 	ScreenshotOCRGroup: "Screenshot OCR",
 	ShortcutLabel:      "Shortcut",

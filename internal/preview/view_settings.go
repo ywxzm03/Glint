@@ -265,6 +265,16 @@ func (m *Model) generalPage(d settingsDesign) {
 		settingsRowDivider(d)
 		m.appLanguageRow(d)
 	})
+
+	settingsGroup(d, t.SystemGroup, func() {
+		m.toggleRow(
+			d,
+			t.LaunchAtLogin,
+			m.launchAtLoginView,
+			func() bool { return m.LaunchAtLogin },
+			m.setLaunchAtLogin,
+		)
+	})
 }
 
 func (m *Model) ocrPage(d settingsDesign) {
