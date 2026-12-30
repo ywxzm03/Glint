@@ -37,7 +37,7 @@ var serviceCategories = [...]domain.ProviderCategory{
 	domain.ProviderOCR,
 }
 
-func (m *Model) servicesPage(d design) {
+func (m *Model) servicesPage(d settingsDesign) {
 	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(m.serviceView.Get, func(uint64) {
 			if m.ServiceDraft != nil {
@@ -55,7 +55,7 @@ func (m *Model) servicesPage(d design) {
 	m.discardServiceDialog(d)
 }
 
-func (m *Model) serviceListView(d design) {
+func (m *Model) serviceListView(d settingsDesign) {
 	t := m.messages()
 	ui.Column().Key("service-list-pane").Label("service-list-pane").
 		Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(16)).Children(func() {
@@ -64,10 +64,10 @@ func (m *Model) serviceListView(d design) {
 				Style(s.Grow(1), s.Height(settingsHeadingHeight), s.FontSize(19), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
 			add := ui.ButtonBase().Key("add-service").Label(t.AddService).
 				Style(s.Width(28), s.Height(28), s.Radius(8), s.Cursor(s.CursorPointer),
-					s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.TextColor(d.secondary),
-					s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong), s.TextColor(d.text)),
-					s.Pressed(s.Background(d.surfaceActive), s.Scale(0.95)), buttonPressMotion)
-			applyCardElevation(add, d).Children(func() {
+					s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.secondary),
+					s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover), s.TextColor(d.text)),
+					s.Pressed(s.Background(d.controlPressed), s.Scale(0.95)), buttonPressMotion)
+			applySettingsControlElevation(add, d).Children(func() {
 				ui.Icon(iconAdd).Style(s.Width(14.5), s.Height(14.5))
 			})
 			add.OnClick(func() { m.requestAddService() })
@@ -106,7 +106,7 @@ func (m *Model) serviceListView(d design) {
 	})
 }
 
-func (m *Model) emptyServiceList(d design) {
+func (m *Model) emptyServiceList(d settingsDesign) {
 	t := m.messages()
 	ui.Column().Style(s.Width(s.Fill), s.Padding(64, 0), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
 		btn := ui.ButtonBase().Key("empty-add-service").Label(t.AddService).
@@ -122,7 +122,7 @@ func (m *Model) emptyServiceList(d design) {
 	})
 }
 
-func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
+func (m *Model) serviceListItem(d settingsDesign, service domain.ServiceInstance) {
 	definition, ok := catalog.Definition(service.ProviderID)
 	if !ok {
 		return
@@ -133,11 +133,11 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 		name = t.ProviderName(string(definition.ID), definition.Name)
 	}
 	ui.Row().Key("service-row-"+service.ID).Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 12, 0, 10),
-		s.Gap(10), s.Align(s.Center), s.Hover(s.Background(d.surfaceHover)), buttonMotion).Children(func() {
+		s.Gap(10), s.Align(s.Center), s.Hover(s.Background(d.rowHover)), buttonMotion).Children(func() {
 		selectButton := ui.ButtonBase().Key("select-service-"+service.ID).Label(name).
 			Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, 4), s.Gap(10), s.Cursor(s.CursorPointer))
 		selectButton.Children(func() {
-			providerMark(d, definition.ID, definition.Name, 24)
+			providerMark(d.design, definition.ID, definition.Name, 24)
 			ink := d.text
 			weight := 520
 			if !service.Enabled {
@@ -151,7 +151,7 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 		})
 
 		enabled := ui.NewSignal(service.Enabled)
-		compactSwitch(d, enabled, "service-enabled-"+service.ID, t.EnableServiceLabel(name)).OnChange(func() {
+		compactSwitch(d.design, enabled, "service-enabled-"+service.ID, t.EnableServiceLabel(name)).OnChange(func() {
 			m.setServiceEnabled(service.ID, enabled.Peek())
 			for _, saved := range m.Config.Services {
 				if saved.ID == service.ID {
@@ -164,20 +164,14 @@ func (m *Model) serviceListItem(d design, service domain.ServiceInstance) {
 	})
 }
 
-func (m *Model) addServiceDialog(d design) {
+func (m *Model) addServiceDialog(d settingsDesign) {
 	t := m.messages()
-	scrim := s.RGBA(0, 0, 0, 0.52)
-	if !d.dark {
-		scrim = s.RGBA(0, 0, 0, 0.22)
-	}
-
 	ui.DialogBase(m.addingService, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(scrim), dialogBackdropTransition)
+		backdrop.Style(s.Background(d.backdrop), dialogBackdropTransition)
 		panel.Role(ui.RoleDialog).Label(t.AddService).
-			Style(s.Width(460), s.Padding(18), s.Radius(14), s.Background(d.background), s.BorderWidth(1),
-				s.BorderColor(d.borderStrong), dialogPanelTransition,
-				s.Shadow(s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
-					s.BoxShadow{Y: 18, Blur: 44, Spread: -8, Color: s.RGBA(0, 0, 0, 0.42)})).
+			Style(s.Width(460), s.Padding(18), s.Radius(14), s.Background(d.elevated), s.BorderWidth(1),
+				s.BorderColor(d.popoverBorder), dialogPanelTransition)
+		applySettingsPopoverElevation(panel, d).
 			Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 					ui.Text(t.AddService).Style(s.FontSize(14), s.FontWeight(620), s.TextColor(d.text))
@@ -219,24 +213,19 @@ func catalogForCategory(category domain.ProviderCategory) []domain.ProviderDefin
 }
 
 func (m *Model) confirmDialog(
-	d design,
+	d settingsDesign,
 	open *ui.Signal[bool],
 	accessibleLabel string,
 	title func() string,
 	onConfirm func(),
 	actions func(),
 ) {
-	scrim := s.RGBA(0, 0, 0, 0.52)
-	if !d.dark {
-		scrim = s.RGBA(0, 0, 0, 0.22)
-	}
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(scrim), dialogBackdropTransition)
+		backdrop.Style(s.Background(d.backdrop), dialogBackdropTransition)
 		panel.Role(ui.RoleDialog).Label(accessibleLabel).
-			Style(s.Width(300), s.Padding(18), s.Radius(14), s.Background(d.surface), s.BorderWidth(1),
-				s.BorderColor(d.borderStrong), dialogPanelTransition,
-				s.Shadow(s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
-					s.BoxShadow{Y: 18, Blur: 44, Spread: -8, Color: s.RGBA(0, 0, 0, 0.40)})).
+			Style(s.Width(300), s.Padding(18), s.Radius(14), s.Background(d.elevated), s.BorderWidth(1),
+				s.BorderColor(d.popoverBorder), dialogPanelTransition)
+		applySettingsPopoverElevation(panel, d).
 			Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 					ui.Text(title).Style(s.Width(s.Fill), s.FontSize(13), s.FontWeight(600), s.TextColor(d.text))
@@ -255,7 +244,7 @@ func (m *Model) confirmDialog(
 	})
 }
 
-func dangerActionButton(d design, key, label string, onClick func()) ui.Element {
+func dangerActionButton(d settingsDesign, key, label string, onClick func()) ui.Element {
 	danger := ui.ButtonBase().Key(key).Label(label).AutoFocus().
 		Style(s.Width(76), s.Height(serviceControlHeight), s.Radius(serviceControlRadius), s.Cursor(s.CursorPointer),
 			s.Background(d.errorText), s.BorderWidth(1), s.BorderColor(d.errorText), s.TextColor(s.Hex("#FFFFFF")),
@@ -267,7 +256,7 @@ func dangerActionButton(d design, key, label string, onClick func()) ui.Element 
 	return danger
 }
 
-func (m *Model) deleteServiceDialog(d design) {
+func (m *Model) deleteServiceDialog(d settingsDesign) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDelete, t.DeleteService, func() string {
 		m.serviceView.Get()
@@ -279,7 +268,7 @@ func (m *Model) deleteServiceDialog(d design) {
 	})
 }
 
-func (m *Model) discardServiceDialog(d design) {
+func (m *Model) discardServiceDialog(d settingsDesign) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDiscard, t.ConfirmDiscardService, func() string {
 		return t.ConfirmDiscardService
@@ -292,26 +281,30 @@ func (m *Model) discardServiceDialog(d design) {
 }
 
 func addServiceProviderButton(
-	d design,
+	d settingsDesign,
 	t i18n.Messages,
 	definition domain.ProviderDefinition,
 	onClick func(),
 ) {
 	label := t.ProviderName(string(definition.ID), definition.Name)
+	bg, hoverBg := d.surface, d.rowHover
+	if d.dark {
+		bg, hoverBg = d.controlBg, d.controlHover
+	}
 	button := ui.ButtonBase().Key("add-provider-"+string(definition.ID)).Label(label).
 		Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 12), s.Gap(9), s.Radius(10), s.Cursor(s.CursorPointer),
-			s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border),
-			s.Pressed(s.Background(d.surfaceActive), s.Scale(0.98)),
-			s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong)), buttonPressMotion)
-	applyCardElevation(button, d).Children(func() {
-		providerMark(d, definition.ID, definition.Name, 22)
+			s.Background(bg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+			s.Pressed(s.Background(d.controlPressed), s.Scale(0.98)),
+			s.Hover(s.Background(hoverBg), s.BorderColor(d.controlBorderHover)), buttonPressMotion)
+	applySettingsControlElevation(button, d).Children(func() {
+		providerMark(d.design, definition.ID, definition.Name, 22)
 		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(serviceLabelSize), s.FontWeight(520), s.TextColor(d.text))
 		ui.Icon(iconAdd).Style(s.Width(13), s.Height(13), s.TextColor(d.muted))
 	})
 	button.OnClick(onClick)
 }
 
-func serviceSectionTitle(d design, title string) ui.Element {
+func serviceSectionTitle(d settingsDesign, title string) ui.Element {
 	return ui.Text(title).Role(ui.RoleHeading).Level(2).
-		Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.35), s.TextColor(d.muted), s.Padding(0, 2))
+		Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.35), s.TextColor(d.sectionTitle), s.Padding(0, 2))
 }

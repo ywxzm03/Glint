@@ -316,7 +316,7 @@ func absInt(v int) int {
 	return v
 }
 
-func TestLightSettingsNavigationHoverDoesNotDarkenBackground(t *testing.T) {
+func TestLightSettingsNavigationHoverUsesSubtleTint(t *testing.T) {
 	model := NewModel()
 	cfg := model.Config
 	cfg.Theme = "light"
@@ -335,9 +335,13 @@ func TestLightSettingsNavigationHoverDoesNotDarkenBackground(t *testing.T) {
 	}
 	before := tester.Image().RGBAAt(int(point.X), int(point.Y))
 	tester.MoveTo(point)
+	tester.Advance(200 * time.Millisecond)
 	after := tester.Image().RGBAAt(int(point.X), int(point.Y))
-	if before != after {
-		t.Fatalf("light navigation hover changed background from %v to %v", before, after)
+	if before == after {
+		t.Fatalf("light navigation hover did not tint background from %v", before)
+	}
+	if after.R < 235 || after.G < 235 || after.B < 238 {
+		t.Fatalf("light navigation hover background = %v, want subtle tint", after)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 
 const favoritesListWidth = 240
 
-func (m *Model) favoritesPage(d design) {
+func (m *Model) favoritesPage(d settingsDesign) {
 	ui.Row().Key("favorites-pane").Label("favorites-pane").
 		Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		m.favoritesListPane(d)
@@ -23,7 +23,7 @@ func (m *Model) favoritesPage(d design) {
 	m.deleteFavoriteDialog(d)
 }
 
-func (m *Model) deleteFavoriteDialog(d design) {
+func (m *Model) deleteFavoriteDialog(d settingsDesign) {
 	t := m.messages()
 	m.confirmDialog(d, m.confirmDeleteFavorite, t.DeleteFavorite, func() string {
 		return t.ConfirmDeleteFavorite
@@ -34,7 +34,7 @@ func (m *Model) deleteFavoriteDialog(d design) {
 	})
 }
 
-func (m *Model) favoritesListPane(d design) {
+func (m *Model) favoritesListPane(d settingsDesign) {
 	bar := ui.Current().TitleBar()
 	t := m.messages()
 	ui.Column().Key("favorites-list-pane").
@@ -64,31 +64,28 @@ func (m *Model) favoritesListPane(d design) {
 	})
 }
 
-func (m *Model) favoriteListItem(d design, item domain.Favorite, selected bool) {
+func (m *Model) favoriteListItem(d settingsDesign, item domain.Favorite, selected bool) {
 	attrs := []s.Attr{
 		s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Radius(10), s.Cursor(s.CursorPointer),
 		s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border),
 		s.Align(s.Center), s.Justify(s.Start),
 		s.Pressed(s.Scale(0.985)), buttonPressMotion,
 	}
-	if !d.dark && !selected {
-		attrs = append(attrs, s.Background(d.inputBg))
-	}
 	if selected {
+		selectedBorder := d.controlBorderHover
 		if d.dark {
-			attrs = append(attrs, s.Background(d.surfaceHover))
-		} else {
-			attrs = append(attrs, s.Background(d.surface))
+			selectedBorder = d.borderStrong
 		}
-		attrs = append(attrs, s.BorderColor(d.borderStrong))
+		attrs = append(attrs, s.Background(d.navSelection), s.BorderColor(selectedBorder))
 	} else {
-		attrs = append(attrs, s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong)))
+		hoverBg := d.rowHover
+		if d.dark {
+			hoverBg = d.controlBg
+		}
+		attrs = append(attrs, s.Hover(s.Background(hoverBg), s.BorderColor(d.borderStrong)))
 	}
 	button := ui.ButtonBase().Key("favorite-item-" + item.ID).Label(item.SourceText).
 		Checked(selected).Style(attrs...)
-	if selected {
-		applyCardElevation(button, d)
-	}
 	button.Children(func() {
 		ink := d.secondary
 		weight := s.Weight(480)
@@ -109,7 +106,7 @@ func favoritePreviewText(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-func (m *Model) favoritesDetailPane(d design) {
+func (m *Model) favoritesDetailPane(d settingsDesign) {
 	ui.Column().Key("favorites-detail-pane").
 		Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 		ui.Dynamic(func() {
@@ -124,20 +121,20 @@ func (m *Model) favoritesDetailPane(d design) {
 	})
 }
 
-func (m *Model) favoritesEmptyState(d design) {
+func (m *Model) favoritesEmptyState(d settingsDesign) {
 	t := m.messages()
 	ui.Column().Key("favorites-empty").
 		Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 		badge := ui.Box().Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(d.surface),
 			s.BorderWidth(1), s.BorderColor(d.border), s.Align(s.Center), s.Justify(s.Center))
-		applyCardElevation(badge, d).Children(func() {
+		applySettingsCardElevation(badge, d).Children(func() {
 			ui.Icon(iconStar).Style(s.Width(16), s.Height(16), s.TextColor(d.muted))
 		})
 		ui.Text(t.FavoritesEmptyTitle).Style(s.FontSize(13), s.FontWeight(540), s.TextColor(d.secondary))
 	})
 }
 
-func (m *Model) favoriteDetailContent(d design, item domain.Favorite) {
+func (m *Model) favoriteDetailContent(d settingsDesign, item domain.Favorite) {
 	bar := ui.Current().TitleBar()
 	t := m.messages()
 	ui.Column().Key("favorite-detail-"+item.ID).
@@ -172,14 +169,14 @@ func (m *Model) favoriteDetailContent(d design, item domain.Favorite) {
 	})
 }
 
-func (m *Model) favoriteSourceCard(d design, item domain.Favorite) {
+func (m *Model) favoriteSourceCard(d settingsDesign, item domain.Favorite) {
 	t := m.messages()
 	speakKey := favoriteSpeakKeyPrefix + "source-" + item.ID
 	copyKey := "favorite-copy-source-" + item.ID
 	card := ui.Column().Key("favorite-source-card").
 		Style(s.Width(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8), s.Radius(12),
 			s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
-	applyCardElevation(card, d).Children(func() {
+	applySettingsCardElevation(card, d).Children(func() {
 		ui.Text(item.SourceText).Selectable().
 			Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(d.text))
 		m.favoriteTextActions(d, speakKey, copyKey, t.SpeakOriginalText, t.PlayingOriginalText,
@@ -187,7 +184,7 @@ func (m *Model) favoriteSourceCard(d design, item domain.Favorite) {
 	})
 }
 
-func (m *Model) favoriteLanguageRow(d design, item domain.Favorite) {
+func (m *Model) favoriteLanguageRow(d settingsDesign, item domain.Favorite) {
 	t := m.messages()
 	english := t.IsEnglish()
 	sourceLabel := favoriteLanguageLabel(item.SourceLang, t.AutoDetect, english)
@@ -207,15 +204,15 @@ func favoriteLanguageLabel(code, autoLabel string, english bool) string {
 	return translationLanguageLabel(code, english)
 }
 
-func favoriteLanguagePill(d design, label string) {
+func favoriteLanguagePill(d settingsDesign, label string) {
 	pill := ui.Box().Style(s.Height(26), s.Padding(0, 11), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-		s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
-	applyCardElevation(pill, d).Children(func() {
+		s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong))
+	applySettingsControlElevation(pill, d).Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(520), s.TextColor(d.secondary), s.SingleLine(true))
 	})
 }
 
-func (m *Model) favoriteTranslationCard(d design, item domain.Favorite, tr domain.FavoriteTranslation, index int) {
+func (m *Model) favoriteTranslationCard(d settingsDesign, item domain.Favorite, tr domain.FavoriteTranslation, index int) {
 	t := m.messages()
 	providerID := tr.ProviderID
 	if providerID == "" {
@@ -232,13 +229,13 @@ func (m *Model) favoriteTranslationCard(d design, item domain.Favorite, tr domai
 	card := ui.Column().Key("favorite-result-card-"+keySuffix).
 		Style(s.Width(s.Fill), s.Padding(11, 14, 10, 14), s.Gap(8), s.Radius(12),
 			s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
-	applyCardElevation(card, d).Children(func() {
+	applySettingsCardElevation(card, d).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
-			providerMark(d, providerID, tr.ServiceName, 19)
+			providerMark(d.design, providerID, tr.ServiceName, 19)
 			ui.Text(providerName).Style(s.FontSize(12.5), s.FontWeight(560), s.TextColor(d.secondary), s.SingleLine(true))
 		})
 		if tr.Dictionary != nil {
-			m.dictionaryResultBody(d, "fav-"+keySuffix, tr.Dictionary)
+			m.dictionaryResultBody(d.design, "fav-"+keySuffix, tr.Dictionary)
 		} else {
 			ui.Text(tr.Text).Selectable().
 				Style(s.Width(s.Fill), s.FontSize(13.5), s.FixedLineHeight(21), s.TextColor(d.text))
@@ -251,7 +248,7 @@ func (m *Model) favoriteTranslationCard(d design, item domain.Favorite, tr domai
 }
 
 func (m *Model) favoriteTextActions(
-	d design,
+	d settingsDesign,
 	speakKey, copyKey string,
 	speakLabel, playingLabel, copyLabel, failedLabel string,
 	text, language string,
@@ -260,9 +257,9 @@ func (m *Model) favoriteTextActions(
 	getLanguage := func() string { return language }
 	ui.Row().Style(s.Width(s.Fill), s.Height(textActionSize), s.MarginLeft(-4), s.Gap(textActionGap), s.Align(s.Center)).Children(func() {
 		if m.OnSpeak != nil {
-			m.speakButton(d, speakKey, speakLabel, playingLabel, getText, getLanguage, textActionSize)
+			m.speakButton(d.design, speakKey, speakLabel, playingLabel, getText, getLanguage, textActionSize)
 		}
-		m.copyButton(d, copyKey, copyLabel, getText, textActionSize)
+		m.copyButton(d.design, copyKey, copyLabel, getText, textActionSize)
 		ui.Show(func() bool {
 			speech := m.speechView.Get()
 			return speech.key == speakKey && speech.failed

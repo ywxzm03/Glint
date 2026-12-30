@@ -20,7 +20,7 @@ const (
 	serviceRowLabelW    = 96
 )
 
-func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
+func (m *Model) serviceEditor(d settingsDesign, draft *domain.ServiceInstance) {
 	definition, ok := catalog.Definition(draft.ProviderID)
 	if !ok {
 		return
@@ -42,11 +42,11 @@ func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 
 			ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
 
-			providerMark(d, definition.ID, definition.Name, 22)
+			providerMark(d.design, definition.ID, definition.Name, 22)
 			ui.Text(m.currentServiceDisplayName()).Role(ui.RoleHeading).Level(1).
 				Style(s.FontSize(15), s.FontWeight(620), s.TextColor(d.text), s.SingleLine(true))
 			if !m.servicePersisted {
-				ui.Box().Style(s.Padding(2, 6), s.Radius(5), s.Background(d.surfaceActive), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(s.Padding(2, 6), s.Radius(5), s.Background(d.pillBg), s.NoShrink(true)).Children(func() {
 					ui.Text(t.UnsavedBadge).Style(s.FontSize(11), s.FontWeight(560), s.TextColor(d.secondary))
 				})
 			}
@@ -75,13 +75,13 @@ func (m *Model) serviceEditor(d design, draft *domain.ServiceInstance) {
 }
 
 func (m *Model) serviceForm(
-	d design,
+	d settingsDesign,
 	definition domain.ProviderDefinition,
 ) {
 	t := m.messages()
 	form := ui.Column().Key("service-editor-form").Label(t.ServiceFormLabel).
 		Style(s.Width(s.Fill), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Radius(serviceGroupRadius), s.Overflow(s.Clip))
-	applyCardElevation(form, d).Children(func() {
+	applySettingsCardElevation(form, d).Children(func() {
 		if len(definition.Fields) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 14), s.Align(s.Center)).Children(func() {
 				ui.Text(t.NoServiceConfigNeeded).Style(s.FontSize(13), s.TextColor(d.secondary))
@@ -100,7 +100,7 @@ func (m *Model) serviceForm(
 	})
 }
 
-func serviceFieldRow(d design, label string, control func()) {
+func serviceFieldRow(d settingsDesign, label string, control func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(serviceRowHeight), s.Padding(0, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(label).Style(s.Width(serviceRowLabelW), s.NoShrink(true), s.SingleLine(true),
 			s.FontSize(13), s.FontWeight(500), s.TextColor(d.secondary))
@@ -109,7 +109,7 @@ func serviceFieldRow(d design, label string, control func()) {
 }
 
 func (m *Model) serviceEditorField(
-	d design,
+	d settingsDesign,
 	definition domain.ProviderDefinition,
 	field domain.ProviderField,
 	label string,
@@ -142,7 +142,7 @@ func (m *Model) serviceEditorField(
 	}
 }
 
-func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label string, value *ui.Signal[string], secret bool) *ui.TextInputElement {
+func (m *Model) serviceTextInput(d settingsDesign, key domain.ProviderFieldKey, label string, value *ui.Signal[string], secret bool) *ui.TextInputElement {
 	visible := ui.NewSignal(m.SecretVisible[key])
 	shell, focused := serviceInlineInputShell(d, key)
 	if secret {
@@ -174,12 +174,12 @@ func (m *Model) serviceTextInput(d design, key domain.ProviderFieldKey, label st
 	return input
 }
 
-func serviceInlineInputShell(d design, key domain.ProviderFieldKey) (ui.Element, *ui.Signal[bool]) {
+func serviceInlineInputShell(d settingsDesign, key domain.ProviderFieldKey) (ui.Element, *ui.Signal[bool]) {
 	focused := ui.NewSignal(false)
 	shell := ui.Row().Key("service-field-"+string(key)).Style(s.Width(s.Fill), s.Height(30),
 		s.Align(s.Center), s.Background(s.Transparent), s.Radius(7), s.BorderWidth(1),
-		s.BorderColor(s.Transparent), s.Hover(s.Background(d.inputBg)),
-		s.When(focused, s.Background(d.inputBg), s.BorderColor(d.borderStrong)), buttonMotion)
+		s.BorderColor(s.Transparent), s.Hover(s.Background(d.surfaceHover)),
+		s.When(focused, s.Background(d.controlBg), s.BorderColor(d.focusBorder)), buttonMotion)
 	return shell, focused
 }
 
@@ -198,7 +198,7 @@ func serviceInputContentWidth(value string, masked bool) float32 {
 	return ui.ShapeText(value, s.Of(s.FontSize(serviceLabelSize)), 0).Width + 2*serviceInputPadding + 1
 }
 
-func secretVisibilityButton(d design, t i18n.Messages, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
+func secretVisibilityButton(d settingsDesign, t i18n.Messages, key domain.ProviderFieldKey, field string, visible *ui.Signal[bool]) ui.Element {
 	button := ui.ButtonBase().Key("secret-visibility-"+string(key)).Label(func() string {
 		if visible.Get() {
 			return t.HideFieldLabel(field)
@@ -218,7 +218,7 @@ func secretVisibilityButton(d design, t i18n.Messages, key domain.ProviderFieldK
 	return button
 }
 
-func (m *Model) serviceModelField(d design, label string) {
+func (m *Model) serviceModelField(d settingsDesign, label string) {
 	value := ui.NewSignal(m.ServiceOptions[domain.FieldModel])
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 		shell, focused := serviceInlineInputShell(d, domain.FieldModel)
@@ -258,14 +258,14 @@ func (m *Model) serviceModelField(d design, label string) {
 	})
 }
 
-func (m *Model) serviceModelPopup(d design, value *ui.Signal[string], anchor ui.Element) {
+func (m *Model) serviceModelPopup(d settingsDesign, value *ui.Signal[string], anchor ui.Element) {
 	ui.PopoverBase(anchor, m.serviceModelOpen, func(panel ui.Element) {
 		panel.Key("service-model-popup").
 			Role(ui.RoleListBox).
 			KeepFocus().
 			Style(s.MinWidth(0), s.Width(anchor.Bounds().W), s.Padding(4), s.Radius(9),
-				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
-				s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -5, Color: d.shadow}))
+				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.popoverBorder))
+		applySettingsPopoverElevation(panel, d)
 		ui.ScrollView().TrackScroll(m.serviceModelListScroll).Style(s.Width(s.Fill), s.MaxHeight(216)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 				ui.For(func() []string {
@@ -423,7 +423,7 @@ func (m *Model) chooseServiceModel(value *ui.Signal[string], model string) {
 	m.invalidateServiceValidation()
 }
 
-func (m *Model) serviceModelFetchFeedback(d design) {
+func (m *Model) serviceModelFetchFeedback(d settingsDesign) {
 	ui.Dynamic(func() {
 		m.serviceStatus.Get()
 		text := ""
@@ -448,23 +448,23 @@ func (m *Model) serviceModelFetchFeedback(d design) {
 	})
 }
 
-func (m *Model) serviceModelToast(d design) {
+func (m *Model) serviceModelToast(d settingsDesign) {
 	ui.Dynamic(func() {
 		m.serviceStatus.Get()
 		if m.ServiceModelError == "" {
 			return
 		}
-		ui.Row().Key("service-model-toast").Label(m.ServiceModelError).
+		toast := ui.Row().Key("service-model-toast").Label(m.ServiceModelError).
 			Role(ui.RoleStatus).
 			Style(s.Position(s.Absolute), s.Right(2), s.Bottom(50), s.MaxWidth(210),
 				s.Padding(7, 10), s.Gap(7), s.Align(s.Center), s.Radius(8),
 				s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.errorText.Alpha(0.35)),
-				s.Shadow(s.BoxShadow{Y: 5, Blur: 16, Spread: -4, Color: d.shadow}),
 				ui.Animate(&ui.Transition{
 					Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
 					Pose:      true, Opacity: true,
 				}),
-				s.Enter(s.Y(4), s.Opacity(0)), s.Exit(s.Y(2), s.Opacity(0))).Children(func() {
+				s.Enter(s.Y(4), s.Opacity(0)), s.Exit(s.Y(2), s.Opacity(0)))
+		applySettingsPopoverElevation(toast, d).Children(func() {
 			ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(d.errorText))
 			ui.Text(m.ServiceModelError).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(2),
 				s.FontSize(11), s.FontWeight(520), s.TextColor(d.errorText))
@@ -490,7 +490,7 @@ func filterModelIDs(models []string, query string) []string {
 	return append(starts, contains...)
 }
 
-func (m *Model) serviceModelFetchButton(d design) {
+func (m *Model) serviceModelFetchButton(d settingsDesign) {
 	t := m.messages()
 	loading := func() bool {
 		m.serviceStatus.Get()
@@ -507,12 +507,12 @@ func (m *Model) serviceModelFetchButton(d design) {
 			return loading() || m.ServiceSecretsLoading
 		}).
 		Style(s.Height(26), s.Padding(0, 10), s.Radius(6), s.NoShrink(true),
-			s.Cursor(s.CursorPointer), s.Background(d.inputBg), s.BorderWidth(1),
-			s.BorderColor(d.border), s.TextColor(d.secondary),
-			s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong), s.TextColor(d.text)),
-			s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
-			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.divider), s.TextColor(d.disabledText)), buttonPressMotion)
-	button.Children(func() {
+			s.Cursor(s.CursorPointer), s.Background(d.controlBg), s.BorderWidth(1),
+			s.BorderColor(d.borderStrong), s.TextColor(d.text),
+			s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover), s.TextColor(d.text)),
+			s.Pressed(s.Background(d.controlPressed), s.Scale(0.975)),
+			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.border), s.TextColor(d.disabledText)), buttonPressMotion)
+	applySettingsControlElevation(button, d).Children(func() {
 		ui.Dynamic(func() {
 			if loading() {
 				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -529,7 +529,7 @@ func (m *Model) serviceModelFetchButton(d design) {
 	})
 }
 
-func (m *Model) serviceSelect(d design, field domain.ProviderField, fieldLabel string) {
+func (m *Model) serviceSelect(d settingsDesign, field domain.ProviderField, fieldLabel string) {
 	t := m.messages()
 	value := m.ServiceOptions[field.Key]
 	if value == "" {
@@ -543,7 +543,7 @@ func (m *Model) serviceSelect(d design, field domain.ProviderField, fieldLabel s
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 		ui.Select(selected, labels).Key("service-value-"+field.Key).Label(fieldLabel).
 			Style(s.Width(136), s.Height(28), s.Padding(0, 10), s.Radius(7),
-				s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Cursor(s.CursorPointer), s.FontSize(12)).
+				s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.Cursor(s.CursorPointer), s.FontSize(12)).
 			OnChange(func() {
 				for i, label := range labels {
 					if label == selected.Peek() {
@@ -576,7 +576,7 @@ func serviceChoiceLabel(t i18n.Messages, field domain.ProviderFieldKey, value st
 	return value
 }
 
-func (m *Model) serviceFooter(d design) {
+func (m *Model) serviceFooter(d settingsDesign) {
 	t := m.messages()
 	ui.Column().Key("service-action-bar").Label(t.ServiceActionsLabel).
 		Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 0), s.Gap(8)).Children(func() {
@@ -617,9 +617,9 @@ func (m *Model) serviceFooter(d design) {
 	})
 }
 
-func serviceActionButton(d design, key string, label func() string, primary bool, disabled func() bool) ui.Element {
-	bg, border, ink := d.elevated, d.borderStrong, d.text
-	hover, pressed, hoverBorder := d.surfaceHover, d.surfaceActive, d.borderStrong.Mix(d.text, 0.14)
+func serviceActionButton(d settingsDesign, key string, label func() string, primary bool, disabled func() bool) ui.Element {
+	bg, border, ink := d.controlBg, d.borderStrong, d.text
+	hover, pressed, hoverBorder := d.controlHover, d.controlPressed, d.controlBorderHover
 	if primary {
 		bg, border, ink = d.primary, d.primary, d.primaryText
 		hover, pressed, hoverBorder = d.primaryHover, d.primaryPress, d.primaryHover
@@ -629,7 +629,10 @@ func serviceActionButton(d design, key string, label func() string, primary bool
 			s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(ink),
 			s.Hover(s.Background(hover), s.BorderColor(hoverBorder)), s.Pressed(s.Background(pressed), s.Scale(0.975)),
 			s.Disabled(s.Background(d.disabledBg), s.BorderColor(d.border), s.TextColor(d.disabledText)), buttonPressMotion)
-	applyCardElevation(button, d).Children(func() {
+	if !primary {
+		applySettingsControlElevation(button, d)
+	}
+	button.Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
 	})
 	return button

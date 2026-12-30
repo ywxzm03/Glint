@@ -200,7 +200,7 @@ func (h *windowHost) ensureSettingsWindow() *mygo.Window {
 		Hidden:          true,
 		MinWidth:        620,
 		MinHeight:       440,
-		BackgroundColor: preview.WindowBackgroundHex(h.model.Dark),
+		BackgroundColor: preview.SettingsWindowBackgroundHex(h.model.Dark),
 		Content: ui.View(func() {
 			ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 				h.showSettings()
@@ -773,9 +773,13 @@ func (h *windowHost) syncWindowAppearance() {
 			h.model.SetSystemDark(mygo.Theme.IsDark())
 		}
 	}
-	bgHex := preview.WindowBackgroundHex(h.model.Dark)
 	buttonsTheme := h.windowButtonsTheme()
-	for _, w := range []*mygo.Window{h.settingsWindow, h.translationWindow, h.ocrWindow} {
+	if h.settingsWindow != nil && !h.settingsWindow.IsDestroyed() {
+		_ = h.settingsWindow.SetBackgroundColor(preview.SettingsWindowBackgroundHex(h.model.Dark))
+		h.settingsWindow.SetWindowButtonsTheme(buttonsTheme)
+	}
+	bgHex := preview.WindowBackgroundHex(h.model.Dark)
+	for _, w := range []*mygo.Window{h.translationWindow, h.ocrWindow} {
 		if w == nil || w.IsDestroyed() {
 			continue
 		}

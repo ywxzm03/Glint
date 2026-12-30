@@ -38,10 +38,10 @@ func (m *Model) SettingsView() {
 	m.sectionView = ui.NewSignal(m.Section)
 	section := m.sectionView
 	bar := c.TitleBar()
-	m.themedView(func(d design) {
+	m.settingsThemedView(func(d settingsDesign) {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			m.settingsRail(d, section)
-			ui.Box().Style(s.Width(1), s.Background(d.divider))
+			ui.Box().Style(s.Width(1), s.Background(d.railDivider))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.DynamicOn(section.Get, func(Section) { m.settingsPage(d) })
 			})
@@ -53,7 +53,7 @@ func (m *Model) SettingsView() {
 	})
 }
 
-func (m *Model) settingsPage(d design) {
+func (m *Model) settingsPage(d settingsDesign) {
 	label := "settings-page-" + settingsPageLabel(m.Section)
 
 	ui.Box().
@@ -92,7 +92,7 @@ func (m *Model) settingsPageScrolls() bool {
 	return m.Section != SectionServices && m.Section != SectionFavorites
 }
 
-func (m *Model) settingsContent(d design) {
+func (m *Model) settingsContent(d settingsDesign) {
 	bar := ui.Current().TitleBar()
 	if m.Section == SectionFavorites {
 		m.favoritesPage(d)
@@ -139,25 +139,18 @@ func settingsRailTopInset(bar ui.TitleBar) float32 {
 	return max(float32(settingsTopPadding), bar.Bottom+8)
 }
 
-func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
+func (m *Model) settingsRail(d settingsDesign, section *ui.Signal[Section]) {
 	bar := ui.Current().TitleBar()
 
 	ui.Column().Style(s.Width(settingsRailWidth), s.NoShrink(true), s.Height(s.Fill), s.Padding(func() s.Edges { return s.Pad(settingsRailTopInset(bar.Get()), 12, 14, 12) }), s.Background(d.rail)).Children(func() {
 		navigation := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Gap(settingsNavItemGap))
 		navigationSize := navigation.Size()
 		navigation.Children(func() {
-			borderWidth := float32(1)
-			borderColor := d.border
-			if !d.dark {
-				borderWidth = 0
-				borderColor = s.Transparent
-			}
-			selector := ui.Box().Key("settings-nav-selector").Label("settings-nav-selector").
+			ui.Box().Key("settings-nav-selector").Label("settings-nav-selector").
 				Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(settingsNavItemHeight), s.Radius(8),
-					s.Background(d.surface), s.BorderWidth(borderWidth), s.BorderColor(borderColor), s.ZIndex(-1),
+					s.Background(d.navSelection), s.ZIndex(-1),
 					s.Top(func() float32 { return settingsNavSelectorTop(section.Get(), navigationSize.Get().Height) }),
 					settingsNavSelectorTransition).IgnoreInput(true)
-			applyCardElevation(selector, d)
 			t := m.messages()
 			m.navItem(d, section, SectionGeneral, t.NavGeneral, iconGeneral)
 			m.navItem(d, section, SectionServices, t.NavServices, iconServices)
@@ -169,23 +162,22 @@ func (m *Model) settingsRail(d design, section *ui.Signal[Section]) {
 	})
 }
 
-func (m *Model) navItem(d design, active *ui.Signal[Section], section Section, label string, icon *ui.SVG) {
+func (m *Model) navItem(d settingsDesign, active *ui.Signal[Section], section Section, label string, icon *ui.SVG) {
 	selected := func() bool { return active.Get() == section }
-	attrs := []s.Attr{
+	button := ui.ButtonBase().Key(fmt.Sprintf("nav-%d", section)).Label(label).Style(
 		s.Width(s.Fill), s.Height(settingsNavItemHeight), s.Padding(0, 10), s.Radius(8), s.Cursor(s.CursorPointer),
-		s.TextColor(d.secondary),
-		s.Pressed(s.Scale(0.985)), s.When(selected, s.TextColor(d.text), s.FontWeight(600)),
+		s.Pressed(s.Background(d.surfaceActive), s.Scale(0.985)),
+		s.Dynamic(func() s.Attr {
+			if selected() {
+				return s.Of(s.TextColor(d.text), s.FontWeight(600))
+			}
+			return s.Of(s.TextColor(d.navText), s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)))
+		}),
 		buttonPressMotion,
-	}
-	if d.dark {
-		attrs = append(attrs, s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)))
-	} else {
-		attrs = append(attrs, s.Hover(s.TextColor(d.text)))
-	}
-	button := ui.ButtonBase().Key(fmt.Sprintf("nav-%d", section)).Label(label).Style(attrs...)
+	)
 	button.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
-			ui.Icon(icon).Style(s.Width(15.5), s.Height(15.5), s.TextColor(d.muted),
+			ui.Icon(icon).Style(s.Width(15.5), s.Height(15.5), s.TextColor(d.navText),
 				s.When(selected, s.TextColor(d.text)), settingsNavContentTransition)
 			ui.Text(label).Style(s.FontSize(13), settingsNavContentTransition)
 		})
@@ -210,32 +202,32 @@ func settingsNavSelectorTop(section Section, navigationHeight float32) float32 {
 	}
 }
 
-func settingsHeading(d design, title string) ui.Element {
+func settingsHeading(d settingsDesign, title string) ui.Element {
 	return ui.Text(title).Role(ui.RoleHeading).Level(1).
 		Style(s.Width(s.Fill), s.Height(settingsHeadingHeight), s.NoShrink(true),
 			s.FontSize(19), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
 }
 
-func settingsCard(d design, body func()) {
+func settingsCard(d settingsDesign, body func()) {
 	card := ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
-	applyCardElevation(card, d).Children(body)
+	applySettingsCardElevation(card, d).Children(body)
 }
 
-func settingsGroup(d design, title string, body func()) {
+func settingsGroup(d settingsDesign, title string, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		ui.Text(title).Style(s.FontSize(11), s.FixedLineHeight(16), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(d.muted), s.Padding(0, 2))
+		ui.Text(title).Style(s.FontSize(11), s.FixedLineHeight(16), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(d.sectionTitle), s.Padding(0, 2))
 		settingsCard(d, body)
 	})
 }
 
-func settingsRowDivider(d design) {
+func settingsRowDivider(d settingsDesign) {
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 14, 0, 14)).Children(func() {
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(d.divider))
 	})
 }
 
-func (m *Model) settingsNoticeBanner(d design) {
+func (m *Model) settingsNoticeBanner(d settingsDesign) {
 	ui.Dynamic(func() {
 		m.serviceStatus.Get()
 		if m.SettingsNotice == "" {
@@ -245,7 +237,7 @@ func (m *Model) settingsNoticeBanner(d design) {
 	})
 }
 
-func (m *Model) generalPage(d design) {
+func (m *Model) generalPage(d settingsDesign) {
 	t := m.messages()
 	settingsHeading(d, t.NavGeneral)
 	m.settingsNoticeBanner(d)
@@ -271,7 +263,7 @@ func (m *Model) generalPage(d design) {
 	})
 }
 
-func (m *Model) ocrPage(d design) {
+func (m *Model) ocrPage(d settingsDesign) {
 	t := m.messages()
 	settingsHeading(d, t.NavOCR)
 	m.settingsNoticeBanner(d)
@@ -293,27 +285,31 @@ func (m *Model) ocrPage(d design) {
 	})
 }
 
-func (m *Model) aboutPage(d design) {
+func (m *Model) aboutPage(d settingsDesign) {
 	t := m.messages()
 	settingsHeading(d, t.NavAbout)
 
 	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
-	applyCardElevation(hero, d).Children(func() {
+	applySettingsCardElevation(hero, d).Children(func() {
+		emblemBorder := d.windowBorder
+		if d.dark {
+			emblemBorder = d.popoverBorder
+		}
 		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
-			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip))
-		applyCardElevation(emblem, d).Children(func() {
+			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(emblemBorder), s.Overflow(s.Clip))
+		applySettingsControlElevation(emblem, d).Children(func() {
 			ui.Image(previewAppIcon()).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
-			ui.Text(t.AboutTagline).Style(s.FontSize(11), s.TextColor(d.muted))
+			ui.Text(t.AboutTagline).Style(s.FontSize(11), s.TextColor(d.rowSubtitle))
 		})
 	})
 
 	m.updatesGroup(d)
 }
 
-func (m *Model) updatesGroup(d design) {
+func (m *Model) updatesGroup(d settingsDesign) {
 	c := ui.Current()
 	t := m.messages()
 	settingsGroup(d, t.UpdatesGroup, func() {
@@ -364,23 +360,29 @@ func (m *Model) updatesGroup(d design) {
 				m.updateView.Get()
 				label := t.CheckForUpdates
 				action := m.checkForUpdates
-				bg := d.elevated
+				bg := d.controlBg
 				border := d.borderStrong
+				hoverBg := d.controlHover
+				hoverBorder := d.controlBorderHover
+				pressedBg := d.controlPressed
 				textColor := d.text
 				if m.UpdateState.Installed {
 					label = t.RestartToUpdate
 					action = m.relaunchForUpdate
 					bg = d.accentQuiet
 					border = d.accent
+					hoverBg = d.accentQuiet
+					hoverBorder = d.accentHover
+					pressedBg = d.accentQuiet
 					textColor = d.accentSoft
 				}
 				button := ui.ButtonBase().Key("settings-check-updates").Label(label).
 					Style(s.Height(28), s.Padding(0, 12), s.Radius(7), s.Cursor(s.CursorPointer),
 						s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(textColor),
-						s.Hover(s.Background(d.surfaceHover), s.BorderColor(border.Mix(d.text, 0.14))),
-						s.Pressed(s.Background(d.surfaceActive), s.Scale(0.975)),
+						s.Hover(s.Background(hoverBg), s.BorderColor(hoverBorder)),
+						s.Pressed(s.Background(pressedBg), s.Scale(0.975)),
 						buttonPressMotion)
-				applyCardElevation(button, d).Children(func() {
+				applySettingsControlElevation(button, d).Children(func() {
 					ui.Text(label).Style(s.FontSize(12), s.FontWeight(560))
 				})
 				button.OnClick(action)
@@ -397,7 +399,7 @@ func (m *Model) displayVersion() string {
 	return version
 }
 
-func (m *Model) shortcutRow(d design, target shortcutTarget, name string, chord func() string) {
+func (m *Model) shortcutRow(d settingsDesign, target shortcutTarget, name string, chord func() string) {
 	c := ui.Current()
 	recording := func() bool {
 		m.shortcutView.Get()
@@ -408,11 +410,12 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name string, chord 
 		t := m.messages()
 		button := ui.ButtonBase().Key("shortcut-capture-"+shortcutTargetName(target)).
 			Label(t.SetShortcutLabel(name)).Style(s.MinWidth(56), s.Height(25), s.Padding(0, 8), s.Radius(6),
-			s.Cursor(s.CursorPointer), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.secondary),
-			s.Hover(s.Background(d.surfaceHover), s.TextColor(d.text)), s.Pressed(s.Background(d.surfaceActive), s.Scale(0.96)),
+			s.Cursor(s.CursorPointer), s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.TextColor(d.text),
+			s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover), s.TextColor(d.text)),
+			s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)),
 			s.When(recording, s.Background(d.accentQuiet), s.BorderColor(d.accent), s.TextColor(d.accent)),
 			buttonPressMotion)
-		applyCardElevation(button, d)
+		applySettingsControlElevation(button, d)
 		button.OnKey(func(event ui.KeyEvent) bool { return m.CaptureShortcut(event, c.Now()) })
 		button.OnClick(func() {
 			if m.shortcutCapture != target {
@@ -426,7 +429,11 @@ func (m *Model) shortcutRow(d design, target shortcutTarget, name string, chord 
 					if recording() {
 						return d.accent
 					}
-					return d.secondary
+					m.configView.Get()
+					if strings.TrimSpace(chord()) == "" {
+						return d.muted
+					}
+					return d.text
 				}))
 		})
 	})
@@ -454,7 +461,7 @@ func shortcutTargetName(target shortcutTarget) string {
 	}
 }
 
-func (m *Model) configToggleRow(d design, name string, on *bool) {
+func (m *Model) configToggleRow(d settingsDesign, name string, on *bool) {
 	m.toggleRow(
 		d,
 		name,
@@ -468,7 +475,7 @@ func (m *Model) configToggleRow(d design, name string, on *bool) {
 }
 
 func (m *Model) toggleRow(
-	d design,
+	d settingsDesign,
 	name string,
 	revision *ui.Signal[uint64],
 	get func() bool,
@@ -478,7 +485,7 @@ func (m *Model) toggleRow(
 }
 
 func (m *Model) toggleRowWithStatus(
-	d design,
+	d settingsDesign,
 	name string,
 	status func() string,
 	revision *ui.Signal[uint64],
@@ -490,20 +497,20 @@ func (m *Model) toggleRowWithStatus(
 			ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(d.text))
 			if status != nil {
 				ui.Show(func() bool { return status() != "" }, func() {
-					ui.Text(status).Style(s.FontSize(11), s.TextColor(d.muted))
+					ui.Text(status).Style(s.FontSize(11), s.TextColor(d.rowSubtitle))
 				})
 			}
 		})
 		value := ui.NewSignal(get())
 		ui.Watch(revision.Get, func(uint64, uint64) { value.Set(get()) })
-		compactSwitch(d, value, "settings-toggle-"+name, name).OnChange(func() {
+		compactSwitch(d.design, value, "settings-toggle-"+name, name).OnChange(func() {
 			set(value.Peek())
 		})
 	})
 }
 
 func (m *Model) selectRow(
-	d design,
+	d settingsDesign,
 	key, label string,
 	options []string,
 	get func() string,
@@ -525,7 +532,7 @@ func (m *Model) selectRow(
 		var selector ui.Element
 		ui.Themed(&theme).Style(s.Background(s.Transparent), s.NoShrink(true)).Children(func() {
 			selector = ui.Select(current, options).Key(key).
-				Style(s.Width(settingsSelectWidth), s.Height(28), s.Radius(7), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.FontSize(12), s.Cursor(s.CursorPointer)).
+				Style(s.Width(settingsSelectWidth), s.Height(28), s.Radius(7), s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.FontSize(12), s.Cursor(s.CursorPointer)).
 				Label(label)
 		})
 		selector.OnChange(func() {
@@ -540,7 +547,7 @@ func (m *Model) selectRow(
 	})
 }
 
-func (m *Model) languageRow(d design) {
+func (m *Model) languageRow(d settingsDesign) {
 	t := m.messages()
 	english := t.IsEnglish()
 	options := make([]string, 0, len(translationLanguages))
@@ -560,7 +567,7 @@ func (m *Model) languageRow(d design) {
 	)
 }
 
-func (m *Model) appLanguageRow(d design) {
+func (m *Model) appLanguageRow(d settingsDesign) {
 	t := m.messages()
 	settingsOrder := [...]string{i18n.SettingSystem, i18n.LangZH, i18n.LangEN}
 	options := make([]string, len(settingsOrder))
@@ -580,7 +587,7 @@ func (m *Model) appLanguageRow(d design) {
 	)
 }
 
-func (m *Model) themeRow(d design) {
+func (m *Model) themeRow(d settingsDesign) {
 	t := m.messages()
 	themes := [...]string{"light", "dark", "system"}
 	options := []string{t.ThemeLight, t.ThemeDark, t.ThemeSystem}
