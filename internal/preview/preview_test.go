@@ -287,7 +287,7 @@ func TestLightThemeUsesAppleMonochromeChromeAndBlueAccents(t *testing.T) {
 		"rail":       d.rail,
 		"surface":    d.surface,
 		"hover":      d.surfaceHover,
-		"input":      d.inputBg,
+		"control":    d.controlBg,
 		"border":     d.border,
 		"text":       d.text,
 		"primary":    d.primary,

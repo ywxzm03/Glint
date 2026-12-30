@@ -168,7 +168,7 @@ func (m *Model) ocrResultContent(d design, now *ui.Signal[time.Time]) {
 					return
 				}
 
-				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(7), s.Background(d.rail), s.BorderWidth(1), s.BorderColor(d.divider), s.Padding(8), s.Overflow(s.Clip)).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(7), s.Background(d.canvasBg), s.BorderWidth(1), s.BorderColor(d.border), s.Padding(8), s.Overflow(s.Clip)).Children(func() {
 					ui.Box().Key("ocr-result-image-canvas").Role(ui.RoleImage).Label(t.OCRImageLabel).
 						Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Draw(func(p *ui.Painter, r ui.Rect) {
 						p.Image(m.ocrResultImage, r, ui.Contain)
@@ -215,8 +215,9 @@ func (m *Model) ocrResultContent(d design, now *ui.Signal[time.Time]) {
 						if (failure.Code == "ocr_unavailable" || failure.Code == "credential_unavailable") && m.OnOpenSettings != nil {
 							btn := ui.ButtonBase().Key("ocr-failure-open-settings").Label(t.OpenSettings).
 								Style(s.Height(24), s.Padding(0, 10), s.Radius(6), s.Cursor(s.CursorPointer),
-									s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
-									s.TextColor(d.text), s.Hover(s.Background(d.surfaceActive)), buttonPressMotion)
+									s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+									s.TextColor(d.text), s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+									s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)), buttonPressMotion)
 							btn.Children(func() {
 								ui.Text(t.OpenSettings).Style(s.FontSize(11.5), s.FontWeight(540))
 							})
@@ -224,8 +225,9 @@ func (m *Model) ocrResultContent(d design, now *ui.Signal[time.Time]) {
 						} else if failure.Retryable && m.OnOCRRetry != nil {
 							btn := ui.ButtonBase().Key("ocr-failure-retry").Label(t.Retry).
 								Style(s.Height(24), s.Padding(0, 10), s.Radius(6), s.Cursor(s.CursorPointer),
-									s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
-									s.TextColor(d.text), s.Hover(s.Background(d.surfaceActive)), buttonPressMotion)
+									s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+									s.TextColor(d.text), s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+									s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)), buttonPressMotion)
 							btn.Children(func() {
 								ui.Text(t.Retry).Style(s.FontSize(11.5), s.FontWeight(540))
 							})
@@ -271,7 +273,7 @@ func (m *Model) ocrResultContent(d design, now *ui.Signal[time.Time]) {
 					})
 					ui.Row().Key("ocr-translate-group").
 						Style(s.Height(26), s.NoShrink(true), s.MarginLeft(2), s.Align(s.Center), s.Radius(8),
-							s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border), s.Overflow(s.Clip)).Children(func() {
+							s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong), s.Overflow(s.Clip)).Children(func() {
 						m.ocrTranslateButton(d, text.Get)
 						ui.Box().Style(s.Width(1), s.Height(14), s.Background(d.divider))
 						compactLanguageButton(d, "ocr-target-language", func() string { return m.ocrTranslation.Get().target },

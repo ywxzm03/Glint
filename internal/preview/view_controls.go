@@ -40,10 +40,6 @@ var (
 )
 
 func styleGlintMenuPanel(panel ui.Element, d design, minWidth, maxWidth, maxHeight float32, side ui.Side) ui.Element {
-	shadow := s.RGBA(0, 0, 0, 0.45)
-	if !d.dark {
-		shadow = s.RGBA(0, 0, 0, 0.14)
-	}
 	transition := menuPanelEnterFromTop
 	if side == ui.SideTop {
 		transition = menuPanelEnterFromBottom
@@ -53,19 +49,17 @@ func styleGlintMenuPanel(panel ui.Element, d design, minWidth, maxWidth, maxHeig
 	scrollbar.ThumbWidth = 2.5
 	return panel.FocusRing(false).ScrollbarStyle(scrollbar).
 		Style(s.MinWidth(minWidth), s.MaxWidth(maxWidth), s.MaxHeight(maxHeight), s.Padding(4), s.Gap(2), s.Radius(10),
-			s.Overflow(s.Scroll), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+			s.Overflow(s.Scroll), s.Background(d.elevated), s.BorderWidth(1), s.BorderColor(d.popoverBorder),
 			s.Shadow(
-				s.BoxShadow{Y: 1, Color: d.highlight, Inset: true},
-				s.BoxShadow{Y: 10, Blur: 26, Spread: -6, Color: shadow},
+				s.BoxShadow{Y: 1, Blur: 0, Color: d.highlight, Inset: true},
+				s.BoxShadow{Y: 2, Blur: 8, Color: d.popoverShadow1},
+				s.BoxShadow{Y: 10, Blur: 26, Color: d.popoverShadow2},
 			),
 			transition)
 }
 
 func styleGlintMenuItem(item ui.Element, d design, height float32, selected bool) ui.Element {
-	itemHover, itemPressed := d.surfaceActive, d.borderStrong
-	if !d.dark {
-		itemHover, itemPressed = d.surfaceHover, d.surfaceActive
-	}
+	itemHover, itemPressed := d.surfaceHover, d.surfaceActive
 	ink := d.secondary
 	if selected {
 		ink = d.text
@@ -86,11 +80,11 @@ func glintMenuCheckIcon(d design) {
 }
 
 func applyCardElevation(el ui.Element, d design) ui.Element {
-	highlight := s.BoxShadow{Y: 1, Color: d.highlight, Inset: true}
+	highlight := s.BoxShadow{Y: 1, Blur: 0, Color: d.highlight, Inset: true}
 	if d.dark {
 		return el.Style(s.Shadow(highlight))
 	}
-	return el.Style(s.Shadow(highlight, s.BoxShadow{Y: 1, Blur: 4, Color: d.shadow}))
+	return el.Style(s.Shadow(highlight, s.BoxShadow{Y: 1, Blur: 3, Color: d.shadow}))
 }
 
 func compactSwitch(d design, enabled *ui.Signal[bool], key, label string) ui.Element {

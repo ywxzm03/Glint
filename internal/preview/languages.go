@@ -85,7 +85,7 @@ func (m *Model) languageBar(d design) {
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(translationLanguageHeight), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(3), s.Gap(4), s.Align(s.Center),
-			s.Radius(8), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.divider))
+			s.Radius(8), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
 		applyCardElevation(bar, d).Children(func() {
 			languageButton(d, "source-language", func() string { return choice.Get().Source }, t.SourceLabel, t.AutoDetect, english, s.Start, func(code string) {
 				languages := choice.Peek()

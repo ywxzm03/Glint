@@ -84,9 +84,9 @@ func (m *Model) dictionaryPhoneticsRow(
 				}
 				pill := ui.ButtonBase().Key(speakKey).Label(strings.TrimSpace(label + " " + display)).
 					Style(s.Height(24), s.Padding(0, 8), s.Gap(5), s.Align(s.Center), s.Radius(6),
-						s.Cursor(s.CursorPointer), s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border),
-						s.Hover(s.Background(d.surfaceHover), s.BorderColor(d.borderStrong)),
-						s.Pressed(s.Background(d.surfaceActive), s.Scale(0.97)),
+						s.Cursor(s.CursorPointer), s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+						s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+						s.Pressed(s.Background(d.controlPressed), s.Scale(0.97)),
 						s.When(playing, s.Background(d.accentQuiet), s.BorderColor(d.accentRing)),
 						buttonPressMotion)
 				pill.OnClick(func() {
@@ -108,7 +108,7 @@ func (m *Model) dictionaryPhoneticsRow(
 			}
 
 			ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(5), s.Align(s.Center), s.Radius(6),
-				s.Background(d.inputBg), s.BorderWidth(1), s.BorderColor(d.border)).Children(func() {
+				s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong)).Children(func() {
 				if label != "" {
 					ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(d.muted))
 				}

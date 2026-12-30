@@ -255,8 +255,9 @@ func (m *Model) ocrTranslationStatus(d design) {
 				if state.message == t.OCRTranslationServiceRequired && len(m.enabledTranslationServices()) == 0 && m.OnOpenSettings != nil {
 					btn := ui.ButtonBase().Key("ocr-error-open-settings").Label(t.OpenSettings).
 						Style(s.Height(20), s.Padding(0, 7), s.Radius(5), s.Cursor(s.CursorPointer),
-							s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
-							s.TextColor(d.text), s.Hover(s.Background(d.surfaceActive)), buttonPressMotion)
+							s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+							s.TextColor(d.text), s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+							s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)), buttonPressMotion)
 					btn.Children(func() {
 						ui.Text(t.OpenSettings).Style(s.FontSize(11), s.FontWeight(540))
 					})

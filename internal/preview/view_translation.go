@@ -496,9 +496,9 @@ func (m *Model) resultCard(d design, id string, now *ui.Signal[time.Time], resul
 						if (value.Error.Code == "no_translation_service" || value.Error.Code == "ocr_unavailable") && m.OnOpenSettings != nil {
 							btn := ui.ButtonBase().Key("error-open-settings-"+id).Label(t.OpenSettings).
 								Style(s.Height(22), s.Padding(0, 8), s.Radius(6), s.Cursor(s.CursorPointer),
-									s.Background(d.surfaceHover), s.BorderWidth(1), s.BorderColor(d.border),
-									s.TextColor(d.text), s.Hover(s.Background(d.surfaceActive), s.BorderColor(d.borderStrong)),
-									s.Pressed(s.Scale(0.96)), buttonPressMotion)
+									s.Background(d.controlBg), s.BorderWidth(1), s.BorderColor(d.borderStrong),
+									s.TextColor(d.text), s.Hover(s.Background(d.controlHover), s.BorderColor(d.controlBorderHover)),
+									s.Pressed(s.Background(d.controlPressed), s.Scale(0.96)), buttonPressMotion)
 							btn.Children(func() {
 								ui.Text(t.OpenSettings).Style(s.FontSize(11), s.FontWeight(540))
 							})
