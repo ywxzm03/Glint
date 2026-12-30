@@ -466,6 +466,19 @@ func TestAboutEmblemUsesOriginalAppIcon(t *testing.T) {
 	}
 }
 
+func TestAboutGitHubLinkOpensRepository(t *testing.T) {
+	model := NewModel()
+	model.SetSection(SectionAbout)
+	tester := ui.NewTester(model.SettingsView, SettingsWidth, SettingsHeight)
+	tester.Frame()
+	if err := tester.Click("GitHub"); err != nil {
+		t.Fatal(err)
+	}
+	if urls := tester.OpenedURLs(); len(urls) != 1 || urls[0] != aboutGitHubURL {
+		t.Fatalf("opened URLs = %v, want [%q]", urls, aboutGitHubURL)
+	}
+}
+
 func TestThemeTextInputsUseMonochromeCaret(t *testing.T) {
 	for _, tc := range []struct {
 		theme string

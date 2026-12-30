@@ -151,6 +151,8 @@ type Messages struct {
 	MinutesAgoFmt      string
 	HoursAgoFmt        string
 	DaysAgoFmt         string
+	LinksGroup         string
+	GitHubSubtitle     string
 
 	// Services page & editor
 	ServiceGroupTranslate   string
@@ -329,6 +331,8 @@ var zhMessages = Messages{
 	MinutesAgoFmt:      "%d 分钟前",
 	HoursAgoFmt:        "%d 小时前",
 	DaysAgoFmt:         "%d 天前",
+	LinksGroup:         "相关链接",
+	GitHubSubtitle:     "查看项目源码与版本发布",
 
 	ServiceGroupTranslate:   "翻译",
 	ServiceGroupOCR:         "OCR",
@@ -502,6 +506,8 @@ var enMessages = Messages{
 	MinutesAgoFmt:      "%d min ago",
 	HoursAgoFmt:        "%d hr ago",
 	DaysAgoFmt:         "%d days ago",
+	LinksGroup:         "Links",
+	GitHubSubtitle:     "View source code and releases",
 
 	ServiceGroupTranslate:   "Translation",
 	ServiceGroupOCR:         "OCR",

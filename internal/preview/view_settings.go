@@ -31,6 +31,7 @@ const (
 	settingsSelectWidth   = 118
 	settingsContentPadX   = 24
 	settingsHeadingHeight = 28
+	aboutGitHubURL        = "https://github.com/ywxzm03/Glint"
 )
 
 func (m *Model) SettingsView() {
@@ -286,27 +287,64 @@ func (m *Model) ocrPage(d settingsDesign) {
 }
 
 func (m *Model) aboutPage(d settingsDesign) {
+	c := ui.Current()
 	t := m.messages()
 	settingsHeading(d, t.NavAbout)
 
-	hero := ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Align(s.Center), s.Radius(12), s.Background(d.surface), s.BorderWidth(1), s.BorderColor(d.border))
-	applySettingsCardElevation(hero, d).Children(func() {
-		emblemBorder := d.windowBorder
-		if d.dark {
-			emblemBorder = d.popoverBorder
-		}
-		emblem := ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
-			Style(s.Width(48), s.Height(48), s.Radius(12), s.Background(s.Hex("#FFFFFF")), s.BorderWidth(1), s.BorderColor(emblemBorder), s.Overflow(s.Clip))
-		applySettingsControlElevation(emblem, d).Children(func() {
+	emblemBorder := d.windowBorder
+	if d.dark {
+		emblemBorder = d.popoverBorder
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0, 4, 0), s.Align(s.Center)).Children(func() {
+		ui.Box().Key("about-glint-emblem").Label("about-glint-emblem").
+			Style(s.Width(56), s.Height(56), s.Radius(15), s.Background(s.Hex("#FFFFFF")),
+				s.BorderWidth(1), s.BorderColor(emblemBorder), s.Overflow(s.Clip),
+				s.Shadow(
+					s.BoxShadow{Y: 1, Blur: 2, Color: d.popoverShadow1},
+					s.BoxShadow{Y: 8, Blur: 22, Color: d.popoverShadow2},
+				)).Children(func() {
 			ui.Image(previewAppIcon()).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
-		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
-			ui.Text("Glint").Style(s.FontSize(16), s.FontWeight(650), s.LetterSpacing(-0.2), s.TextColor(d.text))
-			ui.Text(t.AboutTagline).Style(s.FontSize(11), s.TextColor(d.rowSubtitle))
-		})
+		ui.Text("Glint").Style(s.MarginTop(14), s.FontSize(21), s.FontWeight(650), s.LetterSpacing(0.3), s.TextColor(d.text))
+		ui.Text(t.AboutTagline).Style(s.MarginTop(5), s.FontSize(13), s.TextColor(d.rowSubtitle))
 	})
 
 	m.updatesGroup(d)
+	aboutLinksGroup(d, t, func() { c.OpenURL(aboutGitHubURL) })
+}
+
+func aboutLinksGroup(d settingsDesign, t i18n.Messages, onGitHubClick func()) {
+	settingsGroup(d, t.LinksGroup, func() {
+		hovered := ui.NewSignal(false)
+		ui.Row().Key("about-github-link").Role(ui.RoleLink).Label("GitHub").Style(
+			s.Width(s.Fill),
+			s.MinHeight(54),
+			s.Padding(11, 14),
+			s.Gap(12),
+			s.Align(s.Center),
+			s.Justify(s.SpaceBetween),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(d.rowHover)),
+			buttonMotion,
+		).OnHover(hovered.Set).OnClick(onGitHubClick).Children(func() {
+			ui.Icon(iconGitHub).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.TextColor(d.text))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text("GitHub").Style(s.FontSize(13), s.FontWeight(520), s.TextColor(d.text))
+				ui.Text(t.GitHubSubtitle).Style(s.FontSize(11.5), s.TextColor(d.rowSubtitle))
+			})
+			ui.Icon(iconExternalLink).Style(
+				s.Width(14),
+				s.Height(14),
+				s.NoShrink(true),
+				s.TextColor(func() s.Color {
+					if hovered.Get() {
+						return d.text
+					}
+					return d.muted
+				}),
+			)
+		})
+	})
 }
 
 func (m *Model) updatesGroup(d settingsDesign) {
